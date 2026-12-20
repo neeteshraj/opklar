@@ -1,0 +1,198 @@
+// Runs against a live stack: make up && make e2e
+import { credentials, loadPackageDefinition, Metadata } from '@grpc/grpc-js'
+import { loadSync } from '@grpc/proto-loader'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { after, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
+
+const run = crypto.randomUUID().slice(0, 8)
+const uuid = () => crypto.randomUUID()
+const event = (event_name: string, rest: object = {}) => ({
+  event_id: uuid(), event_name, timestamp: new Date().toISOString(), anonymous_id: `anon_${run}`, ...rest,
+})
+const batch = (events: unknown[]) => ({ batch_id: uuid(), sent_at: new Date().toISOString(), events })
+
+async function post(body: unknown, headers: Record<string, string> = {}, raw?: Uint8Array<ArrayBuffer>) {
+  const res = await fetch('http://localhost:8080/v1/events/batch', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key', ...headers },
+    body: raw ?? JSON.stringify(body),
+  })
+  return { status: res.status, body: (await res.json()) as any }
+}
+async function read(path: string) {
+  const res = await fetch(`http://localhost:8081${path}`, { headers: { 'x-api-key': 'dev-query-key' } })
+  return { status: res.status, body: (await res.json()) as any }
+}
+const results = (experiment: string, query: string) => read(`/v1/experiments/${experiment}/results?${query}`)
+async function sql(query: string): Promise<string> {
+  const res = await fetch('http://localhost:8123/', {
+    method: 'POST', body: query, headers: { 'x-clickhouse-user': 'splitstream', 'x-clickhouse-key': 'splitstream' },
+  })
+  const text = (await res.text()).trim()
+  assert.ok(res.ok, text)
+  return text
+}
+async function eventually(check: () => Promise<void>, ms = 20_000) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    try {
+      return await check()
+    } catch (err) {
+      if (Date.now() > deadline) throw err
+      await sleep(300)
+    }
+  }
+}
+const rowsFor = (id: string) => sql(`SELECT count() FROM splitstream.raw_events FINAL WHERE event_id = '${id}'`)
+
+const pkg = loadPackageDefinition(loadSync('contracts/splitstream.proto', { keepCase: true })) as any
+const grpc = new pkg.splitstream.v1.SplitStream('localhost:50051', credentials.createInsecure())
+after(() => grpc.close())
+const ingestBatch = (request: object, key = 'dev-ingest-key') =>
+  new Promise<any>((resolve, reject) => {
+    const metadata = new Metadata()
+    metadata.set('x-api-key', key)
+    grpc.IngestBatch(request, metadata, (err: Error | null, reply: unknown) => (err ? reject(err) : resolve(reply)))
+  })
+
+test('rejects bad keys, envelopes and compressed bodies', async () => {
+  assert.equal((await post(batch([event('x')]), { 'x-api-key': 'nope' })).status, 401)
+  assert.equal((await post({ events: [event('x')] })).status, 400)
+  assert.equal((await post(batch([]))).status, 400)
+  assert.equal((await post(null, { 'content-encoding': 'gzip' }, Buffer.from('not gzip'))).status, 400)
+  const bomb = gzipSync(Buffer.alloc(20 * 1024 * 1024, ' '))
+  assert.equal((await post(null, { 'content-encoding': 'gzip' }, bomb)).status, 413)
+  assert.equal((await results('x', 'metric=m&typo=1')).status, 400)
+  assert.equal((await fetch('http://localhost:8081/v1/experiments', { headers: { 'x-api-key': 'dev-ingest-key' } })).status, 401)
+})
+
+test('gzip batch: good events stored, bad ones reported by index, duplicates dropped', async () => {
+  const properties = { plan: 'pro', nested: { n: [1, null] } }
+  const good = event('signup', { properties })
+  const events = [
+    good,
+    good,
+    event('x', { extra: 1 }),
+    event('x', { project_id: 'other' }),
+    event('x', { timestamp: '1999-01-01T00:00:00Z' }),
+    event('$identify'),
+    event('x', { experiment_id: 'no-variant' }),
+    null,
+  ]
+  const body = batch(events)
+  const first = await post(null, { 'content-encoding': 'gzip' }, gzipSync(JSON.stringify(body)))
+  assert.equal(first.status, 202)
+  assert.equal(first.body.batch_id, body.batch_id)
+  assert.deepEqual([first.body.accepted, first.body.duplicates], [1, 1])
+  assert.deepEqual(first.body.rejected.map((r: any) => r.index), [2, 3, 4, 5, 6, 7])
+
+  assert.equal((await post(batch([good]))).body.duplicates, 1)
+  await eventually(async () => assert.equal(await rowsFor(good.event_id), '1'))
+  const stored = await sql(`SELECT properties FROM splitstream.raw_events WHERE event_id = '${good.event_id}'`)
+  assert.deepEqual(JSON.parse(stored), properties)
+})
+
+test('two same-named events by one person on one day are both kept', async () => {
+  const [a, b] = [event('click'), event('click')]
+  await post(batch([a, b]))
+  await eventually(async () => {
+    assert.equal(await sql(`SELECT count() FROM splitstream.raw_events FINAL WHERE event_id IN ('${a.event_id}', '${b.event_id}')`), '2')
+  })
+})
+
+test('works without people or experiments: service events, aggregated by property', async () => {
+  const name = `job_${run}`
+  const job = (region: string, ms: unknown, minute: number) =>
+    event(name, { anonymous_id: undefined, timestamp: `${new Date().toISOString().slice(0, 14)}0${minute}:00Z`, properties: { region, ms, ok: true } })
+  const sent = await post(batch([job('eu', 10, 1), job('eu', 30, 2), job('us', 100, 2), job('us', 'n/a', 2), event(name, { anonymous_id: undefined })]))
+  assert.equal(sent.body.accepted, 5)
+  assert.equal((await post(batch([event('x', { anonymous_id: undefined, experiment_id: 'e', variant: 'v' })]))).status, 400)
+  // A fixed future end: the timestamps above may be a few minutes ahead of now.
+  const to = new Date(Date.now() + 3_600_000).toISOString()
+  const stats = async (q: string) => (await read(`/v1/events/stats?event_name=${name}&to=${to}&${q}`)).body.rows
+  await eventually(async () => assert.deepEqual(await stats(''), [{ value: 5 }]))
+  assert.deepEqual(await stats('measure=avg&property=ms&group_by=region'), [
+    { group: 'us', value: 100 }, { group: 'eu', value: 20 }, { group: null, value: null },
+  ])
+  assert.deepEqual(await stats('measure=sum&property=ms&where=region:eu&where=ok:true'), [{ value: 40 }])
+  assert.deepEqual(await stats('measure=unique&property=region'), [{ value: 2 }])
+  assert.deepEqual(await stats('measure=unique'), [{ value: 0 }])
+  assert.deepEqual((await stats('interval=minute&where=ok:true')).map((r: any) => [r.time.slice(14), r.value]), [['01:00Z', 1], ['02:00Z', 3]])
+  assert.deepEqual((await stats('interval=minute&group_by=region&limit=1&where=ok:true')).map((r: any) => r.group), ['eu', 'us'])
+  for (const bad of ['measure=sum', 'where=oops', 'interval=minute&from=2020-01-01T00:00:00Z', `from=${to}`, 'measure=median', 'limit=0']) {
+    assert.equal((await read(`/v1/events/stats?event_name=${name}&to=${to}&${bad}`)).status, 400, bad)
+  }
+})
+
+test('gRPC stores exactly what REST stores', async () => {
+  const now = Date.now()
+  const timestamp = { seconds: Math.floor(now / 1000), nanos: (now % 1000) * 1e6 }
+  const event_id = uuid()
+  const request = {
+    batch_id: uuid(), sent_at: timestamp,
+    events: [{
+      event_id, event_name: 'grpc', timestamp, user_id: 'u',
+      properties: { fields: {
+        n: { numberValue: 1.5 }, zero: { numberValue: 0 }, no: { boolValue: false }, empty: { stringValue: '' },
+        list: { listValue: { values: [{ stringValue: 'a' }, { nullValue: 0 }] } },
+      } },
+    }, { event_id: 'bad' }],
+  }
+  const reply = await ingestBatch(request)
+  assert.deepEqual([reply.batch_id, reply.accepted, reply.rejected[0].index], [request.batch_id, 1, 1])
+  await assert.rejects(ingestBatch(request, 'nope'), { code: 16 })
+  await eventually(async () => {
+    const row = JSON.parse(await sql(`SELECT properties, toUnixTimestamp64Milli(timestamp) AS t FROM splitstream.raw_events WHERE event_id = '${event_id}' FORMAT JSONEachRow`))
+    assert.deepEqual(JSON.parse(row.properties), { n: 1.5, zero: 0, no: false, empty: '', list: ['a', null] })
+    assert.equal(Number(row.t), now)
+  })
+})
+
+test('anonymous exposure -> login -> purchase in another session is attributed, once per person', async () => {
+  const exp = `exp_${run}`
+  const people = ['control', 'control', 'variant_b', 'variant_b'].map((variant, i) => ({ variant, anon: `a${i}_${run}`, user: `u${i}_${run}` }))
+  await post(batch([
+    ...people.map((p) => event('$exposure', { anonymous_id: p.anon, experiment_id: exp, variant: p.variant })),
+    ...people.map((p) => event('$identify', { anonymous_id: p.anon, user_id: p.user })),
+  ]))
+  await eventually(async () => assert.equal((await results(exp, 'metric=purchase')).status, 200))
+  // Server-side purchases: no anonymous_id and no experiment fields. u2 buys twice, u1 is re-exposed to the other arm.
+  const buy = (i: number) => event('purchase', { anonymous_id: undefined, user_id: people[i]!.user })
+  await post(batch([buy(0), buy(2), buy(2), buy(3), event('$exposure', { anonymous_id: undefined, user_id: people[1]!.user, experiment_id: exp, variant: 'variant_b' })]))
+  await eventually(async () => {
+    const { body } = await results(exp, 'metric=purchase&split=control:50,variant_b:50')
+    assert.deepEqual(body.variants.map((v: any) => [v.variant, v.visitors, v.conversions]), [['control', 2, 1], ['variant_b', 2, 2]])
+    assert.equal(body.variants[1].vs_control.relative_lift, 1)
+    assert.equal(body.sample_ratio.mismatch, false)
+  })
+  const { experiments } = (await read('/v1/experiments')).body
+  assert.equal(experiments.find((e: any) => e.experiment_id === exp).visitors, 4)
+  assert.match(experiments[0].last_seen, /^\d{4}-\d\d-\d\dT\d\d:00:00Z$/)
+  assert.equal((await results(exp, 'metric=purchase&control=nope')).status, 400)
+  assert.equal((await results('missing', 'metric=purchase')).status, 404)
+})
+
+test('poison on the topic is dead-lettered and can be listed; later events still flow', async () => {
+  const marker = `{"poison":"${run}"`
+  execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.events.raw'], { input: `${marker}\n` })
+  const ok = event('after_poison')
+  await post(batch([ok]))
+  await eventually(async () => assert.equal(await rowsFor(ok.event_id), '1'))
+  await eventually(async () => {
+    const out = execFileSync('make', ['-s', 'replay-dlq', '--', '--since=5m', '--error=SyntaxError', '--dry-run'], { encoding: 'utf8' })
+    assert.ok(out.includes(marker), out)
+  })
+})
+
+test('replay-dlq puts a dead-lettered event back and it is stored', async () => {
+  const now = new Date().toISOString()
+  const dead = event('replayed', { project_id: 'demo', received_at: now })
+  execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.events.dlq',
+    '-H', 'error-type:Outage', '-H', `error-message:${run}`], { input: `${JSON.stringify(dead)}\n` })
+  const out = execFileSync('make', ['-s', 'replay-dlq', '--', '--since=5m', `--error=Outage: ${run}`], { encoding: 'utf8' })
+  assert.match(out, /^1 event\(s\) replayed$/m)
+  await eventually(async () => assert.equal(await rowsFor(dead.event_id), '1'))
+})

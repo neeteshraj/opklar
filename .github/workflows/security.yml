@@ -1,0 +1,28 @@
+name: Security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "0 6 * * 1" }]
+permissions: { contents: read }
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      # tar: install-time only and removed from the image (see docker/Dockerfile). The Kafka client's
+      # installer does not work with the patched tar 8. Drop the exception once it does.
+      - run: |
+          npm audit --json > audit.json || true
+          jq -e '[.vulnerabilities[] | select(.severity == "high" or .severity == "critical") | .name] - ["tar"] | if . == [] then true else error("vulnerable: \(.)") end' audit.json
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f docker/Dockerfile -t splitstream .
+      # Pinned by commit: this action's tags were hijacked in 2026 (GHSA-69fq-xp46-6x23).
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: splitstream, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
