@@ -248,3 +248,39 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
     assert.deepEqual((await read(`/v1/events/stats?event_name=${name}_raw`)).body.rows, [{ value: 1 }])
   })
 })
+
+test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {
+  assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'demo' })
+  const name = `catalog_${run}`
+  const props = { plan: 'pro', amount: 5 }
+  const first = event(name, { user_id: 'u1', properties: props })
+  await post(batch([first, event(name, { properties: { plan: 'free' } })]))
+  await eventually(async () => {
+    const { events } = (await read('/v1/events')).body
+    assert.equal(Number(events.find((e: any) => e.event_name === name)?.events), 2)
+  })
+  const { properties } = (await read(`/v1/events/properties?event_name=${name}`)).body
+  assert.deepEqual(properties.map((p: any) => [p.key, p.seen, p.type]), [['plan', 2, 'String'], ['amount', 1, 'Int64']])
+  const recent = (await read(`/v1/events/recent?event_name=${name}&limit=5`)).body.events
+  assert.equal(recent.length, 2)
+  assert.deepEqual(JSON.parse(recent.find((e: any) => e.event_id === first.event_id).properties), props)
+  assert.equal((await read('/v1/events/recent?limit=0')).status, 400)
+
+  // A dead letter that names a project shows up for that project only.
+  execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.events.raw'], {
+    input: `${JSON.stringify({ project_id: 'demo', event_name: `broken_${run}` })}\n`,
+  })
+  await eventually(async () => {
+    const { dead_letters } = (await read('/v1/dead-letters')).body
+    const mine = dead_letters.find((d: any) => d.payload.includes(`broken_${run}`))
+    assert.equal(mine?.error_type, 'SchemaError')
+    assert.match(mine.source, /^telemetry\.events\.raw\/\d+\/\d+$/)
+  })
+
+  const page = await fetch('http://localhost:8081/console/')
+  assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self'/)
+  assert.match(await page.text(), /<script type="module" src="\/console\/app.js">/)
+  assert.equal((await fetch('http://localhost:8081/console/nope.js')).status, 404)
+  // The console needs no key to load; its data does.
+  assert.equal((await fetch('http://localhost:8081/v1/whoami')).status, 401)
+})

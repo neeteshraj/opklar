@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { TOPICS } from '../shared/event.ts'
 import { createBatcher } from './batcher.ts'
-import { backoffMs, createProcessor, type Incoming, type Outgoing, type Row } from './processor.ts'
+import { backoffMs, createProcessor, type DeadLetterRow, type Incoming, type Outgoing, type Row } from './processor.ts'
 
 const message = (name: string, headers = {}): Incoming => ({
   topic: TOPICS.raw, partition: 0, offset: '7', key: null, headers,
@@ -15,6 +15,7 @@ const message = (name: string, headers = {}): Incoming => ({
 function setup(insertError: (rows: Row[]) => unknown) {
   const stored: string[] = []
   const sent: { topic: string; m: Outgoing }[] = []
+  const recorded: DeadLetterRow[] = []
   const process = createProcessor({
     attribute: async (events) => events.map(() => []),
     insert: async (rows) => {
@@ -24,8 +25,11 @@ function setup(insertError: (rows: Row[]) => unknown) {
     },
     produce: async (topic, messages) => sent.push(...messages.map((m) => ({ topic, m }))),
     onOutcome: () => {},
+    recordDeadLetter: async (row) => {
+      recorded.push(row)
+    },
   })
-  return { process, stored, sent }
+  return { process, stored, sent, recorded }
 }
 
 test('one poison row goes to the DLQ, its neighbours are stored', async () => {
@@ -34,6 +38,7 @@ test('one poison row goes to the DLQ, its neighbours are stored', async () => {
   assert.deepEqual(t.stored, ['a', 'b', 'c', 'd'])
   assert.deepEqual(t.sent.map((s) => s.topic), [TOPICS.dlq])
   assert.equal(t.sent[0]!.m.headers['source-offset'], '7')
+  assert.deepEqual(t.recorded.map((r) => [r.project_id, r.error_message, r.source]), [['p', 'cannot parse', `${TOPICS.raw}/0/7`]])
 })
 
 test('malformed payloads are dead-lettered unchanged, one hash per kind of failure', async () => {
@@ -45,6 +50,8 @@ test('malformed payloads are dead-lettered unchanged, one hash per kind of failu
   const hash = t.sent.map((s) => s.m.headers['error-stack-hash'])
   assert.equal(hash[1], hash[2])
   assert.notEqual(hash[0], hash[1])
+  // Only payloads that name a project are copied for the console.
+  assert.equal(t.recorded.length, 0)
 })
 
 test('unknown insert errors are retried with growing, capped backoff, never dead-lettered', async () => {

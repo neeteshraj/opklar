@@ -49,3 +49,19 @@ SELECT
     uniqExactState(a.subject) AS subjects
 FROM (SELECT project_id, event_name, timestamp, arrayJoin(attributions) AS a FROM splitstream.raw_events)
 GROUP BY project_id, experiment_id, variant, event_name, hour;
+
+-- A queryable copy of the DLQ for the console, per project. Kafka's telemetry.events.dlq stays the source
+-- of truth and is what make replay-dlq reads. Payloads with no readable project_id are only in Kafka.
+CREATE TABLE IF NOT EXISTS splitstream.dead_letters
+(
+    project_id    LowCardinality(String),
+    failed_at     DateTime64(3, 'UTC'),
+    error_type    LowCardinality(String),
+    error_message String,
+    stack_hash    String,
+    source        String,
+    payload       String CODEC(ZSTD)
+)
+ENGINE = MergeTree
+ORDER BY (project_id, failed_at)
+TTL toDateTime(failed_at) + INTERVAL 30 DAY;

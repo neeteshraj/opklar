@@ -33,10 +33,10 @@ curl -s 'localhost:8081/v1/events/stats?event_name=invoice_paid&measure=sum&prop
 | What | Where |
 |---|---|
 | Ingestion | `localhost:8080` (REST, OTLP/HTTP), `localhost:50051` (gRPC, OTLP/gRPC) |
-| Queries | `localhost:8081` |
-| Dashboard | [localhost:3000](http://localhost:3000) |
-| Traces | [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) |
-| Alerts | [localhost:9090/alerts](http://localhost:9090/alerts) |
+| Console | [localhost:8081](http://localhost:8081), sign in with `dev-query-key` |
+| Query API | `localhost:8081/v1/…` |
+
+With `make up OBSERVABILITY=1` you also get SplitStream's own health: Grafana at [localhost:3000](http://localhost:3000), traces in Jaeger at [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) and alerts in Prometheus at [localhost:9090/alerts](http://localhost:9090/alerts).
 
 `make help` lists every command.
 
@@ -62,6 +62,17 @@ Only top-level properties can be queried, so keep the ones you care about out of
 make replay-dlq -- --since=1h --error=SchemaError --dry-run
 make replay-dlq -- --since=1h --error=SchemaError
 ```
+
+## Console
+
+The query API serves a web console at `/console/`. It needs no extra service: three static files, no framework and no third-party code.
+
+- **Events:** pick any event, then count it, count unique people, or take the sum, average or percentiles of a property. Split by a property, filter, and choose a range from 1 hour to 30 days.
+- **Live:** events as they arrive, refreshed every 2 seconds. Click a row for the full event.
+- **Experiments:** for each variant, conversion, lift and a 95% interval, with a warning when traffic does not match the expected split.
+- **Dead letters:** events that could not be stored, with the error and the original payload.
+
+Sign in with a query key. It is kept in the browser and sent only to this server.
 
 ## From OpenTelemetry
 
@@ -136,7 +147,7 @@ The p99 needs a quiet machine. With a large build running at the same time, it r
 | Command | Checks |
 |---|---|
 | `make test` | Lint, types, unit tests |
-| `make e2e` | The running stack, from request to result |
+| `make e2e` | The running stack, from request to result, and every console page in headless Chrome |
 | `make vectors` | All five clients against the bucketing vectors |
 | `make bench` / `make burst` | Sustained load / a spike past the rate limit (needs [k6](https://k6.io)) |
 | `make chaos` | No lost events under failure, and alerts that fire |
@@ -152,7 +163,7 @@ The compose file is for development. For real use you need:
 - **Persistent Redis.** It holds API keys and 90 days of attribution.
 - **A retention policy.** Nothing deletes events from ClickHouse.
 
-Design decisions are recorded in [docs/adr](docs/adr).
+Design decisions are recorded in [docs/adr](docs/adr), including why the console has no framework ([005](docs/adr/005-built-in-console.md)).
 
 ## License
 

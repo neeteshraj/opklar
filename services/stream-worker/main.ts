@@ -57,6 +57,9 @@ const process = createProcessor({
     }
   },
   produce: (topic, messages) => producer.send({ topic, messages }),
+  recordDeadLetter: async (row) => {
+    await clickhouse.insert({ table: 'dead_letters', values: [row], format: 'JSONEachRow' })
+  },
   onOutcome: (outcome, count, err) => {
     outcomes.add(count, { outcome })
     if (err) log.warn({ err, outcome, count }, 'events not stored')

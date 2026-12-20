@@ -1,11 +1,18 @@
 .DEFAULT_GOAL := help
-COMPOSE := docker compose
+COMPOSE := docker compose --profile observability
+CORE := ingestion-api stream-worker query-api
+# make up OBSERVABILITY=1 adds Grafana, Prometheus, Jaeger and the OpenTelemetry Collector.
+ifdef OBSERVABILITY
+UP := COMPOSE_PROFILES=observability OTEL_EXPORTER=otlp docker compose up -d --build --wait --remove-orphans $(CORE) otel-collector jaeger prometheus grafana
+else
+UP := docker compose up -d --build --wait --remove-orphans $(CORE)
+endif
 
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
-up: ## Build and start the whole stack
-	$(COMPOSE) up -d --build --wait --remove-orphans ingestion-api stream-worker query-api otel-collector jaeger prometheus grafana
+up: ## Start the stack and the console (localhost:8081). OBSERVABILITY=1 adds Grafana, Prometheus and Jaeger
+	$(UP)
 
 down: ## Stop the stack, keep its data
 	$(COMPOSE) down
@@ -34,7 +41,8 @@ burst: ## Traffic spike past the rate limit
 helm-test: ## Install the Helm chart on a throwaway k3s cluster in Docker and send events through it
 	bash charts/test/run.sh
 
-chaos: ## Kill ClickHouse, stall Redis, inject poison; verify nothing is lost
+chaos: ## Kill ClickHouse, stall Redis, inject poison; verify nothing is lost and alerts fire
+	$(MAKE) up OBSERVABILITY=1
 	bash load-tests/chaos.sh
 
 api-key: ## Add a key: make api-key SCOPE=ingest KEY=... PROJECT=...

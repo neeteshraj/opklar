@@ -18,6 +18,17 @@ type Deps = {
   insert: (rows: Row[]) => Promise<void>
   produce: (topic: string, messages: Outgoing[]) => Promise<unknown>
   onOutcome: (outcome: 'stored' | 'retried' | 'dead_lettered', count: number, err?: unknown) => void
+  /** Best effort: the Kafka DLQ is the record. */
+  recordDeadLetter?: (row: DeadLetterRow) => Promise<void>
+}
+export type DeadLetterRow = {
+  project_id: string
+  failed_at: string
+  error_type: string
+  error_message: string
+  stack_hash: string
+  source: string
+  payload: string
 }
 
 // ClickHouse error codes that mean "this row can never be inserted". Everything else (network, memory,
@@ -28,11 +39,21 @@ const isPoison = (err: unknown) => POISON.has(String((err as { code?: unknown })
 const MAX_BACKOFF_MS = 30_000
 export const backoffMs = (attempt: number) => Math.min(1000 * 2 ** (attempt - 1), MAX_BACKOFF_MS)
 
-export function createProcessor({ attribute, insert, produce, onOutcome }: Deps) {
+function projectOf(payload: string): string | undefined {
+  try {
+    const project = JSON.parse(payload)?.project_id
+    return typeof project === 'string' ? project : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function createProcessor({ attribute, insert, produce, onOutcome, recordDeadLetter }: Deps) {
   async function deadLetter(m: Incoming, err: unknown) {
     const e = err instanceof Error ? err : new Error(String(err))
     // Same failure -> same hash, so a flood of one bug groups into one line. Frames only: messages vary per row.
     const frames = (e.stack ?? '').split('\n').filter((l) => l.trimStart().startsWith('at ')).join('\n')
+    const hash = createHash('sha256').update(`${e.name}\n${frames}`).digest('hex').slice(0, 16)
     await produce(TOPICS.dlq, [
       {
         key: m.key,
@@ -41,7 +62,7 @@ export function createProcessor({ attribute, insert, produce, onOutcome }: Deps)
           ...m.headers,
           'error-type': e.name,
           'error-message': e.message.slice(0, 1000),
-          'error-stack-hash': createHash('sha256').update(`${e.name}\n${frames}`).digest('hex').slice(0, 16),
+          'error-stack-hash': hash,
           'source-topic': m.topic,
           'source-partition': String(m.partition),
           'source-offset': m.offset,
@@ -50,6 +71,19 @@ export function createProcessor({ attribute, insert, produce, onOutcome }: Deps)
       },
     ])
     onOutcome('dead_lettered', 1, e)
+    const payload = m.value?.toString() ?? ''
+    const project_id = projectOf(payload)
+    if (project_id && recordDeadLetter) {
+      await recordDeadLetter({
+        project_id,
+        failed_at: new Date().toISOString(),
+        error_type: e.name,
+        error_message: e.message.slice(0, 1000),
+        stack_hash: hash,
+        source: `${m.topic}/${m.partition}/${m.offset}`,
+        payload: payload.slice(0, 65_536),
+      }).catch(() => {})
+    }
   }
 
   async function store(entries: { message: Incoming; row: Row }[]): Promise<void> {

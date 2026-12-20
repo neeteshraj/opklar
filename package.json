@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc",
     "test": "node --test \"services/**/*.test.ts\"",
-    "e2e": "node --test tests/e2e.test.ts",
+    "e2e": "node --test tests/*.test.ts",
     "lint": "biome lint --error-on-warnings"
   },
   "dependencies": {

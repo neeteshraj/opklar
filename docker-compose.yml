@@ -1,9 +1,11 @@
 name: splitstream
 
 # Local development and evaluation only: single nodes, default credentials, no TLS.
+# Telemetry export is off unless observability is on: make up OBSERVABILITY=1.
 x-otel: &otel
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-  OTEL_METRICS_EXPORTER: otlp
+  OTEL_TRACES_EXPORTER: ${OTEL_EXPORTER:-none}
+  OTEL_METRICS_EXPORTER: ${OTEL_EXPORTER:-none}
   OTEL_METRIC_EXPORT_INTERVAL: 5000
   OTEL_LOGS_EXPORTER: none
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
@@ -35,7 +37,9 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Turns on Redpanda's consumer lag metrics, which only Prometheus reads.
   redpanda-init:
+    profiles: [observability]
     image: redpandadata/redpanda:v26.3.2
     depends_on: { redpanda: { condition: service_healthy } }
     entrypoint: ["bash", "-euc"]
@@ -130,16 +134,19 @@ services:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
   otel-collector:
+    profiles: [observability]
     image: otel/opentelemetry-collector-contrib:0.167.0
     volumes: ["./docker/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
     restart: unless-stopped
 
   jaeger:
+    profiles: [observability]
     image: jaegertracing/jaeger:2.23.0
     ports: ["127.0.0.1:16686:16686"]
     restart: unless-stopped
 
   prometheus:
+    profiles: [observability]
     image: prom/prometheus:v3.17.0
     depends_on: { redpanda-init: { condition: service_completed_successfully } }
     volumes: ["./docker/prometheus:/etc/prometheus:ro"]
@@ -147,6 +154,7 @@ services:
     restart: unless-stopped
 
   grafana:
+    profiles: [observability]
     image: grafana/grafana:13.4.0
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"

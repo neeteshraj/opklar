@@ -5,6 +5,7 @@ import { fail, problems } from './errors.ts'
 
 const INTERVALS = {
   minute: { ms: 60_000, sql: 'toStartOfMinute(timestamp)' },
+  quarter_hour: { ms: 900_000, sql: 'toStartOfFifteenMinutes(timestamp)' },
   hour: { ms: 3_600_000, sql: 'toStartOfHour(timestamp)' },
   day: { ms: 86_400_000, sql: 'toStartOfDay(timestamp)' },
 }
@@ -37,7 +38,7 @@ const querySchema = z
       .default([]),
     from: time.optional(),
     to: time.optional(),
-    interval: z.enum(['minute', 'hour', 'day']).optional(),
+    interval: z.enum(['minute', 'quarter_hour', 'hour', 'day']).optional(),
     limit: z.coerce.number().int().min(1).max(1000).default(10),
   })
   .transform((q) => {

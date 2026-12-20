@@ -5,7 +5,9 @@ import { Redis } from 'ioredis'
 import { z } from 'zod'
 import { createAuthenticator } from '../shared/auth.ts'
 import { fail, problems } from './errors.ts'
+import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
+import { readFileSync } from 'node:fs'
 import { compare, sampleRatio } from './stats.ts'
 
 const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000 })
@@ -16,7 +18,8 @@ const authenticate = createAuthenticator(redis, 'query')
 const name = z.string().min(1).max(128)
 const querySchema = z.strictObject({
   metric: name,
-  control: name.default('control'),
+  // Defaults to the variant named "control", else the first variant alphabetically.
+  control: name.optional(),
   // "control:50,variant_b:50"; weights are relative. Defaults to an equal split of the variants seen.
   split: z
     .string()
@@ -42,6 +45,26 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 app.get('/healthz', async () => ({ status: 'ok' }))
 
+// The console: three static files, read once. It calls the API above with the query key the user enters.
+const asset = (file: string) => readFileSync(new URL(`console/${file}`, import.meta.url))
+const CONSOLE = {
+  'index.html': { body: asset('index.html'), type: 'text/html; charset=utf-8' },
+  'app.js': { body: asset('app.js'), type: 'text/javascript; charset=utf-8' },
+  'app.css': { body: asset('app.css'), type: 'text/css; charset=utf-8' },
+}
+app.get('/', async (_req, reply) => reply.redirect('/console/'))
+app.get<{ Params: { file?: string } }>('/console/:file?', async (req, reply) => {
+  const file = CONSOLE[(req.params.file || 'index.html') as keyof typeof CONSOLE]
+  if (!file) throw fail(404, 'not found')
+  return reply
+    .header('content-security-policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    .header('x-content-type-options', 'nosniff')
+    .header('referrer-policy', 'no-referrer')
+    .header('cache-control', 'no-cache')
+    .type(file.type)
+    .send(file.body)
+})
+
 app.register(async (api) => {
   api.addHook('onRequest', async (req) => {
     const project = await authenticate(req.headers['x-api-key']?.toString()).catch((err) => {
@@ -53,6 +76,7 @@ app.register(async (api) => {
   })
 
   registerEventStats(api, clickhouse)
+  registerCatalog(api, clickhouse)
 
   api.get('/v1/experiments', async (req) => {
     const rows = await clickhouse.query({
@@ -70,7 +94,7 @@ app.register(async (api) => {
   api.get<{ Params: { id: string } }>('/v1/experiments/:id/results', async (req) => {
     const query = querySchema.safeParse(req.query)
     if (!query.success) throw fail(400, problems(query.error))
-    const { metric, control, split } = query.data
+    const { metric, split } = query.data
 
     const result = await clickhouse.query({
       query: `
@@ -85,6 +109,7 @@ app.register(async (api) => {
     })
     const arms = await result.json<{ variant: string; visitors: number; conversions: number }>()
     if (arms.length === 0) throw fail(404, 'no data for this experiment')
+    const control = query.data.control ?? (arms.some((a) => a.variant === 'control') ? 'control' : arms[0]!.variant)
     const baseline = arms.find((a) => a.variant === control)
     if (!baseline) throw fail(400, `control: no data for variant "${control}"; seen: ${arms.map((a) => a.variant).join(', ')}`)
 
