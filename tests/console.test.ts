@@ -208,6 +208,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
       ['/dashboards', 'table tbody tr'],
       [`/dashboards/${dashboardId}`, 'section .uplot'],
+      [`/dashboards/${dashboardId}?service=api_${run}`, 'section .uplot'],
+      ['/dashboards', 'section[aria-label=Templates] button'],
       [`/exceptions?service=${list(`api_${run}`)}`, 'table tbody tr'],
       [`/exceptions/${fingerprint}`, 'pre'],
       [`/exceptions/${fingerprint}`, 'a[href*="/alerts?create"]'],

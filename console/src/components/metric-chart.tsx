@@ -34,6 +34,16 @@ export function queryLabel(q: AnyQuery) {
 const COUNTED = new Set(['rate', 'increase', 'count', 'errors', 'error_rate'])
 const TOTALLED = new Set(['count', 'increase'])
 
+/**
+ * Series split only by log level keep the level colours used everywhere else. Services keep distinct
+ * series colours here: their hashed colours collide, and lines must be told apart.
+ */
+function colorOf(labels: Record<string, string>, i: number) {
+  const keys = Object.keys(labels)
+  if (keys.length === 1 && keys[0] === 'level') return LEVEL_COLOR[labels.level!] ?? seriesColor(i)
+  return seriesColor(i)
+}
+
 /** One query over the page's time range, laid out on a full time axis: a missing point is a gap. */
 export function useMetric(q: AnyQuery | null, range: { from: number; to: number }) {
   const request = q ? requestOf(q) : null
@@ -51,8 +61,7 @@ export function useMetric(q: AnyQuery | null, range: { from: number; to: number 
     return {
       labels: s.labels,
       label: Object.values(s.labels).join(' · ') || (q ? queryLabel(q) : ''),
-      // Log levels keep their own colours, as on the logs page.
-      color: (s.labels.level && LEVEL_COLOR[s.labels.level]) || seriesColor(i),
+      color: colorOf(s.labels, i),
       values: times.map((t) => (filling(t) ? null : (byTime.get(t) ?? null))),
       // Totals keep the bucket still filling: what it holds so far did happen.
       sum: s.points.reduce((n, [t, v]) => (t >= (times[0] ?? 0) && v !== null ? n + v : n), 0),

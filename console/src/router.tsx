@@ -71,7 +71,7 @@ export const metricsRoute = createRoute({
   validateSearch: timeSearch.extend({ metric: str, agg: str, group_by: list, where: list }),
 })
 const dashboards = createRoute({ getParentRoute: () => root, path: '/dashboards', component: DashboardsPage, validateSearch: timeSearch })
-const dashboard = createRoute({ getParentRoute: () => root, path: '/dashboards/$id', component: DashboardPage, validateSearch: timeSearch })
+const dashboard = createRoute({ getParentRoute: () => root, path: '/dashboards/$id', component: DashboardPage, validateSearch: timeSearch.extend({ service: str }) })
 export const alertsRoute = createRoute({
   getParentRoute: () => root,
   path: '/alerts',
