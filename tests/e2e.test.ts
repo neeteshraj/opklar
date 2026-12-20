@@ -196,3 +196,55 @@ test('replay-dlq puts a dead-lettered event back and it is stored', async () => 
   assert.match(out, /^1 event\(s\) replayed$/m)
   await eventually(async () => assert.equal(await rowsFor(dead.event_id), '1'))
 })
+
+test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver events; plain logs are skipped', async () => {
+  const { LoggerProvider, SimpleLogRecordProcessor } = await import('@opentelemetry/sdk-logs')
+  const { resourceFromAttributes } = await import('@opentelemetry/resources')
+  const http = await import('@opentelemetry/exporter-logs-otlp-http')
+  const proto = await import('@opentelemetry/exporter-logs-otlp-proto')
+  const grpcExporter = await import('@opentelemetry/exporter-logs-otlp-grpc')
+  const headers = { 'x-api-key': 'dev-ingest-key' }
+  const metadata = new Metadata()
+  metadata.set('x-api-key', 'dev-ingest-key')
+  const exporters = {
+    json: new http.OTLPLogExporter({ url: 'http://localhost:8080/v1/logs', headers }),
+    protobuf: new proto.OTLPLogExporter({ url: 'http://localhost:8080/v1/logs', headers }),
+    grpc: new grpcExporter.OTLPLogExporter({ url: 'http://localhost:50051', metadata }),
+  }
+  const name = `otlp_${run}`
+  for (const [encoding, exporter] of Object.entries(exporters)) {
+    const provider = new LoggerProvider({
+      resource: resourceFromAttributes({ 'service.name': `svc-${encoding}` }),
+      processors: [new SimpleLogRecordProcessor({ exporter })],
+    })
+    const logger = provider.getLogger('e2e')
+    logger.emit({ eventName: name, attributes: { 'user.id': `u_${encoding}`, amount: 10 }, body: { encoding } })
+    logger.emit({ body: 'a plain log line, not an event' })
+    await provider.forceFlush()
+    await provider.shutdown()
+  }
+  await eventually(async () => {
+    const rows = (await read(`/v1/events/stats?event_name=${name}&measure=sum&property=amount&group_by=encoding`)).body.rows
+    assert.deepEqual(rows.map((r: any) => [r.group, r.value]).sort(), [['grpc', 10], ['json', 10], ['protobuf', 10]])
+  })
+  const svc = (await read(`/v1/events/stats?event_name=${name}&measure=unique&property=service.name`)).body.rows
+  assert.deepEqual(svc, [{ value: 3 }])
+
+  // The raw protocol: a resend is deduplicated, a record without a name is reported, a bad key is refused.
+  const now = String(BigInt(Date.now()) * 1_000_000n)
+  const body = JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [
+    { timeUnixNano: now, eventName: `${name}_raw` }, { timeUnixNano: now, body: { stringValue: 'no name' } },
+  ] }] }] })
+  const send = (key = 'dev-ingest-key') =>
+    fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': key } })
+  const first = await send()
+  assert.equal(first.status, 200)
+  assert.equal((await first.json() as any).partialSuccess.rejectedLogRecords, '1')
+  await send()
+  assert.equal((await send('nope')).status, 401)
+  const bad = await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: 'junk', headers: { 'content-type': 'application/x-protobuf', 'x-api-key': 'dev-ingest-key' } })
+  assert.equal(bad.status, 400)
+  await eventually(async () => {
+    assert.deepEqual((await read(`/v1/events/stats?event_name=${name}_raw`)).body.rows, [{ value: 1 }])
+  })
+})

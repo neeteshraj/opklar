@@ -1,6 +1,6 @@
 # SplitStream
 
-A self-hosted event pipeline for any application. Web and mobile apps, backend services, jobs and devices send events over REST or gRPC. SplitStream queues them in Redpanda, stores them in ClickHouse, and answers questions about them over HTTP.
+A self-hosted event pipeline for any application. Web and mobile apps, backend services, jobs and devices send events over REST, gRPC or OpenTelemetry (OTLP). SplitStream queues them in Redpanda, stores them in ClickHouse, and answers questions about them over HTTP.
 
 Use it for product analytics, operational events, audit trails or usage metering. A/B testing is built in, and optional.
 
@@ -32,7 +32,7 @@ curl -s 'localhost:8081/v1/events/stats?event_name=invoice_paid&measure=sum&prop
 
 | What | Where |
 |---|---|
-| Ingestion | `localhost:8080` (REST), `localhost:50051` (gRPC) |
+| Ingestion | `localhost:8080` (REST, OTLP/HTTP), `localhost:50051` (gRPC, OTLP/gRPC) |
 | Queries | `localhost:8081` |
 | Dashboard | [localhost:3000](http://localhost:3000) |
 | Traces | [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) |
@@ -62,6 +62,45 @@ Only top-level properties can be queried, so keep the ones you care about out of
 make replay-dlq -- --since=1h --error=SchemaError --dry-run
 make replay-dlq -- --since=1h --error=SchemaError
 ```
+
+## From OpenTelemetry
+
+Services already instrumented with OpenTelemetry can send events without a SplitStream client. Point an OTLP logs exporter, or an OpenTelemetry Collector, at the ingestion API:
+
+```sh
+OTEL_LOGS_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:8080/v1/logs   # gRPC: http://localhost:50051
+OTEL_EXPORTER_OTLP_LOGS_HEADERS=x-api-key=dev-ingest-key
+```
+
+HTTP/protobuf, HTTP/JSON and gRPC all work. Each log record with an event name becomes an event; plain log lines are not events and are reported back as rejected.
+
+| OpenTelemetry | SplitStream |
+|---|---|
+| `eventName`, or the `event.name` attribute | `event_name` |
+| `user.id` attribute | `user_id` |
+| `anonymous.id` attribute, else the `device.id` resource attribute | `anonymous_id` |
+| `feature_flag.evaluation` event: `feature_flag.key`, `feature_flag.result.variant` | `$exposure`: `experiment_id`, `variant` |
+| A UUID `event.id` attribute, else a hash of the event | `event_id` |
+| Resource attributes, record attributes and the body | `properties` |
+
+Because the id is derived from the content, an exporter that resends a request does not create duplicates.
+
+## Kubernetes
+
+The Helm chart in [charts/splitstream](charts/splitstream) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
+
+```sh
+helm install splitstream charts/splitstream \
+  --set kafka.brokers=redpanda:9092 \
+  --set clickhouse.url=http://user:password@clickhouse:8123/splitstream \
+  --set redis.url=redis://redis:6379 \
+  --set apiKeys='ingest:CHANGE-ME:my_project\,query:CHANGE-ME-TOO:my_project'
+```
+
+Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/splitstream/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/splitstream` by the release workflow.
+
+`make helm-test` installs the chart on a throwaway k3s cluster in Docker and sends events through it. It uses its own kubeconfig and leaves your kubectl context alone.
 
 ## Experiments (optional)
 
@@ -101,6 +140,7 @@ The p99 needs a quiet machine. With a large build running at the same time, it r
 | `make vectors` | All five clients against the bucketing vectors |
 | `make bench` / `make burst` | Sustained load / a spike past the rate limit (needs [k6](https://k6.io)) |
 | `make chaos` | No lost events under failure, and alerts that fire |
+| `make helm-test` | The Helm chart, installed on a throwaway Kubernetes cluster |
 
 ## Before production
 

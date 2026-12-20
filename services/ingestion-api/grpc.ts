@@ -3,6 +3,7 @@ import { loadPackageDefinition, Server, ServerCredentials, status, type sendUnar
 import { loadSync } from '@grpc/proto-loader'
 import { fileURLToPath } from 'node:url'
 import { IngestError, type IngestResult } from './ingest.ts'
+import { otlpDefinition } from './otlp.ts'
 
 const PROTO = fileURLToPath(new URL('../../contracts/splitstream.proto', import.meta.url))
 
@@ -45,25 +46,36 @@ export const fromProto = (req: PbRequest) => ({
 
 const CODES = { 400: status.INVALID_ARGUMENT, 401: status.UNAUTHENTICATED, 429: status.RESOURCE_EXHAUSTED, 503: status.UNAVAILABLE }
 
-export function createGrpcServer(handle: (apiKey: string | undefined, body: unknown) => Promise<IngestResult>) {
+type Handlers = {
+  ingestBatch: (apiKey: string | undefined, body: unknown) => Promise<IngestResult>
+  exportLogs: (apiKey: string | undefined, request: unknown) => Promise<object>
+}
+
+/** Runs `work` in the caller's trace and turns IngestErrors into gRPC status codes. */
+function unary<Req, Res>(work: (apiKey: string | undefined, request: Req) => Promise<Res>) {
+  return (call: ServerUnaryCall<Req, Res>, reply: sendUnaryData<Res>) => {
+    const parent = propagation.extract(context.active(), call.metadata.getMap())
+    context
+      .with(parent, () => work(call.metadata.get('x-api-key')[0]?.toString(), call.request))
+      .then(
+        (result) => reply(null, result),
+        (err) =>
+          err instanceof IngestError
+            ? reply({ code: CODES[err.status], details: err.message })
+            : reply({ code: status.INTERNAL, details: 'internal error' }),
+      )
+  }
+}
+
+export function createGrpcServer(handlers: Handlers) {
   const pkg = loadPackageDefinition(loadSync(PROTO, { keepCase: true, longs: String, enums: String })) as any
-  const server = new Server({ 'grpc.max_receive_message_length': 2 * 1024 * 1024 })
+  const otlp = loadPackageDefinition(otlpDefinition) as any
+  const server = new Server({ 'grpc.max_receive_message_length': 4 * 1024 * 1024 })
   server.addService(pkg.splitstream.v1.SplitStream.service, {
-    ingestBatch(call: ServerUnaryCall<PbRequest, IngestResult>, reply: sendUnaryData<IngestResult>) {
-      const parent = propagation.extract(context.active(), call.metadata.getMap())
-      context
-        .with(parent, async () =>
-          handle(call.metadata.get('x-api-key')[0]?.toString(), fromProto(call.request)),
-        )
-        .then(
-          (result) => reply(null, result),
-          (err) =>
-            err instanceof IngestError
-              ? reply({ code: CODES[err.status], details: err.message })
-              : reply({ code: status.INTERNAL, details: 'internal error' }),
-        )
-    },
+    ingestBatch: unary<PbRequest, IngestResult>((apiKey, request) => handlers.ingestBatch(apiKey, fromProto(request))),
   })
+  // OTLP/gRPC logs, the same service an OpenTelemetry Collector exports to.
+  server.addService(otlp.opentelemetry.proto.collector.logs.v1.LogsService.service, { export: unary(handlers.exportLogs) })
   return {
     listen: (port: number) =>
       new Promise<void>((resolve, reject) =>

@@ -50,6 +50,39 @@ paths:
         "429": { $ref: "#/components/responses/RetryLater" }
         "503": { $ref: "#/components/responses/RetryLater" }
 
+  /v1/logs:
+    post:
+      operationId: exportLogs
+      tags: [ingestion]
+      summary: OTLP/HTTP logs export
+      description: |
+        The standard OpenTelemetry endpoint, in protobuf or JSON (OTLP 1.x; the protobuf schema is in contracts/otlp).
+        Log records with an event name become events; see the README for the mapping. OTLP/gRPC is on the gRPC port.
+      requestBody:
+        required: true
+        content:
+          application/x-protobuf: { schema: { type: string, format: binary } }
+          application/json: { schema: { type: object, description: "ExportLogsServiceRequest in OTLP/JSON" } }
+      responses:
+        "200":
+          description: Accepted. Records that are not events, or are invalid, are counted in partialSuccess.
+          content:
+            application/x-protobuf: { schema: { type: string, format: binary } }
+            application/json:
+              schema:
+                type: object
+                properties:
+                  partialSuccess:
+                    type: object
+                    properties:
+                      rejectedLogRecords: { type: string, description: "int64, as a string in OTLP/JSON" }
+                      errorMessage: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RetryLater" }
+        "503": { $ref: "#/components/responses/RetryLater" }
+
   /v1/events/stats:
     servers: [{ url: "http://localhost:8081" }]
     get:
