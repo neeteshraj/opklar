@@ -25,6 +25,11 @@ export class TraceController extends BaseController<TraceService> {
     return this.service.service(req.project, req.params.service, this.parse(windowOf(24 * 30), req.query))
   }
 
+  @Get('/services/:service/versions')
+  versions(req: ServiceRequest) {
+    return this.service.versions(req.project, req.params.service, this.parse(windowOf(24 * 15), req.query))
+  }
+
   @Get('/services/:service/dependencies')
   dependencies(req: ServiceRequest) {
     return this.service.dependencies(req.project, req.params.service, this.parse(windowOf(24 * 7), req.query))

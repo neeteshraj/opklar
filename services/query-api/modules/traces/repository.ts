@@ -52,6 +52,25 @@ export class TraceRepository extends BaseRepository {
     return { series, operations }
   }
 
+  /**
+   * One service per release (the resource's service.version): traffic, failures, latency and when each
+   * version was seen, from its entry spans when it has any, so a canary can be held against the rest.
+   */
+  versions(project: string, service: string, w: Window) {
+    return this.rows<{ version: string; n: number; failed: number; q: number[]; first: string; last: string }>(
+      `SELECT resource['service.version'] AS version, count() AS n, countIf(status_code = 2) AS failed,
+              quantilesTDigest(0.5, 0.95, 0.99)(duration_ns) AS q,
+              formatDateTime(min(timestamp), '%FT%TZ', 'UTC') AS first, formatDateTime(max(timestamp), '%FT%TZ', 'UTC') AS last
+       FROM spans
+       WHERE project_id = {project:String} AND service = {service:String} AND ${between('timestamp')}
+         AND (${ENTRY} OR NOT (SELECT count() > 0 FROM span_metrics_1m
+                WHERE project_id = {project:String} AND service = {service:String} AND ${ENTRY}
+                  AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})))
+       GROUP BY version ORDER BY last DESC LIMIT 50`,
+      { project, service, ...windowParams(w) },
+    )
+  }
+
   /** What a service calls, from its client spans: endpoints by host or peer service, databases by operation and table. */
   dependencies(project: string, service: string, w: Window) {
     const params = { project, service, ...windowParams(w) }

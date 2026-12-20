@@ -762,6 +762,11 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
   assert.deepEqual(detail.messages.map((m: any) => m.message).sort(), ['card_declined: expired_card', 'card_declined: insufficient_funds'])
   assert.deepEqual(detail.dimensions['http.route'], [{ value: '/charge', n: 2 }])
   assert.deepEqual(detail.dimensions['service.version'], [{ value: '2.0.1', n: 2 }])
+  // The same release, seen per service: both payment calls, both failed.
+  await eventually(async () => {
+    const { versions } = (await read(`/v1/services/${svc('pay')}/versions`)).body
+    assert.deepEqual(versions.map((v: any) => [v.version, v.calls, v.errors, v.share]), [['2.0.1', 2, 2, 1]])
+  })
   assert.equal(detail.recent.length, 2)
   assert.match(detail.stacktrace, /releases\/42/) // the latest occurrence's own trace
   const related = Object.fromEntries(detail.related.map((r: any) => [r.service, [r.traces, r.first]]))

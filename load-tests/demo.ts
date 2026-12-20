@@ -68,6 +68,8 @@ const checkout = service('checkout', { 'k8s.pod.name': 'checkout-5c2a' })
 const payment = service('payment', { 'k8s.pod.name': 'payment-91be' })
 const inventory = service('inventory', { 'k8s.pod.name': 'inventory-44f0' })
 const catalog = service('catalog', { 'k8s.pod.name': 'catalog-0b17' })
+// A release being rolled out to one pod: a little slower than the version it replaces.
+const catalogCanary = service('catalog', { 'k8s.pod.name': 'catalog-canary-1', 'service.version': '1.5.0-rc.1' })
 
 const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!
 // Mostly fast, a long tail, and an occasional spike: what real latency looks like.
@@ -106,9 +108,9 @@ async function sql(op: string, table: string, ms: number) {
 }
 const cache = (tracer: Tracer, key: string) =>
   span(tracer, 'GET', SpanKind.CLIENT, { 'db.system.name': 'redis', 'db.operation.name': 'GET', 'db.query.text': `GET ${key}:*` }, latency(0.8))
-const http = (tracer: Tracer, method: string, route: string, peer: string, ms: number, work: () => Promise<unknown>) =>
+const http = (tracer: Tracer, method: string, route: string, peer: string, ms: number, work: () => Promise<unknown>, callee = services[peer]!) =>
   span(tracer, `${method} ${route}`, SpanKind.CLIENT, { 'http.request.method': method, 'url.path': route, 'server.address': peer }, 0.4, () =>
-    span(services[peer]!, `${method} ${route}`, SpanKind.SERVER, { 'http.request.method': method, 'http.route': route, 'http.response.status_code': 200 }, latency(ms), work),
+    span(callee, `${method} ${route}`, SpanKind.SERVER, { 'http.request.method': method, 'http.route': route, 'http.response.status_code': 200 }, latency(ms), work),
   )
 // The checkout service's Postgres pool, named as OpenTelemetry's database client conventions name it.
 const pool = { used: 0, max: 8, pending: 0 }
@@ -146,13 +148,14 @@ class Timeout extends Error {
 }
 
 async function browse() {
+  const cat = r() < 0.15 ? catalogCanary : catalog
   await span(web, 'page_load /products', SpanKind.CLIENT, { 'url.path': '/products' }, latency(40), () =>
     http(web, 'GET', '/api/products', 'api-gateway', 3, () =>
-      http(gateway, 'GET', '/products', 'catalog', 6, async () => {
-        await cache(catalog, 'products')
-        if (r() < 0.2) log(catalog)('debug', 'cache miss for products, loading from postgres')
-        if (r() < 0.3) await span(catalog, 'SELECT products', SpanKind.CLIENT, { 'db.system.name': 'postgresql', 'db.operation.name': 'SELECT' }, latency(9))
-      }),
+      http(gateway, 'GET', '/products', 'catalog', cat === catalog ? 6 : 9, async () => {
+        await cache(cat, 'products')
+        if (r() < 0.2) log(cat)('debug', 'cache miss for products, loading from postgres')
+        if (r() < 0.3) await span(cat, 'SELECT products', SpanKind.CLIENT, { 'db.system.name': 'postgresql', 'db.operation.name': 'SELECT' }, latency(9))
+      }, cat),
     ),
   )
 }

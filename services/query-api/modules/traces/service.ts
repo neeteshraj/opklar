@@ -20,6 +20,26 @@ export class TraceService extends BaseService<TraceRepository> {
    * Each service's golden signals. Entry spans (server, consumer) describe what callers see; a service
    * with none (a frontend, a batch job) falls back to all its spans.
    */
+  /** A service per release, newest first, each against the service as a whole. */
+  async versions(project: string, service: string, w: Window) {
+    const rows = await this.repo.versions(project, service, w)
+    const total = rows.reduce((n, r) => n + r.n, 0)
+    return {
+      versions: rows.map((r) => ({
+        version: r.version,
+        calls: r.n,
+        share: total ? r.n / total : 0,
+        errors: r.failed,
+        error_rate: rate(r.n, r.failed),
+        p50_ms: ms(r.q[0]),
+        p95_ms: ms(r.q[1]),
+        p99_ms: ms(r.q[2]),
+        first_seen: r.first,
+        last_seen: r.last,
+      })),
+    }
+  }
+
   async services(project: string, w: Window) {
     const seconds = (w.to - w.from) / 1000
     return (await this.repo.services(project, w)).map((r) => {

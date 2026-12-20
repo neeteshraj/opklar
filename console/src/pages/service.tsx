@@ -11,6 +11,7 @@ import { type Dependencies, type ServiceDetail, useApi } from '@/lib/api'
 import { compact, duration, percent, rate } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { ExceptionsTab, LogsTab, VersionsTab } from './service-tabs'
 
 export function ServicePage() {
   const { service } = useParams({ from: '/services/$service' })
@@ -70,6 +71,9 @@ export function ServicePage() {
             <TabsTrigger value="operations" className="rounded-[3px] text-[12.5px]">Operations <span className="num ml-1 text-faint">{ops.length}</span></TabsTrigger>
             <TabsTrigger value="runtime" className="rounded-[3px] text-[12.5px]">Runtime</TabsTrigger>
             <TabsTrigger value="dependencies" className="rounded-[3px] text-[12.5px]">Dependencies</TabsTrigger>
+            <TabsTrigger value="versions" className="rounded-[3px] text-[12.5px]">Versions</TabsTrigger>
+            <TabsTrigger value="logs" className="rounded-[3px] text-[12.5px]">Logs</TabsTrigger>
+            <TabsTrigger value="exceptions" className="rounded-[3px] text-[12.5px]">Exceptions</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -102,6 +106,10 @@ export function ServicePage() {
               </div>
             </>
           ))}
+
+        {tab === 'versions' && <VersionsTab service={service} range={range} />}
+        {tab === 'logs' && <LogsTab service={service} range={range} />}
+        {tab === 'exceptions' && <ExceptionsTab service={service} range={range} />}
 
         {tab === 'operations' && (
           <Panel title="Operations" bodyClassName="p-1">

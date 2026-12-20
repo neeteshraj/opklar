@@ -4,7 +4,7 @@ import { DataTable, Empty, ErrorBox, Loading, seriesColor } from '@/components/k
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ApiError, type MetricKeys, type MetricPanelQuery, type MetricResult, type PanelQuery, type PanelView, type Params, useApi } from '@/lib/api'
-import { isNum, metricFormat } from '@/lib/format'
+import { isNum, LEVEL_COLOR, metricFormat } from '@/lib/format'
 import { iso } from '@/lib/time'
 
 export type MetricQuery = { metric: string; agg?: string; group_by?: string[]; where?: string[]; service?: string[] }
@@ -51,7 +51,8 @@ export function useMetric(q: AnyQuery | null, range: { from: number; to: number 
     return {
       labels: s.labels,
       label: Object.values(s.labels).join(' · ') || (q ? queryLabel(q) : ''),
-      color: seriesColor(i),
+      // Log levels keep their own colours, as on the logs page.
+      color: (s.labels.level && LEVEL_COLOR[s.labels.level]) || seriesColor(i),
       values: times.map((t) => (filling(t) ? null : (byTime.get(t) ?? null))),
       // Totals keep the bucket still filling: what it holds so far did happen.
       sum: s.points.reduce((n, [t, v]) => (t >= (times[0] ?? 0) && v !== null ? n + v : n), 0),

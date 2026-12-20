@@ -33,7 +33,7 @@ export const serviceRoute = createRoute({
   getParentRoute: () => root,
   path: '/services/$service',
   component: ServicePage,
-  validateSearch: timeSearch.extend({ tab: z.enum(['overview', 'operations', 'runtime', 'dependencies']).optional().catch(undefined) }),
+  validateSearch: timeSearch.extend({ tab: z.enum(['overview', 'operations', 'runtime', 'dependencies', 'versions', 'logs', 'exceptions']).optional().catch(undefined) }),
 })
 export const tracesRoute = createRoute({
   getParentRoute: () => root,

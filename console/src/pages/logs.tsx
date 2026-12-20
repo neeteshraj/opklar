@@ -8,20 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { api, type LogFacets, type LogHistogram, type LogLine, type LogPage, useApi } from '@/lib/api'
-import { clock, compact } from '@/lib/format'
+import { clock, compact, LEVEL_COLOR } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'unknown'] as const
-const LEVEL_COLOR: Record<string, string> = {
-  fatal: 'var(--s6)',
-  error: 'var(--error)',
-  warn: 'var(--warn)',
-  info: 'var(--s1)',
-  debug: 'var(--faint)',
-  trace: 'var(--faint)',
-  unknown: 'var(--input)',
-}
 
 export function LogsPage() {
   const search = useSearch({ from: '/logs' })

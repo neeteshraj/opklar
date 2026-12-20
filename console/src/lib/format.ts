@@ -61,3 +61,14 @@ export function metricFormat(unit: string, agg: string): (v: number | null | und
   if (unit === '%') return (v) => (isNum(v) ? `${decimal.format(v)}%` : '–')
   return compact
 }
+
+/** The colour of each log level, everywhere logs are drawn. */
+export const LEVEL_COLOR: Record<string, string> = {
+  fatal: 'var(--s6)',
+  error: 'var(--error)',
+  warn: 'var(--warn)',
+  info: 'var(--s1)',
+  debug: 'var(--faint)',
+  trace: 'var(--faint)',
+  unknown: 'var(--input)',
+}
