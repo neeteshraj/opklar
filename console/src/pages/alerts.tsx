@@ -62,6 +62,34 @@ export function conditionText(c: AlertCondition, format: (v: number) => string =
     : `${c.direction === 'both' ? 'unusual' : `unusually ${c.direction === 'above' ? 'high' : 'low'}`} (${c.sensitivity}σ vs ${c.baseline_hours}h) · ${c.reduce} over ${c.window_minutes}m`
 }
 
+/** One-click rules worth having on any project, from what every OpenTelemetry app sends. */
+const STARTERS = [
+  {
+    name: 'A service is failing',
+    description: 'Any service with more than 5% of its requests failing over 5 minutes.',
+    query: { source: 'traces', measure: 'error_rate', group_by: 'service' },
+    condition: { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 0.05 },
+  },
+  {
+    name: 'A service is slow',
+    description: 'Any service whose p95 latency is over 1 second for 5 minutes.',
+    query: { source: 'traces', measure: 'p95', group_by: 'service' },
+    condition: { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 1000 },
+  },
+  {
+    name: 'A new kind of exception',
+    description: 'An exception never seen before in this project.',
+    query: { source: 'exceptions', measure: 'count' },
+    condition: { type: 'new', window_minutes: 15 },
+  },
+  {
+    name: 'Error logs spike',
+    description: 'Error and fatal logs well above the six hours before.',
+    query: { source: 'logs', measure: 'count', level: ['error', 'fatal'] },
+    condition: { type: 'anomaly', reduce: 'sum', window_minutes: 10, direction: 'above', sensitivity: 3, baseline_hours: 6 },
+  },
+].map((r) => ({ ...r, channels: [] }))
+
 export function AlertsPage() {
   const search = useSearch({ from: '/alerts' })
   const navigate = useNavigate({ from: '/alerts' })
@@ -90,7 +118,29 @@ export function AlertsPage() {
               onRowClick={(r) => navigate({ to: '/alerts/$id', params: { id: r.id } })}
               empty={
                 <Empty icon={<BellRing className="size-5" />} title="No alert rules">
-                  Alert on any metric: a fixed threshold, or a value that is unusual for the hours before it. Notifications go to webhooks and Slack.
+                  <span className="flex flex-col items-center gap-3">
+                    Alert on metrics, traces, logs or exceptions: a threshold, a value unusual for the hours before it, or a new or returning exception. Notifications go by email, Slack or webhook.
+                    <span className="flex flex-wrap justify-center gap-2">
+                      {STARTERS.map((r) => (
+                        <Button
+                          key={r.name}
+                          variant="outline"
+                          size="sm"
+                          className="h-7 rounded-md text-[12px]"
+                          title={r.description}
+                          onClick={() =>
+                            api<{ id: string }>('/v1/alerts', {}, { method: 'POST', body: r }).then(
+                              ({ id }) => navigate({ to: '/alerts/$id', params: { id } }),
+                              (e: Error) => toast.error(e.message),
+                            )
+                          }
+                        >
+                          <Plus className="size-3.5" /> {r.name}
+                        </Button>
+                      ))}
+                    </span>
+                    <span className="text-[11.5px] text-faint">Each starts with no channel: open it and add where to be told.</span>
+                  </span>
                 </Empty>
               }
               columns={[
