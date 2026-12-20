@@ -141,6 +141,30 @@ SELECT project_id, service, name, kind, toStartOfMinute(timestamp) AS minute,
 FROM oriel.spans
 GROUP BY project_id, service, name, kind, minute;
 
+-- For latency SLOs: per minute, how many spans finished within each threshold (milliseconds; the same
+-- list as LATENCY_THRESHOLDS_MS in the query API's slos module). Quantiles cannot answer "how many under X".
+CREATE TABLE IF NOT EXISTS oriel.span_sli_1m
+(
+    project_id LowCardinality(String),
+    service    LowCardinality(String),
+    kind       LowCardinality(String),
+    minute     DateTime('UTC'),
+    calls      SimpleAggregateFunction(sum, UInt64),
+    errors     SimpleAggregateFunction(sum, UInt64),
+    within     AggregateFunction(sumForEach, Array(UInt64))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toDate(minute)
+ORDER BY (project_id, service, kind, minute)
+TTL minute + INTERVAL 30 DAY;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.span_sli_1m_mv TO oriel.span_sli_1m AS
+SELECT project_id, service, kind, toStartOfMinute(timestamp) AS minute,
+       count() AS calls, countIf(status_code = 2) AS errors,
+       sumForEachState(arrayMap(t -> toUInt64(duration_ns <= t * 1000000), [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000])) AS within
+FROM oriel.spans
+GROUP BY project_id, service, kind, minute;
+
 -- ---------- Logs ----------
 
 CREATE TABLE IF NOT EXISTS oriel.logs
@@ -242,6 +266,18 @@ ORDER BY (project_id, id);
 
 -- Alert rules, stored like dashboards: the latest save wins, deletes are tombstones.
 CREATE TABLE IF NOT EXISTS oriel.alert_rules
+(
+    project_id LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);
+
+-- Service level objectives, stored like alert rules.
+CREATE TABLE IF NOT EXISTS oriel.slos
 (
     project_id LowCardinality(String),
     id         String,

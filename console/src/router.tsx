@@ -4,6 +4,7 @@ import { Shell } from '@/components/shell'
 import type { PanelQuery } from '@/lib/api'
 import { timeSearch } from '@/lib/time'
 import { AlertPage, AlertsPage } from '@/pages/alerts'
+import { SloPage, SlosPage } from '@/pages/slos'
 import { DashboardPage, DashboardsPage } from '@/pages/dashboards'
 import { ExceptionPage, ExceptionsPage } from '@/pages/exceptions'
 import { DeadLettersPage } from '@/pages/dead-letters'
@@ -88,6 +89,8 @@ export const alertsRoute = createRoute({
     where: list,
   }),
 })
+const slos = createRoute({ getParentRoute: () => root, path: '/slos', component: SlosPage })
+const slo = createRoute({ getParentRoute: () => root, path: '/slos/$id', component: SloPage })
 const alert = createRoute({ getParentRoute: () => root, path: '/alerts/$id', component: AlertPage, validateSearch: timeSearch })
 export const exceptionsRoute = createRoute({
   getParentRoute: () => root,
@@ -134,7 +137,7 @@ export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live'
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage, validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined) }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

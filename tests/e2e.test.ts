@@ -329,6 +329,38 @@ test('log patterns: lines differing only in ids, numbers and quoted values group
   assert.equal(patterns[0].share, 0.4)
 })
 
+test('SLOs: availability and latency measured on a service\'s requests, with budget and validation', async () => {
+  const svc = `slo_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const now = BigInt(Date.now() - 60_000) * 1_000_000n
+  // Ten requests: one fails; half take 20ms, half 200ms.
+  const spans = Array.from({ length: 10 }, (_, i) => ({
+    traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'GET /items', kind: 2,
+    startTimeUnixNano: String(now + BigInt(i)), endTimeUnixNano: String(now + BigInt(i) + BigInt(i % 2 ? 200 : 20) * 1_000_000n), status: { code: i === 0 ? 2 : 1 },
+  }))
+  const body = JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv('service.name', svc)] }, scopeSpans: [{ spans }] }] })
+  assert.equal((await fetch('http://localhost:8080/v1/traces', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
+  const call = async (method: string, path: string, payload?: unknown) => {
+    const res = await fetch(`http://localhost:8081${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(payload !== undefined && { 'content-type': 'application/json' }) }, body: payload === undefined ? undefined : JSON.stringify(payload) })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const up = (await call('POST', '/v1/slos', { name: 'up', service: svc, kind: 'availability', objective: 0.95, window_days: 1 })).body.id
+  const fast = (await call('POST', '/v1/slos', { name: 'fast', service: svc, kind: 'latency', threshold_ms: 100, objective: 0.5, window_days: 7 })).body.id
+  await eventually(async () => assert.equal((await call('GET', `/v1/slos/${up}`)).body.total, 10))
+  const a = (await call('GET', `/v1/slos/${up}`)).body
+  // 1 bad of 10 against 0.5 allowed: the budget is spent twice over.
+  assert.deepEqual([a.sli, a.bad, Math.round(a.remaining * 100), a.status], [0.9, 1, -100, 'breached'])
+  const l = (await call('GET', `/v1/slos/${fast}`)).body
+  assert.deepEqual([l.sli, l.bad, l.status], [0.5, 5, 'breached'])
+  assert.ok((await call('GET', '/v1/slos')).body.slos.some((s: any) => s.id === up && s.status === 'breached'))
+  assert.equal((await call('POST', '/v1/slos', { name: 'x', service: svc, kind: 'latency', objective: 0.9, window_days: 7 })).status, 400) // no threshold
+  assert.equal((await call('POST', '/v1/slos', { name: 'x', service: svc, kind: 'latency', threshold_ms: 123, objective: 0.9, window_days: 7 })).status, 400)
+  assert.equal((await call('POST', '/v1/slos', { name: 'x', service: svc, kind: 'availability', objective: 1, window_days: 7 })).status, 400)
+  assert.equal((await call('DELETE', `/v1/slos/${up}`)).status, 204)
+  assert.equal((await call('GET', `/v1/slos/${up}`)).status, 404)
+  assert.equal((await call('DELETE', `/v1/slos/${fast}`)).status, 204)
+})
+
 test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {
   assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'e2e' })
   const name = `catalog_${run}`

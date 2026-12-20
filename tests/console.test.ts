@@ -214,6 +214,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/exceptions/${fingerprint}`, 'pre'],
       [`/exceptions/${fingerprint}`, 'a[href*="/alerts?create"]'],
       ['/alerts', 'table tbody tr'],
+      ['/slos', 'h1'],
       [`/alerts/${alertId}`, '.uplot'],
       ['/alerts?create=true&metric=process.memory.usage', '[role=dialog] input'],
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'exceptions', measure: 'count', service: [`api_${run}`] }))}`, '[role=dialog] input'],

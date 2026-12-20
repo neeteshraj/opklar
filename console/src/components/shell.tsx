@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { SignIn } from '@/components/sign-in'
@@ -23,6 +23,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
       { to: '/metrics', label: 'Metrics', icon: LineChart },
       { to: '/dashboards', label: 'Dashboards', icon: LayoutDashboard },
       { to: '/alerts', label: 'Alerts', icon: BellRing },
+      { to: '/slos', label: 'SLOs', icon: Target },
       { to: '/service-map', label: 'Service map', icon: Network },
     ],
   },

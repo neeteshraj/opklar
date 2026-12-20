@@ -52,6 +52,16 @@ async function schema() {
   for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) {
     await clickhouse.command({ query: statement })
   }
+  // A rollup added after spans were stored starts empty: fill it once from the spans still kept.
+  // ponytail: spans stored between the view's creation and this insert are counted twice; a minute at most.
+  const [rolled] = await (await clickhouse.query({ query: 'SELECT count() AS n FROM oriel.span_sli_1m', format: 'JSONEachRow' })).json<{ n: string }>()
+  if (Number(rolled?.n) === 0)
+    await clickhouse.command({
+      query: `INSERT INTO oriel.span_sli_1m
+              SELECT project_id, service, kind, toStartOfMinute(timestamp) AS minute, count(), countIf(status_code = 2),
+                     sumForEachState(arrayMap(t -> toUInt64(duration_ns <= t * 1000000), [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]))
+              FROM oriel.spans WHERE timestamp < toStartOfMinute(now()) GROUP BY project_id, service, kind, minute`,
+    })
   await clickhouse.close()
 }
 

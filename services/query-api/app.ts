@@ -20,6 +20,7 @@ import { CatalogController } from './modules/catalog/controller.ts'
 import { DashboardController } from './modules/dashboards/controller.ts'
 import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
+import { SloController } from './modules/slos/controller.ts'
 import { ExperimentController } from './modules/experiments/controller.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
 import { MetricController } from './modules/metrics/controller.ts'
@@ -39,6 +40,7 @@ const CONTROLLERS = [
   DashboardController,
   AlertController,
   ExceptionController,
+  SloController,
 ]
 
 declare module 'fastify' {
