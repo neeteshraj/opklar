@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package splitstream.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "SplitStream.V1";
+option go_package = "splitstream/v1;splitstreamv1";
+option java_multiple_files = true;
+option java_package = "io.splitstream.v1";
+
+// Send the API key as `x-api-key` metadata. W3C `traceparent` metadata is honoured.
+service SplitStream {
+  // Safe to retry with the same event_ids on UNAVAILABLE and RESOURCE_EXHAUSTED.
+  rpc IngestBatch(IngestBatchRequest) returns (IngestBatchResponse);
+}
+
+message IngestBatchRequest {
+  string batch_id = 1; // UUID, echoed back
+  google.protobuf.Timestamp sent_at = 2;
+  repeated Event events = 3; // 1 to 1000
+}
+
+// Field rules are identical to the Event schema in openapi.yaml.
+message Event {
+  string event_id = 1; // UUID, the idempotency key
+  string event_name = 2; // "$exposure" and "$identify" are reserved
+  google.protobuf.Timestamp timestamp = 3;
+  optional string project_id = 4; // if set, must match the API key
+  optional string anonymous_id = 5; // optional, but required for experiments
+  optional string user_id = 6;
+  optional string experiment_id = 7; // only for experiments, together with variant
+  optional string variant = 8;
+  google.protobuf.Struct properties = 9;
+}
+
+message IngestBatchResponse {
+  string batch_id = 1;
+  uint32 accepted = 2;
+  uint32 duplicates = 3;
+  repeated Rejection rejected = 4;
+}
+
+message Rejection {
+  uint32 index = 1; // position in the request
+  optional string event_id = 2;
+  repeated string errors = 3;
+}

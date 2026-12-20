@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  title: SplitStream
+  version: 1.0.0
+  license: { name: MIT, identifier: MIT }
+  description: |
+    Event ingestion and analytics for any application. Experiments are an optional layer on top.
+
+    Ingestion is safe to retry: resend the same `event_id`s after any timeout, 429 or 503.
+    W3C `traceparent` headers are continued through to storage.
+servers: [{ url: "http://localhost:8080" }]
+security: [{ apiKey: [] }]
+tags:
+  - { name: ingestion, description: "Needs an ingest key" }
+  - { name: events, description: "Needs a query key" }
+  - { name: experiments, description: "Optional. Needs a query key" }
+
+paths:
+  /v1/events/batch:
+    servers: [{ url: "http://localhost:8080" }]
+    post:
+      operationId: ingestBatch
+      tags: [ingestion]
+      summary: Send 1 to 1000 events
+      description: Events are validated one by one. Valid ones are accepted even if others are rejected.
+      parameters:
+        - name: Content-Encoding
+          in: header
+          schema: { type: string, enum: [gzip] }
+      requestBody:
+        required: true
+        description: At most 2 MiB, measured after decompression.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Batch" }
+      responses:
+        "202":
+          description: Every event not listed in `rejected` is durably queued (or was already).
+          content: { application/json: { schema: { $ref: "#/components/schemas/IngestResult" } } }
+        "400":
+          description: The envelope is invalid, or every event was rejected. Do not retry.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Error" }
+                  - { $ref: "#/components/schemas/IngestResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RetryLater" }
+        "503": { $ref: "#/components/responses/RetryLater" }
+
+  /v1/events/stats:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: getEventStats
+      tags: [events]
+      summary: Count or aggregate any event, over time and by property
+      parameters:
+        - { name: event_name, in: query, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - name: measure
+          in: query
+          description: |
+            `count` counts events. `unique` counts distinct people, or distinct values of `property`.
+            The others aggregate the numeric `property`; events where it is missing or not a number are skipped.
+          schema: { type: string, enum: [count, unique, sum, avg, min, max, p50, p95, p99], default: count }
+        - { name: property, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "A top-level key of `properties`" }
+        - { name: group_by, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "A top-level key of `properties`" }
+        - name: where
+          in: query
+          description: Keep only events where a property equals a value. Repeat to add conditions.
+          schema: { type: array, maxItems: 10, items: { type: string, pattern: "^[^:]+:" } }
+          example: ["region:eu"]
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "Inclusive. Defaults to 24 hours before `to`." }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: "Exclusive. Defaults to now." }
+        - { name: interval, in: query, schema: { type: string, enum: [minute, hour, day] }, description: "One row per interval, in UTC. Without it, one total." }
+        - name: limit
+          in: query
+          description: Largest groups to return, per interval. Intervals times limit may not exceed 20000.
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 10 }
+      responses:
+        "200":
+          description: Intervals without events are absent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event_name, measure, from, to, rows]
+                properties:
+                  event_name: { type: string }
+                  measure: { type: string }
+                  from: { type: string, format: date-time }
+                  to: { type: string, format: date-time }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [value]
+                      properties:
+                        time: { type: string, format: date-time, description: "Start of the interval. Only with `interval`." }
+                        group: { type: [string, "null"], description: "Only with `group_by`. Null for events without the property." }
+                        value: { type: [number, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /v1/experiments:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: listExperiments
+      tags: [experiments]
+      summary: Experiments seen in this project, most recently active first
+      responses:
+        "200":
+          description: At most 1000 experiments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [experiments]
+                properties:
+                  experiments:
+                    type: array
+                    items:
+                      type: object
+                      required: [experiment_id, visitors, first_seen, last_seen]
+                      properties:
+                        experiment_id: { type: string }
+                        visitors: { type: integer }
+                        first_seen: { type: string, format: date-time, description: Hour precision }
+                        last_seen: { type: string, format: date-time, description: Hour precision }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/experiments/{id}/results:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: getExperimentResults
+      tags: [experiments]
+      summary: Conversion, lift, significance and sample ratio check
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - name: metric
+          in: query
+          required: true
+          description: The event_name that counts as a conversion
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: control
+          in: query
+          description: The variant to compare against
+          schema: { type: string, default: control }
+        - name: split
+          in: query
+          description: Configured traffic weights, used to detect a sample ratio mismatch. Defaults to equal.
+          schema: { type: string, pattern: '^[^:,]+:\d+(\.\d+)?(,[^:,]+:\d+(\.\d+)?)+$' }
+          example: "control:50,variant_b:50"
+      responses:
+        "200":
+          description: Results per variant
+          content: { application/json: { schema: { $ref: "#/components/schemas/Results" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    apiKey: { type: apiKey, in: header, name: X-API-Key }
+
+  responses:
+    Error:
+      description: The request cannot be served as sent
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthorized:
+      description: Missing or unknown API key, or a key of the wrong kind
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    RetryLater:
+      description: Nothing was accepted. Resend the same batch after `Retry-After` seconds.
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Id: { type: string, minLength: 1, maxLength: 128 }
+    Error:
+      type: object
+      required: [error]
+      properties: { error: { type: string } }
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [batch_id, sent_at, events]
+      properties:
+        batch_id: { type: string, format: uuid }
+        sent_at: { type: string, format: date-time }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/Event" }
+    Event:
+      type: object
+      additionalProperties: false
+      required: [event_id, event_name, timestamp]
+      dependentRequired: { experiment_id: [variant], variant: [experiment_id] }
+      properties:
+        event_id: { type: string, format: uuid, description: Idempotency key }
+        event_name:
+          $ref: "#/components/schemas/Id"
+          description: |
+            Any name you like. Two are reserved, for experiments and identity. `$exposure` records that a person saw a variant and requires
+            experiment_id and variant. `$identify` links anonymous_id to user_id and requires both.
+        timestamp: { type: string, format: date-time, description: Within the last 90 days and at most 1 day ahead }
+        project_id: { $ref: "#/components/schemas/Id", description: "Optional. If sent, it must match the API key." }
+        anonymous_id: { $ref: "#/components/schemas/Id", description: "Browser, device or installation id. Omit both ids for events nobody caused, such as a job finishing. Events with the same id are processed in order." }
+        user_id: { $ref: "#/components/schemas/Id" }
+        experiment_id:
+          $ref: "#/components/schemas/Id"
+          description: Only needed on exposures. Later events are attributed automatically.
+        variant: { $ref: "#/components/schemas/Id" }
+        properties: { type: object, additionalProperties: true, description: "Your own data. Top-level keys can be filtered, grouped and aggregated in /v1/events/stats." }
+    IngestResult:
+      type: object
+      required: [batch_id, accepted, duplicates, rejected]
+      properties:
+        batch_id: { type: string, format: uuid }
+        accepted: { type: integer }
+        duplicates: { type: integer, description: "Already received recently, and dropped" }
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [index, errors]
+            properties:
+              index: { type: integer, description: Position in the request }
+              event_id: { type: string }
+              errors: { type: array, items: { type: string } }
+    Results:
+      type: object
+      required: [experiment_id, metric, control, variants, sample_ratio]
+      properties:
+        experiment_id: { type: string }
+        metric: { type: string }
+        control: { type: string }
+        variants:
+          type: array
+          items:
+            type: object
+            required: [variant, visitors, conversions, conversion_rate, vs_control]
+            properties:
+              variant: { type: string }
+              visitors: { type: integer, description: Unique people who entered this variant }
+              conversions: { type: integer, description: Unique people who then did the metric event }
+              conversion_rate: { type: number }
+              vs_control:
+                description: Null for the control itself
+                oneOf:
+                  - { type: "null" }
+                  - type: object
+                    required: [absolute_difference, confidence_interval_95, relative_lift, p_value, significant]
+                    properties:
+                      absolute_difference: { type: number }
+                      confidence_interval_95: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
+                      relative_lift: { type: [number, "null"], description: Null if the control never converted }
+                      p_value: { type: number, description: Pooled chi-squared test of two proportions }
+                      significant: { type: boolean, description: p_value below 0.05 }
+        sample_ratio:
+          type: object
+          required: [p_value, mismatch]
+          properties:
+            p_value: { type: number }
+            mismatch: { type: boolean, description: "True below p = 0.001. Do not trust the results until it is explained." }
