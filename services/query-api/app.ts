@@ -10,6 +10,9 @@ import { fail } from './lib/http.ts'
 import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
+import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
+import { AUTH_CONFIG, type AuthConfig } from './modules/auth/schema.ts'
+import { AuthService } from './modules/auth/service.ts'
 import { NOTIFIER_CONFIG, type NotifierConfig } from './modules/alerts/notifier.ts'
 import { AlertService } from './modules/alerts/service.ts'
 import { AnalysisController } from './modules/analysis/controller.ts'
@@ -22,8 +25,10 @@ import { LogController as LogsController } from './modules/logs/controller.ts'
 import { MetricController } from './modules/metrics/controller.ts'
 import { TraceController } from './modules/traces/controller.ts'
 
+const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 /** Every module's controller; the container builds each with its service and repository. */
 const CONTROLLERS = [
+  ProjectController,
   CatalogController,
   EventStatsController,
   AnalysisController,
@@ -38,19 +43,24 @@ const CONTROLLERS = [
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** The project the request's API key belongs to. Every query is scoped to it. */
+    /** The project the request reads: its API key's, or the signed-in user's chosen one. Every query is scoped to it. */
     project: string
+    /** The signed-in user's id, when the request came with a session rather than an API key. */
+    user: string
   }
 }
 
 export type AppConfig = {
   /** The built console (console/dist); not served when missing. */
   consoleDir: string
+  /** Fastify's trustProxy: which forwarded headers to believe for the client's address and scheme. */
+  trustProxy: boolean | number | string
   /** Local console development only: an origin allowed to call this API from the browser. */
   corsOrigin?: string
   /** How often alert rules are evaluated. */
   alertEvalSeconds: number
   notifier: NotifierConfig
+  auth: AuthConfig
 }
 export type AppDeps = {
   clickhouse: Db
@@ -76,8 +86,22 @@ const CONSOLE_CSP = [
 ].join('; ')
 
 export async function createApp({ clickhouse, redis, authenticate, config }: AppDeps) {
-  const app: FastifyInstance = Fastify({ loggerInstance: log as FastifyBaseLogger, logController: new LogController({ disableRequestLogging: true }) })
+  const app: FastifyInstance = Fastify({
+    loggerInstance: log as FastifyBaseLogger,
+    logController: new LogController({ disableRequestLogging: true }),
+    // Fastify takes a boolean, hop count or addresses; the union trips its overloads, so it is narrowed here.
+    trustProxy: config.trustProxy as boolean,
+    // Bodies here are small (rules, dashboards, sign-in); nothing needs more.
+    bodyLimit: 256 * 1024,
+  })
   app.decorateRequest('project', '')
+  app.decorateRequest('user', '')
+  // Every answer: never sniffed, never framed, never cached when it carries account data.
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
+    if (req.url.startsWith('/v1/')) reply.header('cache-control', 'no-store')
+    if (config.auth.secureCookies) reply.header('strict-transport-security', 'max-age=63072000; includeSubDomains')
+  })
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     const status = err.statusCode ?? 500
     if (status >= 500) log.error({ err }, 'request failed')
@@ -88,17 +112,41 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   await serveConsole(app, config.consoleDir)
   if (config.corsOrigin) allowOrigin(app, config.corsOrigin)
 
-  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier)
+  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth)
+  const auth = container.get(AuthService)
+  // Sign-up and sign-in come before any key or session; their changes must still come from the console.
+  await app.register(async (open) => {
+    open.addHook('onRequest', async (req) => {
+      if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
+    })
+    mount(open, container, [AuthController])
+  })
 
-  // Every API route needs a key, and answers for that key's project only.
+  // Every other API route needs a query key or a session, and answers for one project only.
   await app.register(async (api) => {
     api.addHook('onRequest', async (req) => {
-      const project = await authenticate(req.headers['x-api-key']?.toString()).catch((err) => {
-        log.error({ err }, 'key store unavailable')
-        throw fail(503, 'key store unavailable')
-      })
-      if (!project) throw fail(401, 'missing or unknown x-api-key')
-      req.project = project
+      const key = req.headers['x-api-key']?.toString()
+      if (key) {
+        const project = await authenticate(key).catch((err) => {
+          log.error({ err }, 'key store unavailable')
+          throw fail(503, 'key store unavailable')
+        })
+        if (!project) throw fail(401, 'missing or unknown x-api-key')
+        req.project = project
+        return
+      }
+      const identity = await auth.identify(sessionToken(req, auth.cookieName))
+      if (!identity) throw fail(401, 'sign in, or send a query key in x-api-key')
+      // A cookie rides along on any request to this host: changes must come from the console itself (CSRF).
+      if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
+      req.user = identity.user.id
+      const wanted = req.headers['x-oriel-project']?.toString()
+      if (wanted) {
+        await auth.assertMember(wanted, identity.user.id)
+        req.project = wanted
+      } else {
+        req.project = (await auth.projects(identity.user.id))[0]?.id ?? ''
+      }
     })
     mount(api, container, CONTROLLERS)
   })

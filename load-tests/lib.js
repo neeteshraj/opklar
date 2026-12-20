@@ -5,7 +5,7 @@ import { Counter, Trend } from 'k6/metrics'
 export const EVENTS_PER_BATCH = 50
 export const accepted = new Counter('events_accepted')
 export const ackLatency = new Trend('ack_latency', true)
-const KEY = __ENV.API_KEY || 'dev-ingest-key'
+const KEY = __ENV.API_KEY || 'load-ingest-key'
 const VARIANTS = ['control', 'variant_b']
 
 export function makeBatch(eventName, prefix = 'load') {

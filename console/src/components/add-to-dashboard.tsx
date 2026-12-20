@@ -4,7 +4,7 @@ import { LayoutDashboard, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { api, type Dashboard, type DashboardPanel, type DashboardSummary, useApi } from '@/lib/api'
+import { api, type Dashboard, type DashboardPanel, type DashboardSummary, queryKeyOf, useApi } from '@/lib/api'
 
 export const panelId = () => crypto.randomUUID().slice(0, 8)
 
@@ -15,7 +15,7 @@ export function AddToDashboard({ panel }: { panel: Omit<DashboardPanel, 'id'> })
   const navigate = useNavigate()
   const done = (d: Dashboard) => {
     queryClient.invalidateQueries({ queryKey: ['/v1/dashboards'] })
-    queryClient.setQueryData([`/v1/dashboards/${d.id}`, {}], d)
+    queryClient.setQueryData(queryKeyOf(`/v1/dashboards/${d.id}`), d)
     toast.success(`Added to ${d.title}`, { action: { label: 'Open', onClick: () => navigate({ to: '/dashboards/$id', params: { id: d.id } }) } })
   }
   const addTo = async (id: string) => {

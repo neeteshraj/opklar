@@ -1,10 +1,11 @@
-import { Link, Outlet } from '@tanstack/react-router'
-import { Activity, Beaker, BellRing, Bug, Filter, Inbox, LayoutDashboard, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { type ReactNode, useEffect } from 'react'
 import { SignIn } from '@/components/sign-in'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { type AlertRule, type Experiment, useApi } from '@/lib/api'
-import { setKey, useKey } from '@/lib/key'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
+import { type Account, setProject, useAccount, useCurrentProject } from '@/lib/session'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -41,13 +42,26 @@ const SECTIONS: { label: string; items: Item[] }[] = [
 ]
 
 export function Shell() {
-  const key = useKey()
-  if (!key) return <SignIn />
-  return <SignedIn />
+  const account = useAccount()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  // Any request that finds the session gone sends the console back to sign-in.
+  useEffect(() => whenSignedOut(() => queryClient.setQueryData(['account'], null)), [queryClient])
+  if (account.isLoading) return <div className="grid min-h-svh place-items-center"><Logo className="size-8 animate-pulse" /></div>
+  if (!account.data)
+    return (
+      <SignIn
+        onDone={async (welcome) => {
+          queryClient.clear()
+          await account.refetch()
+          if (welcome) navigate({ to: '/settings', search: { welcome: true } })
+        }}
+      />
+    )
+  return <SignedIn account={account.data} />
 }
 
-function SignedIn() {
-  const { data: me } = useApi<{ project_id: string }>('/v1/whoami')
+function SignedIn({ account }: { account: Account }) {
   // Experiments are an optional module: listed only for projects that run them.
   const { data: experiments } = useApi<{ experiments: Experiment[] }>('/v1/experiments', {}, { staleTime: 60_000 })
   const sections = experiments?.experiments.length
@@ -74,7 +88,7 @@ function SignedIn() {
           ))}
         </div>
         <div className="border-t p-2">
-          <AccountMenu project={me?.project_id} />
+          <AccountMenu account={account} />
         </div>
       </nav>
       <main className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
@@ -102,15 +116,47 @@ function NavItem({ item }: { item: Item }) {
   )
 }
 
-function AccountMenu({ project }: { project?: string }) {
+function AccountMenu({ account }: { account: Account }) {
   const { choice } = useTheme()
+  const current = useCurrentProject()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const switchTo = (id: string) => {
+    setProject(id)
+    // Every cached answer belongs to the old project.
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
+  }
+  const signOut = async () => {
+    await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
+    setProject(null)
+    queryClient.clear()
+    queryClient.setQueryData(['account'], null)
+  }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-8 w-full items-center gap-2 rounded-[4px] px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:bg-sidebar-accent">
-        <span className="grid size-5 place-items-center rounded-[3px] bg-secondary text-[10px] font-semibold uppercase">{project?.[0] ?? '·'}</span>
-        <span className="num min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{project ?? '…'}</span>
+      <DropdownMenuTrigger className="flex h-10 w-full items-center gap-2.5 rounded-[4px] px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:bg-sidebar-accent">
+        <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-primary/15 text-[11px] font-semibold text-primary uppercase">{account.user.name[0]}</span>
+        <span className="grid min-w-0 flex-1 leading-tight">
+          <span className="truncate text-[12.5px] text-foreground">{current?.name ?? 'No project'}</span>
+          <span className="truncate text-[11px] text-faint">{account.user.email}</span>
+        </span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-48">
+      <DropdownMenuContent side="top" align="start" className="w-60">
+        <DropdownMenuLabel className="text-[11px] font-medium text-faint uppercase">Projects</DropdownMenuLabel>
+        {account.projects.map((p) => (
+          <DropdownMenuItem key={p.id} className="text-[12.5px]" onSelect={() => switchTo(p.id)}>
+            <FolderKanban />
+            <span className="flex-1 truncate">{p.name}</span>
+            {current?.id === p.id && <Check className="text-primary" />}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-[12.5px]" onSelect={() => navigate({ to: '/settings' })}>
+          <Settings />
+          Settings and API keys
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         {([['light', Sun, 'Light'], ['dark', Moon, 'Dark'], ['system', Monitor, 'System']] as const).map(([value, Icon, label]) => (
           <DropdownMenuItem key={value} className="text-[12.5px]" onSelect={() => setTheme(value)}>
             <Icon />
@@ -118,7 +164,8 @@ function AccountMenu({ project }: { project?: string }) {
             {choice === value && <span className="ml-auto text-faint">✓</span>}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuItem className="text-[12.5px]" onSelect={() => setKey(null)}>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-[12.5px]" onSelect={signOut}>
           <LogOut />
           Sign out
         </DropdownMenuItem>

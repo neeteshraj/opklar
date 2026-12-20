@@ -15,6 +15,7 @@ import { LogsPage } from '@/pages/logs'
 import { MetricsPage } from '@/pages/metrics'
 import { RetentionPage } from '@/pages/retention'
 import { ServicePage } from '@/pages/service'
+import { SettingsPage } from '@/pages/settings'
 import { ServicesPage } from '@/pages/services'
 import { TracePage } from '@/pages/trace'
 import { TracesPage } from '@/pages/traces'
@@ -127,9 +128,10 @@ export const experimentRoute = createRoute({
   validateSearch: z.object({ metric: str, control: str, split: str }),
 })
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: LivePage, validateSearch: z.object({ event: str }) })
+const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage, validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined) }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
+const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

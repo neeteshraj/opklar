@@ -28,13 +28,13 @@ async function seed(run: string) {
   }
   const res = await fetch('http://localhost:8080/v1/events/batch', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events: events.map((e) => ({ event_id: crypto.randomUUID(), ...e })) }),
   })
   assert.equal(res.status, 202)
   // Wait until the worker has stored them.
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`http://localhost:8081/v1/events/stats?event_name=buy_${run}`, { headers: { 'x-api-key': 'dev-query-key' } })
+    const r = await fetch(`http://localhost:8081/v1/events/stats?event_name=buy_${run}`, { headers: { 'x-api-key': keys.query } })
     if (((await r.json()) as any).rows?.[0]?.value === 10) return
     await sleep(200)
   }
@@ -52,36 +52,37 @@ async function sendTrace(run: string) {
   })
   const res = await fetch('http://localhost:8080/v1/traces', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceSpans: [span(`web_${run}`, 'a1a1a1a1a1a1a1a1', '', 'GET /', 0, 120), span(`api_${run}`, 'b2b2b2b2b2b2b2b2', 'a1a1a1a1a1a1a1a1', 'GET /items', 10, 90, true)] }),
   })
   assert.equal(res.status, 200)
   // And one log line written inside the failing span.
   const logRes = await fetch('http://localhost:8080/v1/logs', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeLogs: [{ logRecords: [{ timeUnixNano: ns(50), severityNumber: 17, body: { stringValue: `items lookup failed ${run}` }, traceId, spanId: 'b2b2b2b2b2b2b2b2' }] }] }] }),
   })
   assert.equal(logRes.status, 200)
   // And the service's memory, as a gauge.
   const metricRes = await fetch('http://localhost:8080/v1/metrics', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeMetrics: [{ metrics: [{ name: 'process.memory.usage', unit: 'By', gauge: { dataPoints: [0, 30_000].map((ms) => ({ timeUnixNano: ns(ms), asInt: String(200 * 2 ** 20 + ms) })) } }] }] }] }),
   })
   assert.equal(metricRes.status, 200)
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': 'dev-query-key' } })
+    const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': keys.query } })
     if (r.ok && ((await r.json()) as any).spans?.length === 2) return traceId
     await sleep(200)
   }
   throw new Error('trace was not stored')
 }
 
+// The account's own keys, read from the welcome screen after signing up in the browser.
+const keys = { ingest: '', query: '' }
+
 test('console pages render without errors', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const run = crypto.randomUUID().slice(0, 8)
-  await seed(run)
-  const traceId = await sendTrace(run)
   const profile = mkdtempSync(join(tmpdir(), 'oriel-console-'))
   const port = 9300 + Math.floor(Math.random() * 600)
   const chrome = spawn(CHROME!, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
@@ -102,7 +103,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       pending.get(m.id)?.(m)
       if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? 'exception')
       if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(JSON.stringify(m.params.args).slice(0, 300))
-      // The wrong-key sign-in is expected to return 401; everything else logged as an error is a failure.
+      // The wrong-password sign-in and the signed-out check return 401 on purpose; any other error is a failure.
       if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.text.includes('401')) errors.push(m.params.entry.text.slice(0, 300))
     })
     const send = (method: string, params = {}) =>
@@ -117,7 +118,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
         if (await evaluate(expression)) return
         await sleep(125)
       }
-      throw new Error(`timed out waiting for ${what}`)
+      const shown = await evaluate(`document.body.innerText.replace(/\\s+/g, ' ').slice(0, 400)`).catch(() => '')
+      throw new Error(`timed out waiting for ${what}; the page shows: ${shown}`)
     }
     // React owns the input's value: set it the way a keystroke would.
     const type = (selector: string, text: string) =>
@@ -128,21 +130,43 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     for (const domain of ['Page', 'Runtime', 'Log']) await send(`${domain}.enable`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
 
+    // A real account: sign up in the console, and use the keys it shows once.
+    const email = `console-${run}@example.com`
+    const password = 'console test passphrase'
     await send('Page.navigate', { url: `${BASE}/` })
-    await until(`!!document.querySelector('#key')`, 'the sign-in form')
-    await type('#key', 'wrong-key')
+    await until(`!!document.querySelector('#email')`, 'the sign-in form')
+    await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Create an account')).click()`)
+    await until(`!!document.querySelector('#name')`, 'the sign-up form')
+    await type('#name', 'Console Test')
+    await type('#email', email)
+    await type('#password', password)
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`!!document.querySelector('#key-error')`, 'the rejected-key message')
-    await type('#key', 'dev-query-key')
+    await until(`document.querySelectorAll('[data-secret]').length === 2`, 'the new keys, shown once')
+    const shown = (await evaluate(`[...document.querySelectorAll('[data-secret]')].map((e) => e.textContent)`)) as string[]
+    keys.ingest = shown.find((k) => k.startsWith('oriel_ingest_'))!
+    keys.query = shown.find((k) => k.startsWith('oriel_query_'))!
+    assert.ok(keys.ingest && keys.query)
+    // Signed out and back in, with a wrong password first.
+    await evaluate(`fetch('/v1/auth/signout', { method: 'POST', headers: { origin: location.origin } })`)
+    await send('Page.navigate', { url: `${BASE}/` })
+    await until(`!!document.querySelector('#email')`, 'the sign-in form again')
+    await type('#email', email)
+    await type('#password', 'not the password at all')
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`document.querySelector('nav[aria-label=Main]')?.textContent.includes('demo')`, 'the signed-in shell')
+    await until(`!!document.querySelector('#auth-error')`, 'the rejected sign-in')
+    await type('#password', password)
+    await evaluate(`document.querySelector('form').requestSubmit()`)
+    await until(`document.querySelector('nav[aria-label=Main]')?.textContent.includes("Console Test's project")`, 'the signed-in shell')
+    // Real data for this account: sent with its own ingest key.
+    await seed(run)
+    const traceId = await sendTrace(run)
 
     // TanStack Router writes arrays in the URL as JSON.
     const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
     const panel = (id: string, view: string, width: number) => ({ id, title: `${view} ${run}`, view, width, query: { source: 'metrics', metric: 'process.memory.usage', where: [`service:api_${run}`] } })
     const dashRes = await fetch('http://localhost:8081/v1/dashboards', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+      headers: { 'content-type': 'application/json', 'x-api-key': keys.query },
       body: JSON.stringify({
         title: `Console ${run}`,
         panels: [
@@ -157,13 +181,13 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     const dashboardId = ((await dashRes.json()) as any).id
     const alertRes = await fetch('http://localhost:8081/v1/alerts', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+      headers: { 'content-type': 'application/json', 'x-api-key': keys.query },
       body: JSON.stringify({ name: `Memory ${run}`, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'max', where: [`service:api_${run}`] }, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold: 1 } }),
     })
     const alertId = ((await alertRes.json()) as any).id
     let fingerprint = ''
     for (let i = 0; i < 50 && !fingerprint; i++) {
-      const res = await fetch(`http://localhost:8081/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': 'dev-query-key' } })
+      const res = await fetch(`http://localhost:8081/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': keys.query } })
       fingerprint = ((await res.json()) as any).groups?.[0]?.fingerprint ?? ''
       if (!fingerprint) await sleep(200)
     }
@@ -233,7 +257,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
     await until(`document.querySelectorAll('section[style*="--w"]').length === 6`, 'the new panel')
     for (let i = 0; i < 50; i++) {
-      const saved = (await (await fetch(`http://localhost:8081/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': 'dev-query-key' } })).json()) as any
+      const saved = (await (await fetch(`http://localhost:8081/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': keys.query } })).json()) as any
       if (saved.panels.length === 6) break
       assert.ok(i < 49, 'the new panel was not saved')
       await sleep(100)

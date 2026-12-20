@@ -11,7 +11,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp services/setup/schema.sql dist/services/setup/",
     "typecheck": "tsc",
     "test": "npm run build && node --enable-source-maps --test \"dist/services/**/*.test.js\"",
-    "e2e": "node --test tests/*.test.ts",
+    "e2e": "node --test --test-concurrency=1 tests/console.test.ts tests/e2e.test.ts tests/security.test.ts",
     "lint": "biome lint --error-on-warnings"
   },
   "dependencies": {

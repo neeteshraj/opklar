@@ -53,6 +53,13 @@ queryApi:
   publicUrl: ""
   # How often alert rules are evaluated. Replicas share the work through a Redis lock.
   alertEvalSeconds: 60
+  # Accounts. first: only the first person may sign up (then the server is closed to sign-ups); open; closed.
+  signup: first
+  # Where people send telemetry, shown in the console's setup instructions.
+  ingestUrl: ""
+  grpcUrl: ""
+  # Behind an ingress or load balancer: "true", a hop count, or its addresses (Fastify's trustProxy).
+  trustProxy: "1"
   # The sender of alert emails.
   alertEmailFrom: "Oriel alerts <alerts@example.com>"
   resources:

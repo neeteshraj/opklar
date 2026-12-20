@@ -1,5 +1,4 @@
 import { keepPreviousData, useQuery, type UseQueryOptions } from '@tanstack/react-query'
-import { getKey, setKey } from './key'
 
 export class ApiError extends Error {
   status: number
@@ -19,26 +18,38 @@ export function apiUrl(path: string, params: Params = {}) {
   return u.pathname + u.search
 }
 
-/** A request to the query API; pass init to send a body (as JSON) with another method. */
+/** Called when a request finds the session gone: the shell goes back to sign-in. */
+let onSignedOut = () => {}
+export const whenSignedOut = (f: () => void) => {
+  onSignedOut = f
+}
+const PROJECT = 'oriel.project'
+
+/** A request to the query API, as the signed-in user, for the project in use. Pass init to send a JSON body. */
 export async function api<T>(path: string, params: Params = {}, init?: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<T> {
+  const project = localStorage.getItem(PROJECT)
   const res = await fetch(apiUrl(path, params), {
     method: init?.method,
-    headers: { 'x-api-key': getKey() ?? '', ...(init?.body !== undefined && { 'content-type': 'application/json' }) },
+    credentials: 'same-origin',
+    headers: {
+      ...(project && { 'x-oriel-project': project }),
+      ...(init?.body !== undefined && { 'content-type': 'application/json' }),
+    },
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
   })
-  const body = await res.json().catch(() => ({}))
-  if (res.status === 401) {
-    setKey(null)
-    throw new ApiError(401, 'Your key was not accepted')
-  }
+  const body = res.status === 204 ? {} : await res.json().catch(() => ({}))
+  if (res.status === 401 && !path.startsWith('/v1/auth/')) onSignedOut()
   if (!res.ok) throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`)
   return body as T
 }
 
+/** The cache key of a GET. The project is part of it: switching projects never shows another project's data. */
+export const queryKeyOf = (path: string, params: Params = {}) => [path, params, localStorage.getItem(PROJECT)]
+
 /** A GET, cached by path and params. Pass null as the path to skip it. */
 export function useApi<T>(path: string | null, params: Params = {}, options: Partial<UseQueryOptions<T>> = {}) {
   return useQuery<T>({
-    queryKey: [path, params],
+    queryKey: queryKeyOf(path ?? '', params),
     queryFn: () => api<T>(path!, params),
     enabled: path !== null,
     placeholderData: keepPreviousData,

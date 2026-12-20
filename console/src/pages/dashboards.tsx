@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type PanelQuery, type PanelView, type PanelWidth, useApi } from '@/lib/api'
+import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type PanelQuery, type PanelView, type PanelWidth, queryKeyOf, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
 
 export function DashboardsPage() {
@@ -75,7 +75,7 @@ export function DashboardPage() {
 
   // Changes show at once and are saved in the background; a failed save puts the saved version back.
   const save = (next: Dashboard) => {
-    queryClient.setQueryData([path, {}], next)
+    queryClient.setQueryData(queryKeyOf(path), next)
     api<Dashboard>(path, {}, { method: 'PUT', body: next }).then(
       () => queryClient.invalidateQueries({ queryKey: ['/v1/dashboards'] }),
       (err: Error) => {

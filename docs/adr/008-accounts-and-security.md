@@ -1,0 +1,46 @@
+# 008: Accounts, sessions and API keys
+
+**Status:** accepted.
+
+## Context
+
+The console signed in with a query API key pasted into the browser, and keys came only from an environment variable. People need their own accounts. Each account needs projects whose keys it creates and revokes, so that anyone running Oriel can connect their own systems to their own data.
+
+## Decision
+
+- **Accounts in Redis**, beside the API keys it already held.
+  - Uniqueness of email addresses is an atomic `SET NX`.
+  - Sessions expire through TTLs.
+  - Redis runs with an append-only log.
+  - Postgres would be the step for multi-node, highly available deployments. It is not worth a new dependency yet.
+- **Passwords:**
+  - Hashed with scrypt (N=65536, r=8, p=1), with a random salt each, and compared in constant time.
+  - At least 12 characters and at most 256, so hashing cost stays bounded.
+  - Common passwords, and passwords containing the email address, are refused.
+- **Sign-in gives nothing away:**
+  - A wrong password, an unknown email and a locked address get the same answer, in about the same time: a dummy hash is checked for unknown addresses.
+  - Five failures lock an address for 15 minutes, whether or not it has an account.
+  - Attempts per client address are limited (`SIGNINS_PER_MINUTE`, `SIGNUPS_PER_HOUR`).
+- **Sessions:**
+  - 32 random bytes in an HttpOnly, `SameSite=Strict` cookie. It is `Secure` and `__Host-` prefixed unless `COOKIE_SECURE=false` (plain-HTTP local development).
+  - Only the token's SHA-256 is stored, with a 7-day TTL.
+  - Sign-in always issues a new token, so there is no session fixation.
+  - Sign-out deletes it on the server.
+  - A password change ends every other session.
+- **CSRF:** every request that changes something and carries the cookie must come from the console's own origin (or `TRUSTED_ORIGINS`). That includes sign-in, sign-up and sign-out, which prevents login CSRF. JSON bodies also rule out plain form posts.
+- **Projects:** every query is scoped to one project. A session picks one with `x-oriel-project` and must be a member. A project you cannot see answers 404, so existence does not leak.
+- **API keys:**
+  - `oriel_ingest_…` keys only send; `oriel_query_…` keys only read.
+  - Keys cannot manage projects or keys.
+  - 24 random bytes, shown once; only the SHA-256 is stored.
+  - Revoked keys stop working within 10 seconds, the services' key cache.
+- **Sign-up:** `SIGNUP=first` by default (the chart's), which lets only the first person sign up. Also `open` and `closed`.
+- **Headers:** every API answer carries `nosniff`, `X-Frame-Options: DENY`, `no-store` and `no-referrer`, plus HSTS when cookies are Secure. The console's CSP allows only its own scripts.
+
+`tests/security.test.ts` attacks all of this against the running stack.
+
+## Consequences
+
+- A fresh install shows only your own data: an empty project until you send telemetry with its key. The `demo` project and its fixed keys exist only for `make demo` and development.
+- Every service caches valid keys for 10 seconds, to keep ingesting through a Redis blip. That is also how long a revoked key can still be used.
+- Not yet: inviting people to a project, email verification and password reset (SMTP is already configured for alerts), and SSO.

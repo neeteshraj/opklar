@@ -15,9 +15,20 @@ const app = await createApp({
   authenticate: createAuthenticator(redis, 'query'),
   config: {
     consoleDir: process.env.CONSOLE_DIR ?? fromRoot('console/dist'),
+    // Behind a load balancer: true, a hop count, or its addresses, so client IPs and the scheme are right.
+    trustProxy: process.env.TRUST_PROXY === 'true' ? true : /^\d+$/.test(process.env.TRUST_PROXY ?? '') ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY || false,
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
     notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },
+    auth: {
+      signup: (['open', 'first', 'closed'] as const).find((m) => m === process.env.SIGNUP) ?? 'first',
+      // Secure unless explicitly turned off for plain-HTTP local development.
+      secureCookies: process.env.COOKIE_SECURE !== 'false',
+      ingestUrl: process.env.ORIEL_INGEST_URL ?? 'http://localhost:8080',
+      grpcUrl: process.env.ORIEL_GRPC_URL ?? 'localhost:50051',
+      trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
+      limits: { signupsPerHour: Number(process.env.SIGNUPS_PER_HOUR ?? 10), signinsPerMinute: Number(process.env.SIGNINS_PER_MINUTE ?? 20) },
+    },
   },
 })
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8081) })

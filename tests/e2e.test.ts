@@ -20,13 +20,13 @@ const batch = (events: unknown[]) => ({ batch_id: uuid(), sent_at: new Date().to
 async function post(body: unknown, headers: Record<string, string> = {}, raw?: Uint8Array<ArrayBuffer>) {
   const res = await fetch('http://localhost:8080/v1/events/batch', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key', ...headers },
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key', ...headers },
     body: raw ?? JSON.stringify(body),
   })
   return { status: res.status, body: (await res.json()) as any }
 }
 async function read(path: string) {
-  const res = await fetch(`http://localhost:8081${path}`, { headers: { 'x-api-key': 'dev-query-key' } })
+  const res = await fetch(`http://localhost:8081${path}`, { headers: { 'x-api-key': 'test-query-key' } })
   return { status: res.status, body: (await res.json()) as any }
 }
 const results = (experiment: string, query: string) => read(`/v1/experiments/${experiment}/results?${query}`)
@@ -54,7 +54,7 @@ const rowsFor = (id: string) => sql(`SELECT count() FROM oriel.raw_events FINAL 
 const pkg = loadPackageDefinition(loadSync('contracts/oriel.proto', { keepCase: true })) as any
 const grpc = new pkg.oriel.v1.Oriel('localhost:50051', credentials.createInsecure())
 after(() => grpc.close())
-const ingestBatch = (request: object, key = 'dev-ingest-key') =>
+const ingestBatch = (request: object, key = 'test-ingest-key') =>
   new Promise<any>((resolve, reject) => {
     const metadata = new Metadata()
     metadata.set('x-api-key', key)
@@ -69,7 +69,7 @@ test('rejects bad keys, envelopes and compressed bodies', async () => {
   const bomb = gzipSync(Buffer.alloc(20 * 1024 * 1024, ' '))
   assert.equal((await post(null, { 'content-encoding': 'gzip' }, bomb)).status, 413)
   assert.equal((await results('x', 'metric=m&typo=1')).status, 400)
-  assert.equal((await fetch('http://localhost:8081/v1/experiments', { headers: { 'x-api-key': 'dev-ingest-key' } })).status, 401)
+  assert.equal((await fetch('http://localhost:8081/v1/experiments', { headers: { 'x-api-key': 'test-ingest-key' } })).status, 401)
 })
 
 test('gzip batch: good events stored, bad ones reported by index, duplicates dropped', async () => {
@@ -192,7 +192,7 @@ test('poison on the topic is dead-lettered and can be listed; later events still
 
 test('replay-dlq puts a dead-lettered event back and it is stored', async () => {
   const now = new Date().toISOString()
-  const dead = event('replayed', { project_id: 'demo', received_at: now })
+  const dead = event('replayed', { project_id: 'e2e', received_at: now })
   execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.dlq',
     '-H', 'error-type:Outage', '-H', `error-message:${run}`], { input: `${JSON.stringify(dead)}\n` })
   const out = execFileSync('make', ['-s', 'replay-dlq', '--', '--since=5m', `--error=Outage: ${run}`], { encoding: 'utf8' })
@@ -206,9 +206,9 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
   const http = await import('@opentelemetry/exporter-logs-otlp-http')
   const proto = await import('@opentelemetry/exporter-logs-otlp-proto')
   const grpcExporter = await import('@opentelemetry/exporter-logs-otlp-grpc')
-  const headers = { 'x-api-key': 'dev-ingest-key' }
+  const headers = { 'x-api-key': 'test-ingest-key' }
   const metadata = new Metadata()
-  metadata.set('x-api-key', 'dev-ingest-key')
+  metadata.set('x-api-key', 'test-ingest-key')
   const exporters = {
     json: new http.OTLPLogExporter({ url: 'http://localhost:8080/v1/logs', headers }),
     protobuf: new proto.OTLPLogExporter({ url: 'http://localhost:8080/v1/logs', headers }),
@@ -238,14 +238,14 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
   const body = JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [
     { timeUnixNano: now, eventName: `${name}_raw` }, { timeUnixNano: now, body: { stringValue: 'no name' } },
   ] }] }] })
-  const send = (key = 'dev-ingest-key') =>
+  const send = (key = 'test-ingest-key') =>
     fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': key } })
   const first = await send()
   assert.equal(first.status, 200)
   assert.deepEqual(await first.json(), {})
   await send()
   assert.equal((await send('nope')).status, 401)
-  const bad = await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: 'junk', headers: { 'content-type': 'application/x-protobuf', 'x-api-key': 'dev-ingest-key' } })
+  const bad = await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: 'junk', headers: { 'content-type': 'application/x-protobuf', 'x-api-key': 'test-ingest-key' } })
   assert.equal(bad.status, 400)
   await eventually(async () => {
     assert.deepEqual((await read(`/v1/events/stats?event_name=${name}_raw`)).body.rows, [{ value: 1 }])
@@ -276,7 +276,7 @@ test('logs: every record stored, searchable by text, level, service, attribute a
     rec(4, 5, 'cache miss for items'),
   ]
   const body = JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: svc } }] }, scopeLogs: [{ logRecords: records }] }] })
-  const send = () => fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  const send = () => fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
   assert.equal((await send()).status, 200)
   assert.equal((await send()).status, 200) // a retry: copies collapse
   const q = (params: string) => read(`/v1/logs?service=${svc}&${params}`)
@@ -306,7 +306,7 @@ test('logs: every record stored, searchable by text, level, service, attribute a
 })
 
 test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {
-  assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'demo' })
+  assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'e2e' })
   const name = `catalog_${run}`
   const props = { plan: 'pro', amount: 5 }
   const first = event(name, { user_id: 'u1', properties: props })
@@ -324,7 +324,7 @@ test('console endpoints: whoami, event list, properties, recent events, dead let
 
   // A dead letter that names a project shows up for that project only.
   execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.events.raw'], {
-    input: `${JSON.stringify({ project_id: 'demo', event_name: `broken_${run}` })}\n`,
+    input: `${JSON.stringify({ project_id: 'e2e', event_name: `broken_${run}` })}\n`,
   })
   await eventually(async () => {
     const { dead_letters } = (await read('/v1/dead-letters')).body
@@ -417,8 +417,8 @@ test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one tr
   const json = await import('@opentelemetry/exporter-trace-otlp-http')
   const grpcExporter = await import('@opentelemetry/exporter-trace-otlp-grpc')
   const metadata = new Metadata()
-  metadata.set('x-api-key', 'dev-ingest-key')
-  const headers = { 'x-api-key': 'dev-ingest-key' }
+  metadata.set('x-api-key', 'test-ingest-key')
+  const headers = { 'x-api-key': 'test-ingest-key' }
   const exporters = {
     proto: new proto.OTLPTraceExporter({ url: 'http://localhost:8080/v1/traces', headers }),
     json: new json.OTLPTraceExporter({ url: 'http://localhost:8080/v1/traces', headers }),
@@ -503,7 +503,7 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
     ] } },
   ]
   const body = JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics }] }] })
-  const send = () => fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  const send = () => fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
   assert.equal((await send()).status, 200)
   assert.equal((await send()).status, 200) // a retry: copies collapse
   const from = new Date(t0).toISOString()
@@ -533,7 +533,8 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   assert.ok(Math.abs((await h('p95')) - 0.75) < 1e-9)
 
   assert.equal((await read(`/v1/metrics/${counter}/query?agg=avg`)).status, 400)
-  assert.equal((await read(`/v1/metrics/no.such.metric.${run}/query`)).status, 404)
+  // A metric nothing has reported is an empty chart, not an error.
+  assert.deepEqual((await read(`/v1/metrics/no.such.metric.${run}/query`)).body.series, [])
 
   // The OpenTelemetry SDK's own exporters, over each transport.
   const { MeterProvider, PeriodicExportingMetricReader } = await import('@opentelemetry/sdk-metrics')
@@ -541,9 +542,9 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   const http = await import('@opentelemetry/exporter-metrics-otlp-http')
   const proto = await import('@opentelemetry/exporter-metrics-otlp-proto')
   const grpcExporter = await import('@opentelemetry/exporter-metrics-otlp-grpc')
-  const headers = { 'x-api-key': 'dev-ingest-key' }
+  const headers = { 'x-api-key': 'test-ingest-key' }
   const metadata = new Metadata()
-  metadata.set('x-api-key', 'dev-ingest-key')
+  metadata.set('x-api-key', 'test-ingest-key')
   const exporters = {
     json: new http.OTLPMetricExporter({ url: 'http://localhost:8080/v1/metrics', headers }),
     protobuf: new proto.OTLPMetricExporter({ url: 'http://localhost:8080/v1/metrics', headers }),
@@ -566,7 +567,7 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
 })
 
 test('dashboards: create, list, update, validate, delete; kept per project', async () => {
-  const call = async (method: string, path: string, body?: unknown, key = 'dev-query-key') => {
+  const call = async (method: string, path: string, body?: unknown, key = 'test-query-key') => {
     const res = await fetch(`http://localhost:8081${path}`, {
       method,
       headers: { 'x-api-key': key, ...(body !== undefined && { 'content-type': 'application/json' }) },
@@ -626,7 +627,7 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
     const body = JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics: [
       { name: metric, gauge: { dataPoints: points.map(([ms, v]) => ({ timeUnixNano: String(BigInt(ms) * 1_000_000n), asDouble: v, attributes: [kv('queue', 'orders')] })) } },
     ] }] }] })
-    const res = await fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+    const res = await fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
     assert.equal(res.status, 200)
   }
   // Two hours of a steady 10 (give or take 1), then the last five minutes at 50.
@@ -638,7 +639,7 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`http://localhost:8081${path}`, {
       method,
-      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
@@ -726,7 +727,7 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
     ] } }
   }
   const sendTrace = async (t: { body: object }) =>
-    assert.equal((await fetch('http://localhost:8080/v1/traces', { method: 'POST', body: JSON.stringify(t.body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })).status, 200)
+    assert.equal((await fetch('http://localhost:8080/v1/traces', { method: 'POST', body: JSON.stringify(t.body), headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
   const first = trace('card_declined: insufficient_funds', 18, '/srv/releases/41')
   await sendTrace(first)
   await sendTrace(trace('card_declined: expired_card', 25, '/srv/releases/42')) // another deploy, the code moved
@@ -734,7 +735,7 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
   const logBody = { resourceLogs: [{ resource: { attributes: [kv('service.name', svc('jobs'))] }, scopeLogs: [{ logRecords: [
     { timeUnixNano: String(BigInt(Date.now()) * 1_000_000n), severityNumber: 17, body: { stringValue: 'nightly export 7731 failed' }, attributes: [kv('exception.type', 'ExportError')] },
   ] }] }] }
-  assert.equal((await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: JSON.stringify(logBody), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })).status, 200)
+  assert.equal((await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: JSON.stringify(logBody), headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
 
   const services = ['gw', 'co', 'pay', 'jobs'].map((s) => `service=${svc(s)}`).join('&')
   const list = async (extra = '') => (await read(`/v1/exceptions?${services}&${extra}`)).body.groups as any[]
@@ -767,7 +768,7 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
   assert.deepEqual(related, { [svc('pay')]: [2, 2], [svc('co')]: [2, 0] })
 
   // Resolved: gone from the open list. Seen again: back, as a regression.
-  const status = (fp: string, s: string) => fetch(`http://localhost:8081/v1/exceptions/${fp}/status`, { method: 'PUT', body: JSON.stringify({ status: s }), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+  const status = (fp: string, s: string) => fetch(`http://localhost:8081/v1/exceptions/${fp}/status`, { method: 'PUT', body: JSON.stringify({ status: s }), headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' } })
   assert.equal((await status(pay.fingerprint, 'resolved')).status, 200)
   assert.equal((await list()).some((g) => g.fingerprint === pay.fingerprint), false)
   assert.equal((await list('status=resolved'))[0].fingerprint, pay.fingerprint)
@@ -800,7 +801,7 @@ test('trace and log series for dashboard panels: rate, errors, latency, counts, 
     ...Array.from({ length: 10 }, (_, i) => spans(svc('web'), i, 10, false, 'us')),
   ]
   const post = (path: string, body: object) =>
-    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
   assert.equal((await post('/v1/traces', { resourceSpans })).status, 200)
   const logs = (service: string, levels: number[]) => ({
     resource: { attributes: [kv('service.name', service)] },
@@ -849,7 +850,7 @@ test('trace and log series for dashboard panels: rate, errors, latency, counts, 
     { id: 'l', title: '', view: 'stat', width: 3, query: { source: 'logs', measure: 'count', level: ['error'], q: 'payment' } },
   ]
   const save = (body: object) =>
-    fetch('http://localhost:8081/v1/dashboards', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+    fetch('http://localhost:8081/v1/dashboards', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' } })
   const created = await save({ title: `Series ${run}`, panels })
   assert.equal(created.status, 201)
   assert.deepEqual((await read(`/v1/dashboards/${((await created.json()) as any).id}`)).body.panels, panels)
@@ -875,14 +876,14 @@ test('alerts on traces and logs: latency, error rate and log counts fire; a fill
     scopeLogs: [{ logRecords: [17, 17, 17, 9].map((severityNumber, i) => ({ timeUnixNano: ns(base + i * 1000), severityNumber, body: { stringValue: `charge failed ${i}` } })) }],
   }]
   const post = (path: string, body: object) =>
-    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
   assert.equal((await post('/v1/traces', { resourceSpans })).status, 200)
   assert.equal((await post('/v1/logs', { resourceLogs })).status, 200)
 
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`http://localhost:8081${path}`, {
       method,
-      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
@@ -929,7 +930,7 @@ test('alerts on exceptions: counts over time, a new kind of exception, a regress
   const throwIt = (count: number, at: number) =>
     fetch('http://localhost:8080/v1/traces', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+      headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' },
       body: JSON.stringify({ resourceSpans: Array.from({ length: count }, (_, i) => ({
         resource: { attributes: [kv('service.name', svc)] },
         scopeSpans: [{ spans: [{
@@ -944,7 +945,7 @@ test('alerts on exceptions: counts over time, a new kind of exception, a regress
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`http://localhost:8081${path}`, {
       method,
-      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
@@ -973,7 +974,7 @@ test('alerts on exceptions: counts over time, a new kind of exception, a regress
 
   // Resolved, then seen again: a regression.
   assert.equal((await preview({ type: 'regression', window_minutes: 10 })).state, 'ok')
-  const status = await fetch(`http://localhost:8081/v1/exceptions/${fingerprint}/status`, { method: 'PUT', body: JSON.stringify({ status: 'resolved' }), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+  const status = await fetch(`http://localhost:8081/v1/exceptions/${fingerprint}/status`, { method: 'PUT', body: JSON.stringify({ status: 'resolved' }), headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' } })
   assert.equal(status.status, 200)
   await sleep(50)
   assert.equal((await throwIt(1, Date.now())).status, 200)
@@ -994,7 +995,7 @@ test('alerts on exceptions: counts over time, a new kind of exception, a regress
   const dash = await fetch('http://localhost:8081/v1/dashboards', {
     method: 'POST',
     body: JSON.stringify({ title: `Exceptions ${run}`, panels: [{ id: 'x', title: '', view: 'line', width: 6, query: { ...query, group_by: 'group', origin: true } }] }),
-    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' },
   })
   assert.equal(dash.status, 201)
 })

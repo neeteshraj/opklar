@@ -1,0 +1,201 @@
+// Accounts: sign-up, sign-in, sessions, projects and API keys.
+//
+// Passwords: scrypt (memory-hard, built into Node), a random salt each, compared in constant time.
+// Sessions: 32 random bytes in an HttpOnly, SameSite=Strict cookie; only its SHA-256 is stored, with a TTL.
+// Sign-in: one answer and about one duration for a wrong password, an unknown email and a locked account,
+// so nobody can learn which addresses have accounts; failures per address and attempts per IP are limited.
+// API keys: 24 random bytes, shown once; only their SHA-256 is stored, as with every other key.
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { Service } from '../../../shared/di.ts'
+import { fail } from '../../../shared/validation.ts'
+import { AccountRepository } from './repository.ts'
+import { AUTH_CONFIG, type AuthConfig, type KeyInfo, type Project, type User } from './schema.ts'
+
+const SESSION_TTL = 7 * 86_400
+const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
+const MAX_FAILURES = 5
+const LOCK_SECONDS = 15 * 60
+const MAX_KEYS = 50
+// The most common passwords that pass the length rule; long but guessable is still guessable.
+const COMMON = new Set(['password1234', 'password12345', '123456789012', 'qwertyuiopas', 'iloveyou1234', 'administrator', 'letmein12345', 'welcome12345', 'passwordpassword', 'changemechangeme'])
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
+const derive = (password: string, salt: Buffer) =>
+  new Promise<Buffer>((resolve, reject) => scrypt(password.normalize('NFKC'), salt, 32, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))))
+
+export async function hashPassword(password: string) {
+  const salt = randomBytes(16)
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${(await derive(password, salt)).toString('base64')}`
+}
+export async function verifyPassword(password: string, stored: string) {
+  const [kind, , , , salt, hash] = stored.split('$')
+  if (kind !== 'scrypt' || !salt || !hash) return false
+  const expected = Buffer.from(hash, 'base64')
+  const actual = await derive(password, Buffer.from(salt, 'base64'))
+  return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+// Checked when the email is unknown, so that answer takes as long as a wrong password.
+const DUMMY = hashPassword(randomBytes(16).toString('hex'))
+
+export type Identity = { user: User; digest: string }
+
+@Service(AccountRepository, AUTH_CONFIG)
+export class AuthService {
+  private readonly repo: AccountRepository
+  private readonly config: AuthConfig
+
+  constructor(repo: AccountRepository, config: AuthConfig) {
+    this.repo = repo
+    this.config = config
+  }
+
+  /**
+   * Whether a request that changes something came from the console itself. A cookie rides along on any
+   * request to this host, so without this a page elsewhere could act as the user (CSRF), or sign them in
+   * as someone else (login CSRF).
+   */
+  sameOrigin(origin: string | undefined, self: string) {
+    return !!origin && (origin === self || this.config.trustedOrigins.includes(origin))
+  }
+
+  get cookieName() {
+    return this.config.secureCookies ? '__Host-oriel_session' : 'oriel_session'
+  }
+  /** The Set-Cookie value for a session token, or for ending one. */
+  cookie(token: string | null) {
+    const attributes = ['Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${token ? SESSION_TTL : 0}`, ...(this.config.secureCookies ? ['Secure'] : [])]
+    return `${this.cookieName}=${token ?? ''}; ${attributes.join('; ')}`
+  }
+
+  async settings() {
+    const signup = this.config.signup === 'open' || (this.config.signup === 'first' && (await this.repo.userCount()) === 0)
+    return { signup, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+  }
+
+  async signup(input: { name: string; email: string; password: string; project?: string }, ip: string) {
+    if (!(await this.settings()).signup) throw fail(403, 'sign-up is closed on this server; ask an owner for access')
+    if ((await this.repo.hit(`signup:ip:${ip}`, 3600)) > this.config.limits.signupsPerHour) throw fail(429, 'too many sign-ups from this address; try again later')
+    this.checkStrength(input.password, input.email)
+    const id = randomUUID()
+    if (!(await this.repo.claimEmail(input.email, id))) throw fail(409, 'an account with this email already exists; sign in instead')
+    try {
+      const user: User = { id, email: input.email, name: input.name, created_at: new Date().toISOString() }
+      await this.repo.createUser(user, await hashPassword(input.password))
+      const project = await this.createProject(id, input.project ?? `${input.name}'s project`)
+      // The first keys a project needs: one to send telemetry, one to read it programmatically.
+      const keys = [await this.createKey(project.id, id, 'Default ingest key', 'ingest'), await this.createKey(project.id, id, 'Default query key', 'query')]
+      return { user, project, keys, token: await this.startSession(id) }
+    } catch (err) {
+      await this.repo.releaseEmail(input.email)
+      throw err
+    }
+  }
+
+  async signin(input: { email: string; password: string }, ip: string) {
+    if ((await this.repo.hit(`signin:ip:${ip}`, 60)) > this.config.limits.signinsPerMinute) throw fail(429, 'too many sign-in attempts from this address; wait a minute')
+    const failures = `signin:fail:${input.email}`
+    // Counted per address whether or not it has an account, so a lockout says nothing about existence.
+    if ((await this.repo.count(failures)) >= MAX_FAILURES) {
+      await DUMMY.then((h) => verifyPassword(input.password, h))
+      throw fail(429, 'too many failed attempts for this email; try again in 15 minutes')
+    }
+    const userId = await this.repo.userIdByEmail(input.email)
+    const user = userId ? await this.repo.user(userId) : null
+    const ok = await verifyPassword(input.password, user?.password ?? (await DUMMY))
+    if (!user || !ok) {
+      await this.repo.hit(failures, LOCK_SECONDS)
+      throw fail(401, 'email or password is incorrect')
+    }
+    await this.repo.clear(failures)
+    // Always a new session: a token planted before sign-in is never upgraded (no session fixation).
+    return { user: this.public(user), token: await this.startSession(user.id) }
+  }
+
+  /** The signed-in user for a session token, or null. */
+  async identify(token: string | undefined): Promise<Identity | null> {
+    if (!token || token.length > 100) return null
+    const digest = sha256(token)
+    const session = await this.repo.session(digest)
+    const user = session ? await this.repo.user(session.user) : null
+    return user ? { user: this.public(user), digest } : null
+  }
+
+  async signout(identity: Identity) {
+    await this.repo.deleteSession(identity.digest, identity.user.id)
+  }
+
+  /** Changes the password and ends every other session. */
+  async changePassword(identity: Identity, current: string, next: string) {
+    const user = await this.repo.user(identity.user.id)
+    if (!user || !(await verifyPassword(current, user.password))) throw fail(403, 'current password is incorrect')
+    this.checkStrength(next, user.email)
+    await this.repo.setPassword(user.id, await hashPassword(next))
+    await this.repo.deleteSessions(user.id, identity.digest)
+  }
+
+  // ---------- projects and keys ----------
+
+  projects(userId: string) {
+    return this.repo.projectsOf(userId)
+  }
+
+  async createProject(userId: string, name: string): Promise<Project> {
+    if ((await this.repo.projectsOf(userId)).length >= 20) throw fail(400, 'at most 20 projects per account')
+    const project: Project = { id: randomUUID(), name, created_at: new Date().toISOString() }
+    await this.repo.createProject(project, userId)
+    return project
+  }
+
+  async renameProject(userId: string, projectId: string, name: string) {
+    await this.assertMember(projectId, userId)
+    await this.repo.renameProject(projectId, name)
+  }
+
+  async keys(userId: string, projectId: string) {
+    await this.assertMember(projectId, userId)
+    return (await this.repo.keys(projectId)).map(({ digest: _, ...k }) => k)
+  }
+
+  /** A new key; its secret is in this answer only. */
+  async createKey(projectId: string, userId: string, name: string, scope: 'ingest' | 'query') {
+    await this.assertMember(projectId, userId)
+    if ((await this.repo.keys(projectId)).length >= MAX_KEYS) throw fail(400, `at most ${MAX_KEYS} keys per project`)
+    const secret = `oriel_${scope}_${randomBytes(24).toString('base64url')}`
+    const digest = sha256(secret)
+    const info: KeyInfo = { id: digest.slice(0, 12), name, scope, prefix: `${secret.slice(0, 16)}…`, created_at: new Date().toISOString(), created_by: userId }
+    await this.repo.createKey(digest, { ...info, project: projectId })
+    return { ...info, key: secret }
+  }
+
+  /** Revokes a key. Services that cached it stop accepting it within 10 seconds. */
+  async revokeKey(userId: string, projectId: string, keyId: string) {
+    await this.assertMember(projectId, userId)
+    const key = (await this.repo.keys(projectId)).find((k) => k.id === keyId)
+    if (!key) throw fail(404, 'no such key in this project')
+    await this.repo.deleteKey(projectId, key.digest, key.scope)
+  }
+
+  /** 404, not 403: whether a project you cannot see exists is not yours to know. */
+  async assertMember(projectId: string, userId: string) {
+    if (!(await this.repo.isMember(projectId, userId))) throw fail(404, 'no such project')
+  }
+
+  // ---------- helpers ----------
+
+  private async startSession(userId: string) {
+    const token = randomBytes(32).toString('base64url')
+    await this.repo.createSession(sha256(token), { user: userId, created_at: new Date().toISOString() }, SESSION_TTL)
+    return token
+  }
+
+  private checkStrength(password: string, email: string) {
+    const lower = password.toLowerCase()
+    const local = email.split('@')[0] ?? ''
+    if (COMMON.has(lower) || new Set(lower).size < 5) throw fail(400, 'password: too easy to guess; use a longer passphrase')
+    if (local.length >= 4 && lower.includes(local)) throw fail(400, 'password: must not contain your email address')
+  }
+
+  private public(user: User & { password?: string }): User {
+    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at }
+  }
+}

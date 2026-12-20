@@ -1,0 +1,108 @@
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
+import { BaseController } from '../../../shared/layers.ts'
+import { fail } from '../../../shared/validation.ts'
+import { keyBody, passwordBody, projectBody, signinBody, signupBody } from './schema.ts'
+import { AuthService, type Identity } from './service.ts'
+
+/** The session cookie's value from a request, if any. */
+export function sessionToken(req: FastifyRequest, name: string) {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=')
+    if (k === name) return v.join('=')
+  }
+  return undefined
+}
+
+/** Sign-up, sign-in and the signed-in account. Mounted outside the API's key check: these come before a session. */
+@Controller('/v1/auth', AuthService)
+export class AuthController extends BaseController<AuthService> {
+  /** What the sign-in page needs: whether sign-up is open, and where to send telemetry. */
+  @Get('/config')
+  config() {
+    return this.service.settings()
+  }
+
+  @Post('/signup', { status: 201 })
+  async signup(req: FastifyRequest, reply: FastifyReply) {
+    const { token, ...account } = await this.service.signup(this.parse(signupBody, req.body), req.ip)
+    reply.header('set-cookie', this.service.cookie(token))
+    return account
+  }
+
+  @Post('/signin')
+  async signin(req: FastifyRequest, reply: FastifyReply) {
+    const { token, user } = await this.service.signin(this.parse(signinBody, req.body), req.ip)
+    reply.header('set-cookie', this.service.cookie(token))
+    return { user, projects: await this.service.projects(user.id) }
+  }
+
+  @Post('/signout', { status: 204 })
+  async signout(req: FastifyRequest, reply: FastifyReply) {
+    const identity = await this.service.identify(sessionToken(req, this.service.cookieName))
+    if (identity) await this.service.signout(identity)
+    reply.header('set-cookie', this.service.cookie(null))
+  }
+
+  @Get('/me')
+  async me(req: FastifyRequest) {
+    const identity = await this.signedIn(req)
+    return { user: identity.user, projects: await this.service.projects(identity.user.id) }
+  }
+
+  @Put('/password', { status: 204 })
+  async password(req: FastifyRequest) {
+    const { current, next } = this.parse(passwordBody, req.body)
+    await this.service.changePassword(await this.signedIn(req), current, next)
+  }
+
+  private async signedIn(req: FastifyRequest): Promise<Identity> {
+    const identity = await this.service.identify(sessionToken(req, this.service.cookieName))
+    if (!identity) throw fail(401, 'not signed in')
+    return identity
+  }
+}
+
+type ByProject = FastifyRequest<{ Params: { project: string } }>
+type ByKey = FastifyRequest<{ Params: { project: string; key: string } }>
+
+/** Projects and their API keys, for the signed-in user (an API key cannot manage keys). */
+@Controller('/v1/projects', AuthService)
+export class ProjectController extends BaseController<AuthService> {
+  @Get()
+  async list(req: FastifyRequest) {
+    return { projects: await this.service.projects(this.user(req)) }
+  }
+
+  @Post('', { status: 201 })
+  create(req: FastifyRequest) {
+    return this.service.createProject(this.user(req), this.parse(projectBody, req.body).name)
+  }
+
+  @Put('/:project', { status: 204 })
+  rename(req: ByProject) {
+    return this.service.renameProject(this.user(req), req.params.project, this.parse(projectBody, req.body).name)
+  }
+
+  @Get('/:project/keys')
+  async keys(req: ByProject) {
+    return { keys: await this.service.keys(this.user(req), req.params.project) }
+  }
+
+  /** The new key's secret is in this answer only. */
+  @Post('/:project/keys', { status: 201 })
+  createKey(req: ByProject) {
+    const { name, scope } = this.parse(keyBody, req.body)
+    return this.service.createKey(req.params.project, this.user(req), name, scope)
+  }
+
+  @Delete('/:project/keys/:key')
+  revokeKey(req: ByKey) {
+    return this.service.revokeKey(this.user(req), req.params.project, req.params.key)
+  }
+
+  private user(req: FastifyRequest) {
+    if (!req.user) throw fail(403, 'API keys cannot manage projects or keys; sign in to the console')
+    return req.user
+  }
+}

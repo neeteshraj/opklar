@@ -26,7 +26,9 @@ export class MetricService extends BaseService<MetricRepository> {
   /** A metric as series over time: also what alert rules evaluate. At most 30 series, largest first. */
   async query(project: string, metric: string, q: MetricQuery, w: Window) {
     const meta = await this.repo.meta(project, metric)
-    if (!meta) throw fail(404, 'no data for this metric in the last 30 days')
+    // A metric that has not arrived (yet) is an empty chart, not an error: panels and runtime tabs name
+    // metrics before a service reports them.
+    if (!meta) return { metric, type: '', kind: 'gauge' as const, unit: '', description: '', agg: q.agg ?? '', aggregations: [] as readonly string[], interval_seconds: 60, truncated: false, series: [] as MetricSeries[] }
     const kind = kindOf(meta)
     const agg = q.agg ?? AGGS[kind][0]
     if (!(AGGS[kind] as readonly string[]).includes(agg)) throw fail(400, `agg must be one of ${AGGS[kind].join(', ')} for this ${kind}`)

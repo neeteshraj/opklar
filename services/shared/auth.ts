@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Redis } from 'ioredis'
 
-const CACHE_MS = 60_000
+// Short: a revoked key stops working within this long, even on services that saw it a moment ago.
+const CACHE_MS = 10_000
 
 /**
  * Resolves an API key to its project from the Redis hash `apikeys:<scope>` (sha256(key) -> project_id).

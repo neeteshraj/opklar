@@ -1,0 +1,251 @@
+// Attacks on accounts, sessions, keys and the API, run against the live stack (make up).
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const QUERY = 'http://localhost:8081'
+const INGEST = 'http://localhost:8080'
+const ORIGIN = QUERY
+const run = crypto.randomUUID().slice(0, 8)
+const PASSWORD = 'correct horse battery staple'
+
+type Res = { status: number; body: any; headers: Headers }
+async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; origin?: string | null; headers?: Record<string, string>; raw?: string } = {}): Promise<Res> {
+  const res = await fetch(`${QUERY}${path}`, {
+    method,
+    headers: {
+      ...(opts.body !== undefined || opts.raw !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(opts.cookie ? { cookie: opts.cookie } : {}),
+      // Browsers send Origin on every change; the default here is the console's own.
+      ...(opts.origin === null ? {} : { origin: opts.origin ?? ORIGIN }),
+      ...opts.headers,
+    },
+    body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
+  })
+  const text = await res.text()
+  let body: any = text
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {}
+  return { status: res.status, body, headers: res.headers }
+}
+const cookieOf = (res: Res) => res.headers.get('set-cookie')?.split(';')[0] ?? ''
+let accounts = 0
+async function signup(name = 'Ada') {
+  const email = `${name.toLowerCase()}-${run}-${++accounts}@example.com`
+  const res = await call('POST', '/v1/auth/signup', { body: { name, email, password: PASSWORD } })
+  assert.equal(res.status, 201, JSON.stringify(res.body))
+  return { email, cookie: cookieOf(res), ...res.body }
+}
+const redis = (...args: string[]) => execFileSync('docker', ['compose', 'exec', '-T', 'redis', 'redis-cli', ...args], { encoding: 'utf8' }).trim()
+
+test('sign-up: an account, its project and keys, a hardened session cookie; the password only as a scrypt hash', async () => {
+  const res = await call('POST', '/v1/auth/signup', { body: { name: 'Grace', email: `Grace-${run}@Example.com`, password: PASSWORD } })
+  assert.equal(res.status, 201)
+  const cookie = res.headers.get('set-cookie') ?? ''
+  assert.match(cookie, /HttpOnly/)
+  assert.match(cookie, /SameSite=Strict/)
+  assert.match(cookie, /Path=\//)
+  assert.equal(res.body.user.email, `grace-${run}@example.com`) // normalised
+  assert.equal(JSON.stringify(res.body).includes(PASSWORD), false)
+  assert.equal('password' in res.body.user, false)
+  assert.deepEqual(res.body.keys.map((k: any) => k.scope).sort(), ['ingest', 'query'])
+  for (const k of res.body.keys) assert.match(k.key, /^oriel_(ingest|query)_[A-Za-z0-9_-]{32}$/)
+  const stored = redis('HGET', `user:${res.body.user.id}`, 'password')
+  assert.match(stored, /^scrypt\$65536\$8\$1\$/)
+  assert.equal(stored.includes(PASSWORD), false)
+  // Keys are stored only as hashes too.
+  assert.equal(redis('HGET', 'apikeys:ingest', res.body.keys[0].key), '')
+  // The same address, in any case, cannot sign up twice.
+  assert.equal((await call('POST', '/v1/auth/signup', { body: { name: 'G', email: `GRACE-${run}@example.com`, password: PASSWORD } })).status, 409)
+  const me = await call('GET', '/v1/auth/me', { cookie: cookieOf(res) })
+  assert.deepEqual([me.status, me.body.user.name, me.body.projects.length], [200, 'Grace', 1])
+})
+
+test('sign-up refuses weak passwords, bad input and extra fields (mass assignment)', async () => {
+  const email = `weak-${run}@example.com`
+  const bad = async (body: object) => (await call('POST', '/v1/auth/signup', { body })).status
+  assert.equal(await bad({ name: 'W', email, password: 'short' }), 400)
+  assert.equal(await bad({ name: 'W', email, password: 'password1234' }), 400) // common
+  assert.equal(await bad({ name: 'W', email, password: 'aaaaaaaaaaaaaaa' }), 400) // too few distinct characters
+  assert.equal(await bad({ name: 'W', email, password: `my weak-${run} password` }), 400) // contains the email
+  assert.equal(await bad({ name: 'W', email: 'not-an-email', password: PASSWORD }), 400)
+  assert.equal(await bad({ name: 'W', email, password: PASSWORD, admin: true }), 400)
+  assert.equal(await bad({ name: 'W', email, password: PASSWORD, __proto__: { admin: true }, constructor: { prototype: { admin: true } } }), 400)
+  assert.equal(await bad({ name: 'W', email, password: 'x'.repeat(300) }), 400) // bounded hashing cost
+  assert.equal((await call('POST', '/v1/auth/signup', { raw: '{"name": "W", "email": ' })).status, 400) // malformed JSON
+})
+
+test('sign-in: one answer for a wrong password and an unknown email, in about the same time', async () => {
+  const a = await signup()
+  const wrong = await call('POST', '/v1/auth/signin', { body: { email: a.email, password: 'not the password' } })
+  const unknown = await call('POST', '/v1/auth/signin', { body: { email: `nobody-${run}@example.com`, password: 'not the password' } })
+  assert.deepEqual([wrong.status, unknown.status], [401, 401])
+  assert.equal(wrong.body.error, unknown.body.error)
+  // Timing: both run scrypt, so an attacker cannot tell which addresses exist.
+  const time = async (email: string) => {
+    const t = performance.now()
+    await call('POST', '/v1/auth/signin', { body: { email, password: 'still not it' } })
+    return performance.now() - t
+  }
+  const known: number[] = []
+  const missing: number[] = []
+  for (let i = 0; i < 3; i++) {
+    known.push(await time(a.email))
+    missing.push(await time(`ghost-${run}-${i}@example.com`))
+  }
+  const median = (v: number[]) => v.sort((x, y) => x - y)[1]!
+  assert.ok(median(missing) > median(known) / 2 && median(missing) < median(known) * 2, `known ${median(known)}ms, unknown ${median(missing)}ms`)
+  const ok = await call('POST', '/v1/auth/signin', { body: { email: a.email.toUpperCase(), password: PASSWORD } })
+  assert.equal(ok.status, 200)
+})
+
+test('brute force: five failures lock the address for everyone, existing or not, even with the right password', async () => {
+  const a = await signup()
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a.email, password: `guess ${i} guess` } })).status, 401)
+  const locked = await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD } })
+  assert.equal(locked.status, 429)
+  // The same for an address with no account: a lockout tells nothing about who has one.
+  const ghost = `ghost-lock-${run}@example.com`
+  for (let i = 0; i < 5; i++) await call('POST', '/v1/auth/signin', { body: { email: ghost, password: `guess ${i} guess` } })
+  const ghostLocked = await call('POST', '/v1/auth/signin', { body: { email: ghost, password: PASSWORD } })
+  assert.deepEqual([ghostLocked.status, ghostLocked.body.error], [429, locked.body.error])
+})
+
+test('sessions: a planted token is never upgraded, signing out kills the token, a password change ends other sessions', async () => {
+  const a = await signup()
+  // Fixation: a token the attacker chose stays worthless through sign-in.
+  const planted = 'oriel_session=attacker-chosen-token'
+  const signin = await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD }, cookie: planted })
+  assert.notEqual(cookieOf(signin), planted)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: planted })).status, 401)
+  // Forged, empty and oversized tokens.
+  for (const c of ['oriel_session=', 'oriel_session=x', `oriel_session=${'A'.repeat(5000)}`]) assert.equal((await call('GET', '/v1/auth/me', { cookie: c })).status, 401)
+  // Signing out invalidates the token server-side, not just in the browser.
+  const second = cookieOf(signin)
+  assert.equal((await call('POST', '/v1/auth/signout', { cookie: second })).status, 204)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: second })).status, 401)
+  assert.equal((await call('GET', '/v1/services', { cookie: second })).status, 401)
+  // A password change ends every other session, keeps this one, and the old password stops working.
+  const other = cookieOf(await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD } }))
+  const next = 'a different long passphrase'
+  assert.equal((await call('PUT', '/v1/auth/password', { cookie: a.cookie, body: { current: 'wrong', next } })).status, 403)
+  assert.equal((await call('PUT', '/v1/auth/password', { cookie: a.cookie, body: { current: PASSWORD, next } })).status, 204)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: other })).status, 401)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: a.cookie })).status, 200)
+  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD } })).status, 401)
+  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a.email, password: next } })).status, 200)
+})
+
+test('CSRF: cookie-authenticated changes from another origin, or with no origin, are refused', async () => {
+  const a = await signup()
+  const dashboard = { title: `csrf ${run}`, panels: [] }
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: a.cookie, body: dashboard, origin: 'https://evil.example' })).status, 403)
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: a.cookie, body: dashboard, origin: 'null' })).status, 403)
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: a.cookie, body: dashboard, origin: null })).status, 403)
+  assert.equal((await call('DELETE', `/v1/projects/${a.project.id}/keys/${a.keys[0].id}`, { cookie: a.cookie, origin: 'https://evil.example' })).status, 403)
+  // Login CSRF: another site cannot sign a visitor in (or up, or out) as anyone.
+  const a2 = await signup()
+  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a2.email, password: PASSWORD }, origin: 'https://evil.example' })).status, 403)
+  assert.equal((await call('POST', '/v1/auth/signup', { body: { name: 'E', email: `evil-${run}@example.com`, password: PASSWORD }, origin: 'https://evil.example' })).status, 403)
+  assert.equal((await call('POST', '/v1/auth/signout', { cookie: a2.cookie, origin: null })).status, 403)
+  // A form post cannot carry JSON: other content types never reach the handlers.
+  const form = await fetch(`${QUERY}/v1/dashboards`, { method: 'POST', headers: { cookie: a.cookie, origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' }, body: 'title=x' })
+  assert.equal(form.status, 415)
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: a.cookie, body: dashboard })).status, 201)
+})
+
+test("one account cannot see or touch another's project, data or keys (IDOR)", async () => {
+  const alice = await signup('Alice')
+  const mallory = await signup('Mallory')
+  const asMallory = { cookie: mallory.cookie, headers: { 'x-oriel-project': alice.project.id } }
+  assert.equal((await call('GET', '/v1/services', asMallory)).status, 404)
+  assert.equal((await call('GET', '/v1/dashboards', asMallory)).status, 404)
+  assert.equal((await call('GET', `/v1/projects/${alice.project.id}/keys`, { cookie: mallory.cookie })).status, 404)
+  assert.equal((await call('POST', `/v1/projects/${alice.project.id}/keys`, { cookie: mallory.cookie, body: { name: 'mine now', scope: 'query' } })).status, 404)
+  assert.equal((await call('DELETE', `/v1/projects/${alice.project.id}/keys/${alice.keys[0].id}`, { cookie: mallory.cookie })).status, 404)
+  assert.equal((await call('PUT', `/v1/projects/${alice.project.id}`, { cookie: mallory.cookie, body: { name: 'owned' } })).status, 404)
+  // Alice's data stays hers: a dashboard she saves is invisible from Mallory's project.
+  await call('POST', '/v1/dashboards', { cookie: alice.cookie, body: { title: `private ${run}`, panels: [] } })
+  const malloryBoards = await call('GET', '/v1/dashboards', { cookie: mallory.cookie })
+  assert.equal(malloryBoards.body.dashboards.some((d: any) => d.title === `private ${run}`), false)
+  // And Alice still has her keys.
+  assert.equal((await call('GET', `/v1/projects/${alice.project.id}/keys`, { cookie: alice.cookie })).body.keys.length, 2)
+})
+
+test('API keys do only their own job, cannot manage keys, and stop working within seconds of being revoked', async () => {
+  const a = await signup()
+  const ingest = a.keys.find((k: any) => k.scope === 'ingest').key
+  const query = a.keys.find((k: any) => k.scope === 'query').key
+  const send = (key: string) =>
+    fetch(`${INGEST}/v1/logs`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ resourceLogs: [] }) })
+  assert.equal((await send(ingest)).status, 200)
+  assert.equal((await send(query)).status, 401) // a query key cannot write
+  assert.equal((await call('GET', '/v1/services', { headers: { 'x-api-key': ingest } })).status, 401) // an ingest key cannot read
+  assert.equal((await call('GET', '/v1/services', { headers: { 'x-api-key': query } })).status, 200)
+  assert.equal((await call('GET', '/v1/projects', { headers: { 'x-api-key': query } })).status, 403) // nor manage keys
+  // Revoked: refused once every service's short cache has expired.
+  const id = a.keys.find((k: any) => k.scope === 'ingest').id
+  assert.equal((await call('DELETE', `/v1/projects/${a.project.id}/keys/${id}`, { cookie: a.cookie })).status, 204)
+  await sleep(11_000)
+  assert.equal((await send(ingest)).status, 401)
+  // A key's secret is never shown again.
+  const listed = await call('GET', `/v1/projects/${a.project.id}/keys`, { cookie: a.cookie })
+  assert.equal(JSON.stringify(listed.body).includes(query), false)
+})
+
+test('injection, oversized bodies and odd input never reach the database as code, and never crash a handler', async () => {
+  const a = await signup()
+  const evil = ["' OR 1=1 --", "x'); DROP TABLE oriel.spans; --", '{project:String}', '\\', '%00', '😀'.repeat(50)]
+  for (const e of evil) {
+    for (const path of [
+      `/v1/logs?q=${encodeURIComponent(e)}`,
+      `/v1/logs?service=${encodeURIComponent(e)}`,
+      `/v1/logs?where=${encodeURIComponent(`k:${e}`)}`,
+      `/v1/traces?operation=${encodeURIComponent(e)}`,
+      `/v1/metrics/${encodeURIComponent(e)}/query?group_by=${encodeURIComponent(e)}`,
+      `/v1/exceptions?q=${encodeURIComponent(e)}`,
+      `/v1/events/stats?event_name=${encodeURIComponent(e)}&property=${encodeURIComponent(e)}&measure=sum`,
+    ]) {
+      const res = await call('GET', path, { cookie: a.cookie })
+      assert.ok(res.status < 500, `${path} -> ${res.status}`)
+    }
+  }
+  // The tables are all still there.
+  assert.equal((await call('GET', '/v1/traces', { cookie: a.cookie })).status, 200)
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: a.cookie, raw: JSON.stringify({ title: 'x'.repeat(400_000), panels: [] }) })).status, 413)
+  assert.equal((await call('GET', '/v1/exceptions/../../etc/passwd', { cookie: a.cookie })).status, 404)
+  assert.equal((await call('GET', `/v1/dashboards/${encodeURIComponent("1' OR '1'='1")}`, { cookie: a.cookie })).status, 404)
+})
+
+test('every answer carries security headers; the console forbids foreign scripts and framing', async () => {
+  const api = await call('GET', '/v1/auth/config')
+  assert.equal(api.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(api.headers.get('x-frame-options'), 'DENY')
+  assert.equal(api.headers.get('cache-control'), 'no-store')
+  assert.equal(api.headers.get('referrer-policy'), 'no-referrer')
+  const page = await fetch(`${QUERY}/console/`)
+  const csp = page.headers.get('content-security-policy') ?? ''
+  assert.match(csp, /script-src 'self'(;|$)/)
+  assert.match(csp, /frame-ancestors 'none'/)
+  assert.doesNotMatch(csp, /unsafe-eval/)
+  // Stored markup is data: the API returns it as JSON, and the console renders it as text under that policy.
+  const a = await signup()
+  const title = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+  const created = await call('POST', '/v1/dashboards', { cookie: a.cookie, body: { title, panels: [] } })
+  assert.equal(created.headers.get('content-type')?.startsWith('application/json'), true)
+})
+
+// Last: it uses up this address's sign-in attempts for a minute.
+test('one address cannot try sign-ins without limit, and a forged X-Forwarded-For does not reset the count', async () => {
+  let limited = 0
+  for (let i = 0; i < 70; i++) {
+    const res = await call('POST', '/v1/auth/signin', {
+      body: { email: `spray-${run}-${i}@example.com`, password: 'spraying passwords' },
+      headers: { 'x-forwarded-for': `203.0.113.${i}` },
+    })
+    if (res.status === 429) limited++
+  }
+  assert.ok(limited >= 9, `only ${limited} of 70 attempts were limited`)
+})

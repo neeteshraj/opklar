@@ -82,7 +82,7 @@ services:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
-      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo
+      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo,ingest:test-ingest-key:e2e,query:test-query-key:e2e,ingest:load-ingest-key:load,query:load-query-key:load
     depends_on:
       redpanda: { condition: service_healthy }
       clickhouse: { condition: service_healthy }
@@ -131,6 +131,14 @@ services:
       # Alert rules are evaluated this often (60 by default); quick here, for local use and the tests.
       ALERT_EVAL_SECONDS: ${ALERT_EVAL_SECONDS:-10}
       ORIEL_PUBLIC_URL: http://localhost:8081
+      # Accounts: anyone may sign up locally; plain HTTP, so the session cookie cannot be Secure here.
+      SIGNUP: open
+      COOKIE_SECURE: "false"
+      # Every test run signs up accounts from this one machine; production keeps the defaults (10 and 20).
+      SIGNUPS_PER_HOUR: "500"
+      SIGNINS_PER_MINUTE: "60"
+      ORIEL_INGEST_URL: http://localhost:8080
+      ORIEL_GRPC_URL: localhost:50051
       # Alert emails go to Mailpit, which keeps them for reading at http://localhost:8025.
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
       ALERT_EMAIL_FROM: Oriel alerts <alerts@oriel.localhost>
