@@ -11,6 +11,7 @@ import { registerLogs } from './logs.ts'
 import { registerMetrics } from './metrics.ts'
 import { registerDashboards } from './dashboards.ts'
 import { registerAlerts } from './alerts.ts'
+import { registerExceptions } from './exceptions.ts'
 import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
 import fastifyStatic from '@fastify/static'
@@ -124,6 +125,7 @@ app.register(async (api) => {
   registerMetrics(api, clickhouse)
   registerDashboards(api, clickhouse)
   registerAlerts(api, clickhouse, redis)
+  registerExceptions(api, clickhouse)
 
   api.get('/v1/experiments', async (req) => {
     const rows = await clickhouse.query({

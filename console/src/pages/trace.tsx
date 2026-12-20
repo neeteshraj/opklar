@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Copy, ScrollText, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, ScrollText, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Empty, ErrorBox, Loading, ServiceName, serviceColor } from '@/components/kit'
@@ -73,6 +73,12 @@ export function TracePage() {
         <Link to="/logs" search={{ trace_id: traceId }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
           <ScrollText className="size-3.5" /> Logs
         </Link>
+        {errors > 0 && (
+          // All retention: the trace may be older than the exceptions page's default day.
+          <Link to="/exceptions" search={{ trace_id: traceId, status: 'all', range: '7d' }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
+            <Bug className="size-3.5" /> Exceptions
+          </Link>
+        )}
       </PageBar>
       <ErrorBox error={error} />
       {isLoading ? (

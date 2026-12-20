@@ -193,3 +193,47 @@ export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | n
 export type AlertState = AlertResult & { since: string; evaluated_at: string }
 export type AlertRule = AlertSpec & { id: string; state: AlertState | null }
 export type AlertEvent = { rule_id?: string; at: string; state: AlertResult['state']; value: number | null; message: string }
+
+export type ExceptionStatus = 'unresolved' | 'regressed' | 'resolved' | 'ignored'
+export type ExceptionGroup = {
+  fingerprint: string
+  type: string
+  message: string
+  culprit: string
+  services: string[]
+  events: number
+  users: number
+  first_seen: string
+  last_seen: string
+  status: ExceptionStatus
+  origin_share: number | null
+  trend: number[]
+}
+export type ExceptionDetail = {
+  fingerprint: string
+  type: string
+  message: string
+  stacktrace: string
+  culprit: string
+  service: string
+  operation: string
+  trace_id: string
+  span_id: string
+  source: 'span' | 'log'
+  resource: Record<string, string>
+  at: string
+  first_seen: string
+  events: number
+  users: number
+  services: string[]
+  last_seen: string
+  escaped: number
+  status: ExceptionStatus
+  status_changed_at: string | null
+  interval_seconds: number
+  series: [number, number][]
+  dimensions: Record<string, { value: string; n: number }[]>
+  messages: { message: string; n: number }[]
+  recent: { at: string; service: string; operation: string; message: string; trace_id: string; span_id: string; source: string; user: string }[]
+  related: { fingerprint: string; type: string; service: string; culprit: string; traces: number; first: number }[]
+}

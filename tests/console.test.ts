@@ -47,7 +47,8 @@ async function sendTrace(run: string) {
   const ns = (ms: number) => String(BigInt(Date.now() - 60_000 + ms) * 1_000_000n)
   const span = (service: string, spanId: string, parent: string, name: string, start: number, end: number, error = false) => ({
     resource: { attributes: [{ key: 'service.name', value: { stringValue: service } }] },
-    scopeSpans: [{ spans: [{ traceId, spanId, parentSpanId: parent, name, kind: 2, startTimeUnixNano: ns(start), endTimeUnixNano: ns(end), status: { code: error ? 2 : 1 } }] }],
+    scopeSpans: [{ spans: [{ traceId, spanId, parentSpanId: parent, name, kind: 2, startTimeUnixNano: ns(start), endTimeUnixNano: ns(end), status: { code: error ? 2 : 1 },
+      events: error ? [{ timeUnixNano: ns(end - 5), name: 'exception', attributes: [{ key: 'exception.type', value: { stringValue: 'ItemsUnavailable' } }, { key: 'exception.message', value: { stringValue: `items lookup failed ${run}` } }, { key: 'exception.stacktrace', value: { stringValue: `ItemsUnavailable: items lookup failed\n    at lookup (/srv/app/src/items.ts:12:3)` } }] }] : [] }] }],
   })
   const res = await fetch('http://localhost:8080/v1/traces', {
     method: 'POST',
@@ -151,16 +152,25 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       body: JSON.stringify({ name: `Memory ${run}`, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'max', where: [`service:api_${run}`] }, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold: 1 } }),
     })
     const alertId = ((await alertRes.json()) as any).id
+    let fingerprint = ''
+    for (let i = 0; i < 50 && !fingerprint; i++) {
+      const res = await fetch(`http://localhost:8081/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': 'dev-query-key' } })
+      fingerprint = ((await res.json()) as any).groups?.[0]?.fingerprint ?? ''
+      if (!fingerprint) await sleep(200)
+    }
+    assert.ok(fingerprint, 'the exception was not grouped')
     const pages: [string, string][] = [
       ['/services', 'table tbody tr'],
       [`/services/api_${run}`, '.uplot'],
       [`/services/api_${run}?tab=dependencies`, 'section'],
       [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
-      [`/traces/${traceId}`, '[role=treeitem]'],
+      [`/traces/${traceId}`, 'a[href*="/exceptions?"]'],
       [`/services/api_${run}?tab=runtime`, '.uplot'],
       [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
       ['/dashboards', 'table tbody tr'],
       [`/dashboards/${dashboardId}`, 'section .uplot'],
+      [`/exceptions?service=${list(`api_${run}`)}`, 'table tbody tr'],
+      [`/exceptions/${fingerprint}`, 'pre'],
       ['/alerts', 'table tbody tr'],
       [`/alerts/${alertId}`, '.uplot'],
       ['/alerts?create=true&metric=process.memory.usage', '[role=dialog] input'],

@@ -265,3 +265,43 @@ CREATE TABLE IF NOT EXISTS oriel.alert_events
 ENGINE = MergeTree
 ORDER BY (project_id, rule_id, at)
 TTL toDateTime(at) + INTERVAL 90 DAY;
+
+-- ---------- Exceptions ----------
+
+-- Every exception, from span events and from logs outside a span, with the group (fingerprint) it belongs to.
+CREATE TABLE IF NOT EXISTS oriel.exceptions
+(
+    project_id  LowCardinality(String),
+    timestamp   DateTime64(9, 'UTC'),
+    fingerprint FixedString(16),
+    service     LowCardinality(String),
+    type        LowCardinality(String),
+    message     String CODEC(ZSTD),
+    stacktrace  String CODEC(ZSTD),
+    culprit     String,
+    operation   LowCardinality(String),
+    trace_id    String,
+    span_id     String,
+    parent_span_id String,
+    escaped     Bool,
+    source      LowCardinality(String),
+    attributes  Map(LowCardinality(String), String),
+    resource    Map(LowCardinality(String), String) CODEC(ZSTD),
+    INDEX message_tokens lower(message) TYPE tokenbf_v1(8192, 3, 0) GRANULARITY 1
+)
+-- A group's occurrences sit together; a resent span's copies collapse.
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(timestamp)
+ORDER BY (project_id, fingerprint, timestamp, span_id)
+TTL toDateTime(timestamp) + INTERVAL 15 DAY;
+
+-- What people decided about a group: resolved or ignored. No row means unresolved.
+CREATE TABLE IF NOT EXISTS oriel.exception_status
+(
+    project_id  LowCardinality(String),
+    fingerprint FixedString(16),
+    status      LowCardinality(String),
+    updated_at  DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, fingerprint);

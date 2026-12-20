@@ -686,3 +686,78 @@ test('alerts: a threshold rule fires and resolves with webhook notifications; an
   assert.equal((await call('DELETE', `/v1/alerts/${id}`)).status, 204)
   assert.equal((await call('GET', `/v1/alerts/${id}`)).status, 404)
 })
+
+test('exceptions: grouped by cause across messages and deploys, origin found through the call chain, status with regression', async () => {
+  const svc = (name: string) => `${name}_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const stack = (line: number, dir: string) => `CardDeclinedError: declined\n    at charge (${dir}/src/payment.ts:${line}:9)\n    at handle (${dir}/src/server.ts:${line + 7}:3)`
+  // gateway -> checkout -> payment; payment throws, checkout records the same failure on the way up.
+  const trace = (message: string, line: number, dir: string) => {
+    const traceId = crypto.randomUUID().replaceAll('-', '')
+    const ns = String(BigInt(Date.now()) * 1_000_000n)
+    const id = () => crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+    const ids = { gw: id(), co: id(), pay: id() }
+    const span = (service: string, spanId: string, parent: string, name: string, attrs: object[], exception?: object) => ({
+      resource: { attributes: [kv('service.name', service), kv('service.version', '2.0.1')] },
+      scopeSpans: [{ spans: [{
+        traceId, spanId, parentSpanId: parent, name, kind: 2, startTimeUnixNano: ns, endTimeUnixNano: ns, status: { code: exception ? 2 : 1 }, attributes: attrs,
+        events: exception ? [{ timeUnixNano: ns, name: 'exception', attributes: Object.entries(exception).map(([k, v]) => kv(k, v as string)) }] : [],
+      }] }],
+    })
+    return { traceId, body: { resourceSpans: [
+      span(svc('gw'), ids.gw, '', 'POST /checkout', [kv('http.route', '/checkout'), kv('enduser.id', `u${line}`)]),
+      span(svc('co'), ids.co, ids.gw, 'POST /checkout', [kv('http.route', '/checkout')], { 'exception.type': 'UpstreamError', 'exception.message': `payment failed for order ${line * 97}` }),
+      span(svc('pay'), ids.pay, ids.co, 'POST /charge', [kv('http.route', '/charge')], { 'exception.type': 'CardDeclinedError', 'exception.message': message, 'exception.stacktrace': stack(line, dir) }),
+    ] } }
+  }
+  const sendTrace = async (t: { body: object }) =>
+    assert.equal((await fetch('http://localhost:8080/v1/traces', { method: 'POST', body: JSON.stringify(t.body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })).status, 200)
+  const first = trace('card_declined: insufficient_funds', 18, '/srv/releases/41')
+  await sendTrace(first)
+  await sendTrace(trace('card_declined: expired_card', 25, '/srv/releases/42')) // another deploy, the code moved
+  // A failed background job, logged outside any trace.
+  const logBody = { resourceLogs: [{ resource: { attributes: [kv('service.name', svc('jobs'))] }, scopeLogs: [{ logRecords: [
+    { timeUnixNano: String(BigInt(Date.now()) * 1_000_000n), severityNumber: 17, body: { stringValue: 'nightly export 7731 failed' }, attributes: [kv('exception.type', 'ExportError')] },
+  ] }] }] }
+  assert.equal((await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: JSON.stringify(logBody), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })).status, 200)
+
+  const services = ['gw', 'co', 'pay', 'jobs'].map((s) => `service=${svc(s)}`).join('&')
+  const list = async (extra = '') => (await read(`/v1/exceptions?${services}&${extra}`)).body.groups as any[]
+  await eventually(async () => assert.equal((await list()).length, 3))
+  const groups = await list()
+  const pay = groups.find((g) => g.services[0] === svc('pay'))
+  assert.deepEqual([pay.type, pay.events, pay.culprit, pay.origin_share, pay.status], ['CardDeclinedError', 2, 'at charge (src/payment.ts)', 1, 'unresolved'])
+  assert.equal(groups.find((g) => g.services[0] === svc('co')).origin_share, 0)
+  assert.equal(groups.find((g) => g.services[0] === svc('jobs')).origin_share, null)
+  assert.equal(pay.trend.reduce((a: number, b: number) => a + b, 0), 2)
+  // Only where failures start: the checkout copy is passed up, so it drops out.
+  assert.deepEqual((await list('origin=true')).map((g) => g.services[0]).sort(), [svc('jobs'), svc('pay')].sort())
+  assert.equal((await list('q=insufficient')).length, 1) // any occurrence's wording, not only the latest
+  assert.equal((await list('q=CardDeclined')).length, 1) // the type
+  assert.equal((await list('q=nothing%20like%20this')).length, 0)
+  assert.equal((await read(`/v1/exceptions?trace_id=${first.traceId}`)).body.groups.length, 2)
+
+  const detail = (await read(`/v1/exceptions/${pay.fingerprint}`)).body
+  assert.deepEqual(detail.messages.map((m: any) => m.message).sort(), ['card_declined: expired_card', 'card_declined: insufficient_funds'])
+  assert.deepEqual(detail.dimensions['http.route'], [{ value: '/charge', n: 2 }])
+  assert.deepEqual(detail.dimensions['service.version'], [{ value: '2.0.1', n: 2 }])
+  assert.equal(detail.recent.length, 2)
+  assert.match(detail.stacktrace, /releases\/42/) // the latest occurrence's own trace
+  const related = Object.fromEntries(detail.related.map((r: any) => [r.service, [r.traces, r.first]]))
+  assert.deepEqual(related, { [svc('pay')]: [2, 2], [svc('co')]: [2, 0] })
+
+  // Resolved: gone from the open list. Seen again: back, as a regression.
+  const status = (fp: string, s: string) => fetch(`http://localhost:8081/v1/exceptions/${fp}/status`, { method: 'PUT', body: JSON.stringify({ status: s }), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+  assert.equal((await status(pay.fingerprint, 'resolved')).status, 200)
+  assert.equal((await list()).some((g) => g.fingerprint === pay.fingerprint), false)
+  assert.equal((await list('status=resolved'))[0].fingerprint, pay.fingerprint)
+  await sleep(50)
+  await sendTrace(trace('card_declined: do_not_honor', 30, '/srv/releases/43'))
+  await eventually(async () => assert.equal((await list()).find((g) => g.fingerprint === pay.fingerprint)?.status, 'regressed'))
+  const jobs = groups.find((g) => g.services[0] === svc('jobs'))
+  assert.equal((await status(jobs.fingerprint, 'ignored')).status, 200)
+  assert.deepEqual((await list('status=ignored')).map((g) => g.fingerprint), [jobs.fingerprint])
+  assert.equal((await status(jobs.fingerprint, 'gone')).status, 400)
+  assert.equal((await status('0123456789abcdef', 'resolved')).status, 404)
+  assert.equal((await read('/v1/exceptions/0123456789abcdef')).status, 404)
+})

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { TOPICS } from '../shared/event.ts'
 import { attribute } from './attribution.ts'
 import { createBatcher } from './batcher.ts'
+import { exceptionsFromLogs, exceptionsFromSpans } from '../shared/exception.ts'
 import { createProcessor, type DeadLetterRow, type Incoming, type Outgoing, schemaError } from './processor.ts'
 import { issues, storedEventSchema } from '../shared/event.ts'
 import { spanSchema } from '../shared/span.ts'
@@ -95,7 +96,11 @@ const processLogs = createProcessor({
     return parsed.data
   },
   prepare: async (logs) => logs,
-  insert: timedInsert('logs'),
+  insert: async (logs) => {
+    await timedInsert('logs')(logs)
+    const exceptions = exceptionsFromLogs(logs)
+    if (exceptions.length) await timedInsert('exceptions')(exceptions)
+  },
   retryTopic: TOPICS.logsRetry,
   onOutcome: reporter('logs'),
 })
@@ -121,7 +126,12 @@ const processSpans = createProcessor({
     return parsed.data
   },
   prepare: async (spans) => spans,
-  insert: timedInsert('spans'),
+  // Exceptions are derived from the same rows. A failed second insert retries both; copies collapse.
+  insert: async (spans) => {
+    await timedInsert('spans')(spans)
+    const exceptions = exceptionsFromSpans(spans)
+    if (exceptions.length) await timedInsert('exceptions')(exceptions)
+  },
   retryTopic: TOPICS.spansRetry,
   onOutcome: reporter('spans'),
 })

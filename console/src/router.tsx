@@ -4,6 +4,7 @@ import { Shell } from '@/components/shell'
 import { timeSearch } from '@/lib/time'
 import { AlertPage, AlertsPage } from '@/pages/alerts'
 import { DashboardPage, DashboardsPage } from '@/pages/dashboards'
+import { ExceptionPage, ExceptionsPage } from '@/pages/exceptions'
 import { DeadLettersPage } from '@/pages/dead-letters'
 import { EventsPage } from '@/pages/events'
 import { ExperimentPage, ExperimentsPage } from '@/pages/experiments'
@@ -74,6 +75,19 @@ export const alertsRoute = createRoute({
   validateSearch: z.object({ create: z.boolean().optional().catch(undefined), metric: str, agg: str, group_by: list, where: list }),
 })
 const alert = createRoute({ getParentRoute: () => root, path: '/alerts/$id', component: AlertPage, validateSearch: timeSearch })
+export const exceptionsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/exceptions',
+  component: ExceptionsPage,
+  validateSearch: timeSearch.extend({
+    status: z.enum(['open', 'resolved', 'ignored', 'all']).optional().catch(undefined),
+    origin: z.boolean().optional().catch(undefined),
+    q: str,
+    service: list,
+    trace_id: str,
+  }),
+})
+const exception = createRoute({ getParentRoute: () => root, path: '/exceptions/$fingerprint', component: ExceptionPage, validateSearch: timeSearch })
 export const traceRoute = createRoute({ getParentRoute: () => root, path: '/traces/$traceId', component: TracePage, validateSearch: z.object({ span: str }) })
 const serviceMap = createRoute({ getParentRoute: () => root, path: '/service-map', // The graph library is the heaviest dependency: loaded only when the map is opened.
   component: lazyRouteComponent(() => import('@/pages/service-map'), 'ServiceMapPage'), validateSearch: timeSearch })
@@ -105,7 +119,7 @@ export const experimentRoute = createRoute({
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: LivePage, validateSearch: z.object({ event: str }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
+const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 
