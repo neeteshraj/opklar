@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Waypoints, X } from 'lucide-react'
 import { useState } from 'react'
 import { Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, serviceColor, Stat, StatStrip } from '@/components/kit'
+import { SavedViews } from '@/components/saved-views'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ export function TracesPage() {
   return (
     <>
       <PageBar title="Traces">
+        <SavedViews page="traces" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
         <TimeRangePicker />
       </PageBar>
       <div className="flex min-h-[calc(100svh-48px)]">

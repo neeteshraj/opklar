@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ChevronRight, Pause, Play, ScrollText, Search, Waypoints, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty, ErrorBox, Loading, Segmented, ServiceName, WhereChips } from '@/components/kit'
+import { SavedViews } from '@/components/saved-views'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -75,6 +76,7 @@ export function LogsPage() {
   return (
     <>
       <PageBar title="Logs">
+        <SavedViews page="logs" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
         <Button
           variant={search.live ? 'default' : 'outline'}
           size="sm"

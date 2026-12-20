@@ -177,6 +177,15 @@ test("one account cannot see or touch another's project, data or keys (IDOR)", a
   await call('POST', '/v1/dashboards', { cookie: alice.cookie, body: { title: `private ${run}`, panels: [] } })
   const malloryBoards = await call('GET', '/v1/dashboards', { cookie: mallory.cookie })
   assert.equal(malloryBoards.body.dashboards.some((d: any) => d.title === `private ${run}`), false)
+  // Her saved views, SLOs and alert silences are hers too.
+  const view = (await call('POST', '/v1/views', { cookie: alice.cookie, body: { page: 'logs', name: `private ${run}`, search: {} } })).body
+  assert.equal((await call('GET', '/v1/views?page=logs', { cookie: mallory.cookie })).body.views.some((v: any) => v.id === view.id), false)
+  assert.equal((await call('DELETE', `/v1/views/${view.id}`, { cookie: mallory.cookie })).status, 404)
+  const slo = (await call('POST', '/v1/slos', { cookie: alice.cookie, body: { name: 'mine', service: 'x', kind: 'availability', objective: 0.99, window_days: 7 } })).body
+  assert.equal((await call('GET', `/v1/slos/${slo.id}`, { cookie: mallory.cookie })).status, 404)
+  assert.equal((await call('DELETE', `/v1/slos/${slo.id}`, { cookie: mallory.cookie })).status, 404)
+  const rule = (await call('POST', '/v1/alerts', { cookie: alice.cookie, body: { name: 'mine', query: { source: 'traces', measure: 'rate' }, condition: { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 1 } } })).body
+  assert.equal((await call('PUT', `/v1/alerts/${rule.id}/silence`, { cookie: mallory.cookie, body: { minutes: 60 } })).status, 404)
   // And Alice still has her keys.
   assert.equal((await call('GET', `/v1/projects/${alice.project.id}/keys`, { cookie: alice.cookie })).body.keys.length, 2)
 })

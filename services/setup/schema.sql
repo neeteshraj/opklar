@@ -276,6 +276,18 @@ CREATE TABLE IF NOT EXISTS oriel.alert_rules
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
 
+-- Saved searches on the console's pages (logs, traces, exceptions), shared within a project.
+CREATE TABLE IF NOT EXISTS oriel.saved_views
+(
+    project_id LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);
+
 -- Service level objectives, stored like alert rules.
 CREATE TABLE IF NOT EXISTS oriel.slos
 (

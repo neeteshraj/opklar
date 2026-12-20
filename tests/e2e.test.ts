@@ -364,6 +364,24 @@ test('SLOs: availability and latency measured on a service\'s requests, with bud
   assert.equal((await call('DELETE', `/v1/slos/${fast}`)).status, 204)
 })
 
+test('saved views: per page, validated, deleted', async () => {
+  const call = async (method: string, path: string, payload?: unknown) => {
+    const res = await fetch(`http://localhost:8081${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(payload !== undefined && { 'content-type': 'application/json' }) }, body: payload === undefined ? undefined : JSON.stringify(payload) })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const name = `checkout errors ${run}`
+  const created = await call('POST', '/v1/views', { page: 'logs', name, search: { service: ['checkout'], level: ['error'], range: '1h' } })
+  assert.equal(created.status, 201)
+  const logs = (await call('GET', '/v1/views?page=logs')).body.views
+  assert.deepEqual(logs.find((v: any) => v.id === created.body.id)?.search, { service: ['checkout'], level: ['error'], range: '1h' })
+  assert.equal((await call('GET', '/v1/views?page=traces')).body.views.some((v: any) => v.id === created.body.id), false)
+  assert.equal((await call('POST', '/v1/views', { page: 'nowhere', name, search: {} })).status, 400)
+  assert.equal((await call('POST', '/v1/views', { page: 'logs', name, search: { q: 'x'.repeat(5000) } })).status, 400)
+  assert.equal((await call('POST', '/v1/views', { page: 'logs', name, search: {}, extra: 1 })).status, 400)
+  assert.equal((await call('DELETE', `/v1/views/${created.body.id}`)).status, 204)
+  assert.equal((await call('DELETE', `/v1/views/${created.body.id}`)).status, 404)
+})
+
 test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {
   assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'e2e' })
   const name = `catalog_${run}`

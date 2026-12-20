@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, Stat, StatStrip } from '@/components/kit'
+import { SavedViews } from '@/components/saved-views'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -62,6 +63,7 @@ export function ExceptionsPage() {
   return (
     <>
       <PageBar title="Exceptions">
+        <SavedViews page="exceptions" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
         <TimeRangePicker fallback="24h" />
       </PageBar>
       <div className="grid gap-3 p-4">
