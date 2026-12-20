@@ -30,9 +30,13 @@ export function ServicePage() {
   const times: number[] = []
   for (let t = Math.floor(range.from / 1000 / step) * step; t < range.to / 1000; t += step) times.push(t)
   const series = times.map((t) => byTime.get(t) ?? { time: '', rate_per_second: 0, error_rate: 0, p50_ms: null, p95_ms: null, p99_ms: null })
+  // The bucket still filling holds a handful of requests: a false drop in the rate and noise in the rest.
+  const settled = (i: number) => (times[i]! + step) * 1000 <= range.to
+  const chart = <T,>(get: (p: (typeof series)[number]) => T) => series.map((p, i) => (settled(i) ? get(p) : null))
   const ops = detail.data?.operations ?? []
-  const totalCalls = ops.reduce((n, o) => n + o.calls, 0)
-  const totalErrors = ops.reduce((n, o) => n + o.errors, 0)
+  // The figures up top use the same requests as the charts (what callers see), not every span recorded.
+  const totalCalls = series.reduce((n, p) => n + p.rate_per_second * step, 0)
+  const totalErrors = series.reduce((n, p) => n + p.error_rate * p.rate_per_second * step, 0)
   const last = (k: 'p50_ms' | 'p95_ms' | 'p99_ms') => {
     const v = series.map((p) => p[k]).filter((x): x is number => x !== null && x > 0)
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
@@ -58,7 +62,7 @@ export function ServicePage() {
       <div className="flex flex-col gap-3 p-4">
         <ErrorBox error={detail.error} />
         <StatStrip>
-          <Stat label="Throughput" value={rate(totalCalls / ((range.to - range.from) / 1000))} hint={`${compact(totalCalls)} spans`} />
+          <Stat label="Throughput" value={rate(totalCalls / ((range.to - range.from) / 1000))} hint={`${compact(totalCalls)} requests`} />
           <Stat label="Error rate" value={percent(totalCalls ? totalErrors / totalCalls : 0)} tone={totalCalls && totalErrors / totalCalls >= 0.05 ? 'error' : undefined} hint={`${compact(totalErrors)} errors`} />
           <Stat label="p50" value={duration(last('p50_ms'))} hint="average over the range" />
           <Stat label="p95" value={duration(last('p95_ms'))} />
@@ -88,17 +92,17 @@ export function ServicePage() {
                     times={times}
                     format={(v) => duration(v)}
                     series={[
-                      { label: 'p50', color: 'var(--s2)', values: series.map((p) => p.p50_ms) },
-                      { label: 'p95', color: 'var(--s1)', values: series.map((p) => p.p95_ms) },
-                      { label: 'p99', color: 'var(--s3)', values: series.map((p) => p.p99_ms) },
+                      { label: 'p50', color: 'var(--s2)', values: chart((p) => p.p50_ms) },
+                      { label: 'p95', color: 'var(--s1)', values: chart((p) => p.p95_ms) },
+                      { label: 'p99', color: 'var(--s3)', values: chart((p) => p.p99_ms) },
                     ]}
                   />
                 </Panel>
                 <Panel title="Throughput" bodyClassName="p-3">
-                  <TimeSeries times={times} area format={(v) => rate(v)} series={[{ label: 'requests', color: 'var(--s1)', values: series.map((p) => p.rate_per_second) }]} />
+                  <TimeSeries times={times} area format={(v) => rate(v)} series={[{ label: 'requests', color: 'var(--s1)', values: chart((p) => p.rate_per_second) }]} />
                 </Panel>
                 <Panel title="Error rate" bodyClassName="p-3">
-                  <TimeSeries times={times} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: series.map((p) => p.error_rate) }]} />
+                  <TimeSeries times={times} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: chart((p) => p.error_rate) }]} />
                 </Panel>
                 <Panel title="Top operations by time spent" bodyClassName="p-1">
                   <OperationsTable rows={[...ops].sort((a, b) => b.calls * b.p50_ms - a.calls * a.p50_ms).slice(0, 8)} onOpen={(name) => toTraces({ operation: name })} compactView />
