@@ -284,3 +284,64 @@ test('console endpoints: whoami, event list, properties, recent events, dead let
   // The console needs no key to load; its data does.
   assert.equal((await fetch('http://localhost:8081/v1/whoami')).status, 401)
 })
+
+test('funnels: order, time window, and people followed across login', async () => {
+  const [signup, activate, buy] = ['signup', 'activate', 'buy'].map((s) => `f_${s}_${run}`) as [string, string, string]
+  const t0 = Date.now() - 3 * 3_600_000
+  const at = (minutes: number) => new Date(t0 + minutes * 60_000).toISOString()
+  const step = (name: string, minutes: number, who: object) => event(name, { anonymous_id: undefined, timestamp: at(minutes), ...who })
+  const p = (i: number) => ({ user_id: `fu${i}_${run}` })
+  await post(batch([
+    step(signup, 0, p(1)), step(activate, 5, p(1)), step(buy, 10, p(1)), // all three
+    step(signup, 0, p(2)), step(activate, 5, p(2)), // two
+    step(signup, 0, p(3)), step(buy, 5, p(3)), // skipped a step: one
+    step(activate, 0, p(4)), step(buy, 5, p(4)), // never started: none
+    step(signup, 0, p(5)), step(activate, 30, p(5)), step(buy, 120, p(5)), // buy outside the 1h window: two
+    step(buy, 1, p(7)), step(signup, 2, p(7)), step(activate, 3, p(7)), // wrong order: two
+    // Anonymous signup, then the same person logs in and finishes: all three.
+    step(signup, 0, { anonymous_id: `fa6_${run}` }),
+    step('$identify', 1, { anonymous_id: `fa6_${run}`, user_id: `fu6_${run}` }),
+    step(activate, 2, p(6)), step(buy, 3, p(6)),
+  ]))
+  const funnel = async (window = '1h') =>
+    (await read(`/v1/funnels?steps=${signup}&steps=${activate}&steps=${buy}&window=${window}`)).body
+  await eventually(async () => {
+    const { steps } = await funnel()
+    assert.deepEqual(steps.map((s: any) => s.people), [6, 5, 2])
+  })
+  const { steps } = await funnel()
+  assert.equal(steps[1].conversion_from_previous, 5 / 6)
+  assert.equal(steps[2].conversion_from_start, 2 / 6)
+  assert.deepEqual((await funnel('3h')).steps.map((s: any) => s.people), [6, 5, 3])
+  assert.equal((await read(`/v1/funnels?steps=${signup}`)).status, 400)
+  assert.equal((await read(`/v1/funnels?steps=a&steps=b&window=forever`)).status, 400)
+})
+
+test('retention: weekly cohorts by first start event, returns counted once per week', async () => {
+  const [join, use] = [`r_join_${run}`, `r_use_${run}`]
+  // Mondays, UTC: this week and the four before it.
+  const monday = new Date()
+  monday.setUTCHours(0, 0, 0, 0)
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
+  const week = (w: number, hours = 12) => new Date(monday.getTime() - w * 7 * 86_400_000 + hours * 3_600_000).toISOString()
+  const e = (name: string, w: number, who: string, hours?: number) => event(name, { anonymous_id: undefined, user_id: `${who}_${run}`, timestamp: week(w, hours) })
+  await post(batch([
+    e(join, 4, 'a'), e(use, 3, 'a'), e(use, 3, 'a', 30), e(use, 2, 'a'), // week 1 and 2 (twice in week 1)
+    e(join, 4, 'b'), e(use, 2, 'b'), // week 2 only
+    e(join, 4, 'c'), // never back
+    e(join, 3, 'd'), e(join, 2, 'd'), e(use, 1, 'd'), // joined twice: cohort is the first, back in week 2
+    e(use, 4, 'x'), // used but never joined: in no cohort
+  ]))
+  const isoDate = (w: number) => week(w, 0).slice(0, 10)
+  await eventually(async () => {
+    const { cohorts } = (await read(`/v1/retention?start_event=${join}&return_event=${use}&unit=week&periods=3&from=${week(5)}`)).body
+    assert.deepEqual(cohorts, [
+      { cohort: isoDate(4), people: 3, returned: [1, 2, 0] },
+      { cohort: isoDate(3), people: 1, returned: [0, 1, 0] },
+    ])
+  })
+  // Without return_event, any event counts, including joining again.
+  const any = (await read(`/v1/retention?start_event=${join}&unit=week&periods=4&from=${week(5)}`)).body.cohorts
+  assert.deepEqual(any.find((c: any) => c.cohort === isoDate(3)).returned, [1, 1, 0, null])
+  assert.equal((await read(`/v1/retention?start_event=${join}&unit=year`)).status, 400)
+})

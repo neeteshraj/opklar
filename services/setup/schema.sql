@@ -65,3 +65,20 @@ CREATE TABLE IF NOT EXISTS splitstream.dead_letters
 ENGINE = MergeTree
 ORDER BY (project_id, failed_at)
 TTL toDateTime(failed_at) + INTERVAL 30 DAY;
+
+-- anonymous_id -> user_id, latest link wins, so funnels and retention follow one person across login.
+-- Filled as events arrive; events stored before this table existed are not linked.
+CREATE TABLE IF NOT EXISTS splitstream.identities
+(
+    project_id   LowCardinality(String),
+    anonymous_id String,
+    user_id      String,
+    seen_at      DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(seen_at)
+ORDER BY (project_id, anonymous_id);
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS splitstream.identities_mv TO splitstream.identities AS
+SELECT project_id, anonymous_id, user_id, timestamp AS seen_at
+FROM splitstream.raw_events
+WHERE anonymous_id != '' AND user_id != '';

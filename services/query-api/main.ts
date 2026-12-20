@@ -5,6 +5,7 @@ import { Redis } from 'ioredis'
 import { z } from 'zod'
 import { createAuthenticator } from '../shared/auth.ts'
 import { fail, problems } from './errors.ts'
+import { registerAnalysis } from './analysis.ts'
 import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
 import { readFileSync } from 'node:fs'
@@ -77,6 +78,7 @@ app.register(async (api) => {
 
   registerEventStats(api, clickhouse)
   registerCatalog(api, clickhouse)
+  registerAnalysis(api, clickhouse)
 
   api.get('/v1/experiments', async (req) => {
     const rows = await clickhouse.query({
