@@ -5,14 +5,16 @@ import { Logo } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
-import { type Account, type FreshKey, rememberFreshKeys, setProject } from '@/lib/session'
+import { type Account, clearInvite, type FreshKey, pendingInvite, rememberFreshKeys, setProject } from '@/lib/session'
 
 type Mode = 'signin' | 'signup'
 
 /** Sign in, or create an account (and its first project and keys) where this server allows it. */
 export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<{ signup: boolean }>('/v1/auth/config'), staleTime: 60_000 })
-  const [mode, setMode] = useState<Mode>('signin')
+  const invite = pendingInvite()
+  // Someone invited is most likely new here.
+  const [mode, setMode] = useState<Mode>(invite ? 'signup' : 'signin')
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,12 +27,14 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
     setError(null)
     try {
       if (signup) {
-        const account = await api<{ project: { id: string }; keys: FreshKey[] }>('/v1/auth/signup', {}, { method: 'POST', body: form })
-        setProject(account.project.id)
+        const account = await api<{ project: { id: string }; keys: FreshKey[]; joined?: { id: string } }>('/v1/auth/signup', {}, { method: 'POST', body: { ...form, invite: invite ?? undefined } })
+        setProject(account.joined?.id ?? account.project.id)
         rememberFreshKeys(account.keys)
+        if (invite) clearInvite()
       } else {
         const account = await api<Account>('/v1/auth/signin', {}, { method: 'POST', body: { email: form.email, password: form.password } })
         setProject(account.projects[0]?.id ?? null)
+        // Signed in: the shell takes up the invitation still in the address.
       }
       onDone(signup)
     } catch (err) {
@@ -51,6 +55,11 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
         <p className="mt-1 text-[12.5px] text-muted-foreground">
           {signup ? 'You get a project and the keys to send it telemetry from any language.' : 'Traces, logs, metrics and exceptions from everything you run.'}
         </p>
+        {invite && (
+          <p role="status" className="mt-4 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-[12.5px]">
+            You have been invited to a project. Create an account, or sign in, with the address the invitation was sent to.
+          </p>
+        )}
         <form className="mt-6 grid gap-3" onSubmit={submit}>
           {signup && (
             <Field id="name" label="Your name">

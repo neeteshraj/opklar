@@ -3,10 +3,11 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
+import { toast } from 'sonner'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
-import { type Account, setProject, useAccount, useCurrentProject } from '@/lib/session'
+import { type Account, clearInvite, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +66,21 @@ export function Shell() {
 }
 
 function SignedIn({ account }: { account: Account }) {
+  const queryClient = useQueryClient()
+  // Opened an invitation link while signed in (or just signed in with one): join, and switch to it.
+  useEffect(() => {
+    const invite = pendingInvite()
+    if (!invite) return
+    clearInvite()
+    api<{ project: { id: string; name: string } }>('/v1/auth/invites/accept', {}, { method: 'POST', body: { invite } }).then(
+      async ({ project }) => {
+        setProject(project.id)
+        await queryClient.invalidateQueries({ queryKey: ['account'] })
+        toast.success(`You joined ${project.name}`)
+      },
+      (err: Error) => toast.error(err.message),
+    )
+  }, [queryClient])
   // Experiments are an optional module: listed only for projects that run them.
   const { data: experiments } = useApi<{ experiments: Experiment[] }>('/v1/experiments', {}, { staleTime: 60_000 })
   const sections = experiments?.experiments.length

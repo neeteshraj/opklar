@@ -34,6 +34,7 @@ export function SettingsPage() {
           <Connect config={config.data} ingestKey={ingestKey} />
         </Panel>
         {project && <Keys projectId={project.id} />}
+        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} />}
         <Projects />
         <AccountSection />
       </div>
@@ -221,6 +222,115 @@ function Keys({ projectId }: { projectId: string }) {
               }}
             >
               Revoke
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Panel>
+  )
+}
+
+type Member = { id: string; email: string; name: string }
+type Invite = { id: string; email: string; created_at: string; expires_at: string }
+
+/** Who can see this project, and invitations for others to join it. */
+function Members({ projectId, projectName }: { projectId: string; projectName: string }) {
+  const me = useAccount().data?.user
+  const queryClient = useQueryClient()
+  const members = useApi<{ members: Member[] }>(`/v1/projects/${projectId}/members`)
+  const invites = useApi<{ invites: Invite[] }>(`/v1/projects/${projectId}/invites`)
+  const [email, setEmail] = useState('')
+  const [link, setLink] = useState<{ email: string; url: string } | null>(null)
+  const [removing, setRemoving] = useState<Member | null>(null)
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/members`] })
+    queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/invites`] })
+  }
+  const invite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const created = await api<Invite & { invite: string }>(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email } }).catch((err: Error) => {
+      toast.error(err.message)
+      return null
+    })
+    if (!created) return
+    setLink({ email: created.email, url: `${location.origin}/console/#invite=${created.invite}` })
+    setEmail('')
+    refresh()
+  }
+  const remove = async (m: Member) => {
+    await api(`/v1/projects/${projectId}/members/${m.id}`, {}, { method: 'DELETE' }).catch((err: Error) => toast.error(err.message))
+    setRemoving(null)
+    if (m.id === me?.id) {
+      setProject(null)
+      await queryClient.invalidateQueries({ queryKey: ['account'] })
+    } else refresh()
+  }
+  const pending = invites.data?.invites ?? []
+  return (
+    <Panel title="Members" bodyClassName="grid gap-3 p-4">
+      <p className="text-[12.5px] text-muted-foreground">Everyone here sees {projectName}'s data and can change its dashboards, alerts, keys and members.</p>
+      <ul className="divide-y rounded-md border text-[12.5px]">
+        {(members.data?.members ?? []).map((m) => (
+          <li key={m.id} className="flex items-center gap-3 px-3 py-2">
+            <span className="grid size-6 place-items-center rounded-full bg-secondary text-[11px] font-medium uppercase">{m.name.slice(0, 1)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">{m.name}</span>
+              {m.id === me?.id && <span className="ml-1.5 text-faint">(you)</span>}
+              <span className="block truncate text-muted-foreground">{m.email}</span>
+            </span>
+            <Button variant="ghost" size="sm" className="h-7 rounded-md text-[12px] text-muted-foreground hover:text-error" onClick={() => setRemoving(m)}>
+              {m.id === me?.id ? 'Leave' : 'Remove'}
+            </Button>
+          </li>
+        ))}
+        {pending.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 px-3 py-2">
+            <span className="grid size-6 place-items-center rounded-full border border-dashed text-[11px] text-faint">?</span>
+            <span className="min-w-0 flex-1">
+              <span className="text-muted-foreground">{i.email}</span>
+              <span className="block text-faint">invited {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}</span>
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 rounded-md text-[12px] text-muted-foreground hover:text-error"
+              onClick={() => api(`/v1/projects/${projectId}/invites/${i.id}`, {}, { method: 'DELETE' }).then(refresh, (err: Error) => toast.error(err.message))}
+            >
+              Revoke
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={invite} className="flex gap-2">
+        <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" aria-label="Email to invite" className="h-8 max-w-sm text-[13px]" />
+        <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5 rounded-md text-[12px]" disabled={!email}>
+          <Plus className="size-3.5" /> Invite
+        </Button>
+      </form>
+      <Dialog open={!!link} onOpenChange={(open) => !open && setLink(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Send this link to {link?.email}</DialogTitle>
+            <DialogDescription>It works once, for that address only, for 7 days. It is shown this once; only its hash is stored.</DialogDescription>
+          </DialogHeader>
+          {link && <Secret label="Invitation link" value={link.url} />}
+          <DialogFooter>
+            <Button size="sm" onClick={() => setLink(null)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!removing} onOpenChange={(open) => !open && setRemoving(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{removing?.id === me?.id ? `Leave ${projectName}?` : `Remove ${removing?.name}?`}</DialogTitle>
+            <DialogDescription>
+              {removing?.id === me?.id ? 'You lose access at once; a member can invite you back.' : 'They lose access to this project at once. Their own projects are not affected.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button variant="destructive" size="sm" onClick={() => removing && remove(removing)}>
+              {removing?.id === me?.id ? 'Leave' : 'Remove'}
             </Button>
           </DialogFooter>
         </DialogContent>

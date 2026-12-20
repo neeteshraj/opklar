@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { keyBody, passwordBody, projectBody, signinBody, signupBody } from './schema.ts'
+import { acceptBody, inviteBody, keyBody, passwordBody, projectBody, signinBody, signupBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -56,6 +56,13 @@ export class AuthController extends BaseController<AuthService> {
     await this.service.changePassword(await this.signedIn(req), current, next)
   }
 
+  /** Joins the project an invitation was sent for; the invitation must be for this account's address. */
+  @Post('/invites/accept')
+  async accept(req: FastifyRequest) {
+    const identity = await this.signedIn(req)
+    return { project: await this.service.acceptInvite(identity, this.parse(acceptBody, req.body).invite) }
+  }
+
   private async signedIn(req: FastifyRequest): Promise<Identity> {
     const identity = await this.service.identify(sessionToken(req, this.service.cookieName))
     if (!identity) throw fail(401, 'not signed in')
@@ -65,6 +72,8 @@ export class AuthController extends BaseController<AuthService> {
 
 type ByProject = FastifyRequest<{ Params: { project: string } }>
 type ByKey = FastifyRequest<{ Params: { project: string; key: string } }>
+type ByMember = FastifyRequest<{ Params: { project: string; member: string } }>
+type ByInvite = FastifyRequest<{ Params: { project: string; invite: string } }>
 
 /** Projects and their API keys, for the signed-in user (an API key cannot manage keys). */
 @Controller('/v1/projects', AuthService)
@@ -99,6 +108,32 @@ export class ProjectController extends BaseController<AuthService> {
   @Delete('/:project/keys/:key')
   revokeKey(req: ByKey) {
     return this.service.revokeKey(this.user(req), req.params.project, req.params.key)
+  }
+
+  @Get('/:project/members')
+  async members(req: ByProject) {
+    return { members: await this.service.members(this.user(req), req.params.project) }
+  }
+
+  @Delete('/:project/members/:member')
+  removeMember(req: ByMember) {
+    return this.service.removeMember(this.user(req), req.params.project, req.params.member)
+  }
+
+  @Get('/:project/invites')
+  async invites(req: ByProject) {
+    return { invites: await this.service.invites(this.user(req), req.params.project) }
+  }
+
+  /** The invitation's secret is in this answer only. */
+  @Post('/:project/invites', { status: 201 })
+  invite(req: ByProject) {
+    return this.service.invite(this.user(req), req.params.project, this.parse(inviteBody, req.body).email)
+  }
+
+  @Delete('/:project/invites/:invite')
+  revokeInvite(req: ByInvite) {
+    return this.service.revokeInvite(this.user(req), req.params.project, req.params.invite)
   }
 
   private user(req: FastifyRequest) {

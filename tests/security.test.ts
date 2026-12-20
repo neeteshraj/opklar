@@ -245,6 +245,64 @@ test('every answer carries security headers; the console forbids foreign scripts
 })
 
 // Last: it uses up this address's sign-in attempts for a minute.
+test('invitations: for one address, used once, only by a member; a removed member loses access at once', async () => {
+  const owner = await signup('Owner')
+  const outsider = await signup('Mallory')
+  const project = owner.project.id
+  const friendEmail = `friend-${run}@example.com`
+  // Only a member can invite, list or revoke; to anyone else the project does not exist.
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: outsider.cookie, body: { email: friendEmail } })).status, 404)
+  assert.equal((await call('GET', `/v1/projects/${project}/invites`, { cookie: outsider.cookie })).status, 404)
+  assert.equal((await call('GET', `/v1/projects/${project}/members`, { cookie: outsider.cookie })).status, 404)
+  // An API key cannot invite people.
+  const queryKey = owner.keys.find((k: any) => k.scope === 'query').key
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { headers: { 'x-api-key': queryKey }, body: { email: friendEmail } })).status, 403)
+  // From another site, the cookie is not enough.
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, origin: 'https://evil.example', body: { email: friendEmail } })).status, 403)
+
+  const invited = await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: friendEmail } })
+  assert.equal(invited.status, 201)
+  const secret = invited.body.invite as string
+  assert.match(secret, /^[A-Za-z0-9_-]{43}$/)
+  // Stored only as a hash, and listed without its secret.
+  assert.equal(redis('EXISTS', `invite:${secret}`), '0')
+  const listed = (await call('GET', `/v1/projects/${project}/invites`, { cookie: owner.cookie })).body.invites
+  assert.deepEqual(listed.map((i: any) => i.email), [friendEmail])
+  assert.equal(JSON.stringify(listed).includes(secret), false)
+
+  // Someone else's account cannot take it up, and a wrong secret is refused the same way.
+  assert.equal((await call('POST', '/v1/auth/invites/accept', { cookie: outsider.cookie, body: { invite: secret } })).status, 404)
+  assert.equal((await call('POST', '/v1/auth/invites/accept', { cookie: outsider.cookie, body: { invite: 'x'.repeat(43) } })).status, 404)
+  // Signing up under another address with it fails too.
+  const wrongSignup = await call('POST', '/v1/auth/signup', { body: { name: 'Eve', email: `eve-${run}@example.com`, password: PASSWORD, invite: secret } })
+  assert.equal(wrongSignup.status, 400)
+  // The invited address signs up with it and lands in the project.
+  const friend = await call('POST', '/v1/auth/signup', { body: { name: 'Friend', email: friendEmail, password: PASSWORD, invite: secret } })
+  assert.equal(friend.status, 201)
+  assert.equal(friend.body.joined.id, project)
+  const friendCookie = cookieOf(friend)
+  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-oriel-project': project } })).status, 200)
+  // Used once: it cannot be used again, and it is gone from the list.
+  assert.equal((await call('POST', '/v1/auth/invites/accept', { cookie: friendCookie, body: { invite: secret } })).status, 404)
+  assert.deepEqual((await call('GET', `/v1/projects/${project}/invites`, { cookie: owner.cookie })).body.invites, [])
+  // Already a member: no second invitation.
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: friendEmail } })).status, 409)
+  const members = (await call('GET', `/v1/projects/${project}/members`, { cookie: owner.cookie })).body.members
+  assert.deepEqual(members.map((m: any) => m.email).sort(), [owner.email, friendEmail].sort())
+  assert.equal(JSON.stringify(members).includes('scrypt'), false)
+
+  // A revoked invitation stops working.
+  const second = (await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: outsider.email } })).body
+  assert.equal((await call('DELETE', `/v1/projects/${project}/invites/${second.id}`, { cookie: owner.cookie })).status, 204)
+  assert.equal((await call('POST', '/v1/auth/invites/accept', { cookie: outsider.cookie, body: { invite: second.invite } })).status, 404)
+
+  // Removed: the project and its data are out of reach at once.
+  assert.equal((await call('DELETE', `/v1/projects/${project}/members/${friend.body.user.id}`, { cookie: owner.cookie })).status, 204)
+  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-oriel-project': project } })).status, 404)
+  // The last member cannot leave.
+  assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 400)
+})
+
 test('one address cannot try sign-ins without limit, and a forged X-Forwarded-For does not reset the count', async () => {
   let limited = 0
   for (let i = 0; i < 70; i++) {

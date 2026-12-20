@@ -2,11 +2,12 @@
 // truth for API keys, runs with an append-only log, and gives atomic uniqueness (SET NX) and expiry.
 // Keys: user:{id} (hash), email:{address} -> user id, session:{sha256(token)} (hash, with TTL),
 // project:{id} (hash), user:{id}:projects / project:{id}:members (sets), apikeys:{scope} (sha256(key) ->
-// project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys.
+// project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys,
+// invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests).
 import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
-import type { KeyInfo, Project, User } from './schema.ts'
+import type { Invite, KeyInfo, Project, User } from './schema.ts'
 
 export type Session = { user: string; created_at: string }
 
@@ -91,6 +92,35 @@ export class AccountRepository {
   }
   renameProject(id: string, name: string) {
     return this.redis.hset(`project:${id}`, 'name', name)
+  }
+  async members(projectId: string): Promise<User[]> {
+    const ids = await this.redis.smembers(`project:${projectId}:members`)
+    const users = await Promise.all(ids.map((id) => this.redis.hmget(`user:${id}`, 'id', 'email', 'name', 'created_at')))
+    return users.filter(([id]) => id).map(([id, email, name, created_at]) => ({ id: id!, email: email!, name: name!, created_at: created_at! }))
+  }
+  async leaveProject(projectId: string, userId: string) {
+    await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).exec()
+  }
+
+  // ---------- invitations ----------
+
+  async createInvite(digest: string, invite: Invite, ttlSeconds: number) {
+    await this.redis.multi().hset(`invite:${digest}`, invite).expire(`invite:${digest}`, ttlSeconds).sadd(`project:${invite.project}:invites`, digest).exec()
+  }
+  async invite(digest: string): Promise<(Invite & { ttl: number }) | null> {
+    const [invite, ttl] = await Promise.all([this.redis.hgetall(`invite:${digest}`), this.redis.ttl(`invite:${digest}`)])
+    return invite.project ? { ...(invite as Invite), ttl } : null
+  }
+  /** Pending invitations; expired ones leave the list as it is read. */
+  async invites(projectId: string): Promise<(Invite & { digest: string; ttl: number })[]> {
+    const digests = await this.redis.smembers(`project:${projectId}:invites`)
+    const all = await Promise.all(digests.map(async (digest) => ({ ...(await this.invite(digest)), digest })))
+    const gone = all.filter((i) => !i.project).map((i) => i.digest)
+    if (gone.length) await this.redis.srem(`project:${projectId}:invites`, ...gone)
+    return all.filter((i): i is Invite & { digest: string; ttl: number } => !!i.project)
+  }
+  async deleteInvite(projectId: string, digest: string) {
+    await this.redis.multi().del(`invite:${digest}`).srem(`project:${projectId}:invites`, digest).exec()
   }
 
   // ---------- API keys ----------

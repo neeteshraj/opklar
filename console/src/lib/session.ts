@@ -54,3 +54,18 @@ export const takeFreshKeys = () => {
   fresh = []
   return keys
 }
+
+/**
+ * An invitation's secret from the link someone was sent (#invite=...). It travels in the fragment, which
+ * browsers never send to a server, so it stays out of access logs and Referer headers.
+ */
+const INVITE = 'oriel.invite'
+// Taken when the app loads, before the router's redirects drop the fragment, and wiped from the address bar
+// and history; kept for this tab until it is used, so a reload during sign-up does not lose it.
+const fromLink = new URLSearchParams(location.hash.slice(1)).get('invite')
+if (fromLink) {
+  sessionStorage.setItem(INVITE, fromLink)
+  history.replaceState(history.state, '', location.pathname + location.search)
+}
+export const pendingInvite = () => sessionStorage.getItem(INVITE)
+export const clearInvite = () => sessionStorage.removeItem(INVITE)

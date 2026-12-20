@@ -16,6 +16,8 @@ const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
 const MAX_FAILURES = 5
 const LOCK_SECONDS = 15 * 60
 const MAX_KEYS = 50
+const INVITE_TTL = 7 * 86_400
+const MAX_INVITES = 50
 // The most common passwords that pass the length rule; long but guessable is still guessable.
 const COMMON = new Set(['password1234', 'password12345', '123456789012', 'qwertyuiopas', 'iloveyou1234', 'administrator', 'letmein12345', 'welcome12345', 'passwordpassword', 'changemechangeme'])
 
@@ -72,8 +74,11 @@ export class AuthService {
     return { signup, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
   }
 
-  async signup(input: { name: string; email: string; password: string; project?: string }, ip: string) {
-    if (!(await this.settings()).signup) throw fail(403, 'sign-up is closed on this server; ask an owner for access')
+  async signup(input: { name: string; email: string; password: string; project?: string; invite?: string }, ip: string) {
+    // An invitation opens sign-up for the address it was sent to, even where sign-up is closed.
+    const invited = input.invite ? await this.repo.invite(sha256(input.invite)) : null
+    if (input.invite && invited?.email !== input.email) throw fail(400, 'this invitation is not valid for this email address; it may have expired or been used')
+    if (!invited && !(await this.settings()).signup) throw fail(403, 'sign-up is closed on this server; ask an owner for access')
     if ((await this.repo.hit(`signup:ip:${ip}`, 3600)) > this.config.limits.signupsPerHour) throw fail(429, 'too many sign-ups from this address; try again later')
     this.checkStrength(input.password, input.email)
     const first = (await this.repo.userCount()) === 0
@@ -88,7 +93,8 @@ export class AuthService {
       // Oriel's own telemetry, live from the start: for the instance's owner (or everyone, where configured).
       const self = this.config.selfProject
       if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id)
-      return { user, project, keys, token: await this.startSession(id) }
+      const joined = invited ? await this.useInvite(input.invite!, user) : undefined
+      return { user, project, keys, joined, token: await this.startSession(id) }
     } catch (err) {
       await this.repo.releaseEmail(input.email)
       throw err
@@ -177,6 +183,67 @@ export class AuthService {
     const key = (await this.repo.keys(projectId)).find((k) => k.id === keyId)
     if (!key) throw fail(404, 'no such key in this project')
     await this.repo.deleteKey(projectId, key.digest, key.scope)
+  }
+
+  // ---------- members and invitations ----------
+
+  async members(userId: string, projectId: string) {
+    await this.assertMember(projectId, userId)
+    return (await this.repo.members(projectId)).sort((a, b) => a.created_at.localeCompare(b.created_at))
+  }
+
+  /** Removes a member, or yourself (leaving). The last member cannot leave: the project would be lost. */
+  async removeMember(userId: string, projectId: string, memberId: string) {
+    await this.assertManageable(projectId, userId)
+    const members = await this.repo.members(projectId)
+    if (!members.some((m) => m.id === memberId)) throw fail(404, 'no such member')
+    if (members.length === 1) throw fail(400, 'the last member cannot leave a project')
+    await this.repo.leaveProject(projectId, memberId)
+  }
+
+  /**
+   * An invitation for one email address, good for 7 days and one use. Its secret is in this answer only:
+   * the link is passed on by the person inviting. An address already a member is refused.
+   */
+  async invite(userId: string, projectId: string, email: string) {
+    await this.assertManageable(projectId, userId)
+    const [members, pending] = await Promise.all([this.repo.members(projectId), this.repo.invites(projectId)])
+    if (members.some((m) => m.email === email)) throw fail(409, 'already a member of this project')
+    if (pending.length >= MAX_INVITES) throw fail(400, `at most ${MAX_INVITES} pending invitations per project`)
+    // One live invitation per address: a new one replaces the old.
+    for (const old of pending.filter((i) => i.email === email)) await this.repo.deleteInvite(projectId, old.digest)
+    const secret = randomBytes(32).toString('base64url')
+    const invite = { project: projectId, email, invited_by: userId, created_at: new Date().toISOString() }
+    await this.repo.createInvite(sha256(secret), invite, INVITE_TTL)
+    return { id: sha256(secret).slice(0, 12), email, created_at: invite.created_at, expires_at: new Date(Date.now() + INVITE_TTL * 1000).toISOString(), invite: secret }
+  }
+
+  async invites(userId: string, projectId: string) {
+    await this.assertMember(projectId, userId)
+    return (await this.repo.invites(projectId)).map((i) => ({ id: i.digest.slice(0, 12), email: i.email, created_at: i.created_at, expires_at: new Date(Date.now() + i.ttl * 1000).toISOString() }))
+  }
+
+  async revokeInvite(userId: string, projectId: string, inviteId: string) {
+    await this.assertManageable(projectId, userId)
+    const invite = (await this.repo.invites(projectId)).find((i) => i.digest.startsWith(inviteId) && inviteId.length === 12)
+    if (!invite) throw fail(404, 'no such invitation')
+    await this.repo.deleteInvite(projectId, invite.digest)
+  }
+
+  /** A signed-in person takes up an invitation sent to their address. */
+  async acceptInvite(identity: Identity, secret: string) {
+    return this.useInvite(secret, identity.user)
+  }
+
+  private async useInvite(secret: string, user: User) {
+    const digest = sha256(secret)
+    const invite = await this.repo.invite(digest)
+    // The same answer for expired, used, unknown and someone else's: nothing to learn by guessing.
+    if (!invite || invite.email !== user.email) throw fail(404, 'this invitation is not valid for your account; it may have expired or been used')
+    await this.repo.deleteInvite(invite.project, digest)
+    const project = { id: invite.project, name: '', created_at: '' }
+    await this.repo.joinProject(project, user.id)
+    return (await this.repo.projectsOf(user.id)).find((p) => p.id === invite.project)
   }
 
   /** For changes (renaming, keys): a member, and not the server's own project, which is read-only. */
