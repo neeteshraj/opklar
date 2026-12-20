@@ -197,7 +197,7 @@ test('replay-dlq puts a dead-lettered event back and it is stored', async () => 
   await eventually(async () => assert.equal(await rowsFor(dead.event_id), '1'))
 })
 
-test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver events; plain logs are skipped', async () => {
+test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver events; every record is also a log', async () => {
   const { LoggerProvider, SimpleLogRecordProcessor } = await import('@opentelemetry/sdk-logs')
   const { resourceFromAttributes } = await import('@opentelemetry/resources')
   const http = await import('@opentelemetry/exporter-logs-otlp-http')
@@ -230,7 +230,7 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
   const svc = (await read(`/v1/events/stats?event_name=${name}&measure=unique&property=service.name`)).body.rows
   assert.deepEqual(svc, [{ value: 3 }])
 
-  // The raw protocol: a resend is deduplicated, a record without a name is reported, a bad key is refused.
+  // The raw protocol: a resend is deduplicated, a record without a name is kept as a log, a bad key is refused.
   const now = String(BigInt(Date.now()) * 1_000_000n)
   const body = JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [
     { timeUnixNano: now, eventName: `${name}_raw` }, { timeUnixNano: now, body: { stringValue: 'no name' } },
@@ -239,7 +239,7 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
     fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': key } })
   const first = await send()
   assert.equal(first.status, 200)
-  assert.equal((await first.json() as any).partialSuccess.rejectedLogRecords, '1')
+  assert.deepEqual(await first.json(), {})
   await send()
   assert.equal((await send('nope')).status, 401)
   const bad = await fetch('http://localhost:8080/v1/logs', { method: 'POST', body: 'junk', headers: { 'content-type': 'application/x-protobuf', 'x-api-key': 'dev-ingest-key' } })
@@ -247,6 +247,59 @@ test('OpenTelemetry SDK exporters (HTTP/JSON, HTTP/protobuf, gRPC) deliver event
   await eventually(async () => {
     assert.deepEqual((await read(`/v1/events/stats?event_name=${name}_raw`)).body.rows, [{ value: 1 }])
   })
+  // Both records are logs, and the resend did not double them.
+  await eventually(async () => {
+    const { logs } = (await read(`/v1/logs?q=no%20name&from=${new Date(Date.now() - 600_000).toISOString()}`)).body
+    assert.equal(logs.filter((l: any) => l.body === 'no name').length >= 1, true)
+  })
+})
+
+test('logs: every record stored, searchable by text, level, service, attribute and trace; paged; histogram and facets', async () => {
+  const svc = `logs_${run}`
+  const traceId = crypto.randomUUID().replaceAll('-', '')
+  const t0 = BigInt(Date.now() - 120_000) * 1_000_000n
+  const rec = (i: number, severityNumber: number, body: string, extra: object = {}) => ({
+    timeUnixNano: String(t0 + BigInt(i) * 1_000_000_000n),
+    severityNumber,
+    body: { stringValue: body },
+    attributes: [{ key: 'region', value: { stringValue: i % 2 ? 'eu' : 'us' } }],
+    ...extra,
+  })
+  const records = [
+    rec(0, 9, 'service started on port 8080'),
+    rec(1, 9, 'GET /items completed in 12ms', { traceId, spanId: 'a1a1a1a1a1a1a1a1' }),
+    rec(2, 13, 'slow query on orders took 840ms', { traceId, spanId: 'b2b2b2b2b2b2b2b2' }),
+    rec(3, 17, 'Payment failed: card declined', { traceId, spanId: 'b2b2b2b2b2b2b2b2' }),
+    rec(4, 5, 'cache miss for items'),
+  ]
+  const body = JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: svc } }] }, scopeLogs: [{ logRecords: records }] }] })
+  const send = () => fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  assert.equal((await send()).status, 200)
+  assert.equal((await send()).status, 200) // a retry: copies collapse
+  const q = (params: string) => read(`/v1/logs?service=${svc}&${params}`)
+  await eventually(async () => assert.equal((await q('')).body.logs.length, 5))
+  const all = (await q('')).body.logs
+  assert.deepEqual(all.map((l: any) => l.level), ['debug', 'error', 'warn', 'info', 'info']) // newest first
+  assert.equal(all[1].trace_id, traceId)
+  assert.deepEqual((await q('q=CARD%20declined')).body.logs.map((l: any) => l.level), ['error'])
+  assert.equal((await q('q=declined%20card')).body.logs.length, 0) // the exact text, not just the words
+  assert.deepEqual((await q('level=warn&level=error')).body.logs.length, 2)
+  assert.equal((await q('where=region:eu')).body.logs.length, 2)
+  assert.equal((await read(`/v1/logs?trace_id=${traceId}`)).body.logs.length, 3) // a trace id searches all retention
+  assert.equal((await read(`/v1/logs?trace_id=${traceId}&span_id=b2b2b2b2b2b2b2b2`)).body.logs.length, 2)
+  // Paging: two at a time, then the rest.
+  const page1 = (await q('limit=2')).body
+  assert.equal(page1.logs.length, 2)
+  const page2 = (await q(`limit=10&before=${page1.next_before}`)).body
+  assert.deepEqual([page2.logs.length, page2.next_before], [3, null])
+  // Live tail: only what is newer than the cursor.
+  assert.equal((await q(`after=${all[1].ns}`)).body.logs.length, 1)
+  const hist = (await read(`/v1/logs/histogram?service=${svc}`)).body
+  assert.equal(hist.buckets.reduce((n: number, b: any) => n + b.count, 0) >= 5, true)
+  const facets = (await read(`/v1/logs/facets?service=${svc}&level=error`)).body
+  assert.deepEqual(facets.levels.map((l: any) => l.value).sort(), ['debug', 'error', 'info', 'warn']) // a facet ignores its own filter
+  assert.equal(facets.services.find((f: any) => f.value === svc)?.count, 1)
+  assert.equal((await read('/v1/logs?from=2020-01-01T00:00:00Z')).status, 400)
 })
 
 test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {

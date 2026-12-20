@@ -5,6 +5,8 @@ export const TOPICS = {
   retry: 'telemetry.events.retry',
   spans: 'telemetry.spans.raw',
   spansRetry: 'telemetry.spans.retry',
+  logs: 'telemetry.logs.raw',
+  logsRetry: 'telemetry.logs.retry',
   // Shared by every signal: a dead letter records its source topic.
   dlq: 'telemetry.dlq',
 } as const

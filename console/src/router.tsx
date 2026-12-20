@@ -7,6 +7,7 @@ import { EventsPage } from '@/pages/events'
 import { ExperimentPage, ExperimentsPage } from '@/pages/experiments'
 import { FunnelsPage } from '@/pages/funnels'
 import { LivePage } from '@/pages/live'
+import { LogsPage } from '@/pages/logs'
 import { RetentionPage } from '@/pages/retention'
 import { ServicePage } from '@/pages/service'
 import { ServicesPage } from '@/pages/services'
@@ -40,6 +41,20 @@ export const tracesRoute = createRoute({
     all: z.boolean().optional().catch(undefined),
   }),
 })
+export const logsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/logs',
+  component: LogsPage,
+  validateSearch: timeSearch.extend({
+    service: list,
+    level: list,
+    q: str,
+    where: list,
+    trace_id: str,
+    span_id: str,
+    live: z.boolean().optional().catch(undefined),
+  }),
+})
 export const traceRoute = createRoute({ getParentRoute: () => root, path: '/traces/$traceId', component: TracePage, validateSearch: z.object({ span: str }) })
 const serviceMap = createRoute({ getParentRoute: () => root, path: '/service-map', // The graph library is the heaviest dependency: loaded only when the map is opened.
   component: lazyRouteComponent(() => import('@/pages/service-map'), 'ServiceMapPage'), validateSearch: timeSearch })
@@ -71,7 +86,7 @@ export const experimentRoute = createRoute({
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: LivePage, validateSearch: z.object({ event: str }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
+const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

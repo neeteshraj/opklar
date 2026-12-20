@@ -140,3 +140,32 @@ SELECT project_id, service, name, kind, toStartOfMinute(timestamp) AS minute,
        quantilesTDigestState(0.5, 0.9, 0.95, 0.99)(duration_ns) AS duration
 FROM oriel.spans
 GROUP BY project_id, service, name, kind, minute;
+
+-- ---------- Logs ----------
+
+CREATE TABLE IF NOT EXISTS oriel.logs
+(
+    project_id         LowCardinality(String),
+    timestamp          DateTime64(9, 'UTC'),
+    observed_timestamp DateTime64(9, 'UTC'),
+    trace_id           String,
+    span_id            String,
+    level              LowCardinality(String),
+    severity_number    UInt8,
+    severity_text      LowCardinality(String),
+    service            LowCardinality(String),
+    body               String CODEC(ZSTD),
+    event_name         LowCardinality(String),
+    attributes         Map(LowCardinality(String), String) CODEC(ZSTD),
+    resource           Map(LowCardinality(String), String) CODEC(ZSTD),
+    scope              LowCardinality(String),
+    id                 FixedString(16),
+    -- Word search on the message; ids for jumping from a trace to its logs.
+    INDEX body_tokens lower(body) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX trace_id_bloom trace_id TYPE bloom_filter(0.001) GRANULARITY 1
+)
+-- Replacing on id: a resent export carries the same ids, and its copies collapse.
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(timestamp)
+ORDER BY (project_id, service, timestamp, id)
+TTL toDateTime(timestamp) + INTERVAL 15 DAY;

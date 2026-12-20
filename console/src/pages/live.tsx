@@ -17,7 +17,7 @@ export function LivePage() {
   const { data, error, isLoading } = useApi<{ events: RecentEvent[] }>('/v1/events/recent', { event_name: search.event, limit: 200 }, { refetchInterval: paused ? false : 2000 })
   return (
     <>
-      <PageBar title="Live tail">
+      <PageBar title="Event stream">
         <EventPicker label="Filter by event" value={search.event} onChange={(v) => navigate({ search: { event: v }, replace: true })} anyLabel="all events" className="w-52" />
         <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" aria-pressed={paused} onClick={() => setPaused(!paused)}>
           {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}

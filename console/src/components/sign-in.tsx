@@ -31,7 +31,7 @@ export function SignIn() {
         }}
       >
         <div className="mb-8 flex items-center gap-2.5">
-          <Logo className="size-6" />
+          <Logo className="size-7" />
           <span className="text-[16px] font-semibold tracking-[-0.01em]">Oriel</span>
         </div>
         <h1 className="text-[15px] font-medium">Sign in</h1>

@@ -1,12 +1,12 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Copy, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Copy, ScrollText, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Empty, ErrorBox, Loading, ServiceName, serviceColor } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type Trace, type TraceSpan, useApi } from '@/lib/api'
+import { type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
 import { clock, duration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -69,7 +69,11 @@ export function TracePage() {
             </button>
           </span>
         }
-      />
+      >
+        <Link to="/logs" search={{ trace_id: traceId }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
+          <ScrollText className="size-3.5" /> Logs
+        </Link>
+      </PageBar>
       <ErrorBox error={error} />
       {isLoading ? (
         <Loading rows={12} />
@@ -211,6 +215,9 @@ function SpanPanel({ span, onClose }: { span: TraceSpan; onClose: () => void }) 
         <dt className="text-faint">Span id</dt>
         <dd className="num text-muted-foreground">{span.span_id}</dd>
       </dl>
+      <div className="border-b px-3 py-2">
+        <SpanLogsLink span={span} />
+      </div>
       {span.events.length > 0 && (
         <section className="border-b p-3">
           <h3 className="mb-2 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">Events</h3>
@@ -242,6 +249,19 @@ function SpanPanel({ span, onClose }: { span: TraceSpan; onClose: () => void }) 
       <KeyValues title="Attributes" entries={attributes} />
       <KeyValues title="Resource" entries={resource} />
     </aside>
+  )
+}
+
+/** How many log lines this span wrote, linking to them. */
+function SpanLogsLink({ span }: { span: TraceSpan }) {
+  const { traceId } = useParams({ from: '/traces/$traceId' })
+  const { data } = useApi<LogPage>('/v1/logs', { trace_id: traceId, span_id: span.span_id, limit: 1000 })
+  const n = data?.logs.length
+  return (
+    <Link to="/logs" search={{ trace_id: traceId, span_id: span.span_id }} className="inline-flex items-center gap-1.5 text-[12px] text-primary hover:underline">
+      <ScrollText className="size-3.5" />
+      {n === undefined ? 'Logs for this span' : n === 0 ? 'No logs for this span' : `${n === 1000 ? '1000+' : n} log line${n === 1 ? '' : 's'} for this span`}
+    </Link>
   )
 }
 

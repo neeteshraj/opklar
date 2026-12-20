@@ -8,12 +8,16 @@ import { createGrpcServer } from './grpc.ts'
 import { createIngestor, IngestError, MAX_BATCH, type IngestResult } from './ingest.ts'
 import { decodeRequest, encodeResponse, exportLogs, type ExportLogsRequest } from './otlp.ts'
 import { createSpanIngestor, decodeTraces, encodeTracesResponse } from './traces.ts'
+import { createSignalProducer } from './signals.ts'
+import { type ExportLogsRequest as LogsRequest, type LogRow, toLogRows } from '../shared/log.ts'
+import { TOPICS } from '../shared/event.ts'
 import type { ExportTraceRequest } from '../shared/span.ts'
 
 const rateLimit = Number(process.env.RATE_LIMIT_EVENTS_PER_SEC ?? 20_000)
 if (!(rateLimit >= MAX_BATCH)) throw new Error(`RATE_LIMIT_EVENTS_PER_SEC must be a number >= ${MAX_BATCH}`)
 
 const eventsTotal = meter.createCounter('oriel.ingest.events', { description: 'Events received, by outcome' })
+const logsTotal = meter.createCounter('oriel.ingest.logs', { description: 'Log records received' })
 const spansTotal = meter.createCounter('oriel.ingest.spans', { description: 'Spans received, by outcome' })
 const redisErrors = meter.createCounter('oriel.ingest.redis_fail_open', {
   description: 'Redis failures ignored by ingestion (rate limiting and dedupe skipped)',
@@ -50,7 +54,7 @@ type Transport = 'http' | 'grpc' | 'otlp_http' | 'otlp_grpc'
 async function handle<T>(
   transport: Transport,
   apiKey: string | undefined,
-  run: (ingest: (body: unknown) => Promise<IngestResult>) => Promise<T>,
+  run: (ingest: (body: unknown) => Promise<IngestResult>, project: string) => Promise<T>,
 ): Promise<T> {
   const start = performance.now()
   let status = 500
@@ -65,7 +69,7 @@ async function handle<T>(
       eventsTotal.add(r.duplicates, { transport, result: 'duplicate' })
       eventsTotal.add(r.rejected.length, { transport, result: 'rejected' })
       return r
-    })
+    }, project)
     status = 202 // acknowledged, whatever the transport calls it
     return result
   } catch (err) {
@@ -77,12 +81,13 @@ async function handle<T>(
   }
 }
 
-const ingestSpans = createSpanIngestor({
+const sendSignal = createSignalProducer({
   redis,
   produce: (topic, messages) => producer.send({ topic, messages }),
-  rateLimit: Number(process.env.RATE_LIMIT_SPANS_PER_SEC ?? 100_000),
   onRedisError: () => redisErrors.add(1),
 })
+const ingestSpans = createSpanIngestor(sendSignal, Number(process.env.RATE_LIMIT_SPANS_PER_SEC ?? 100_000))
+const LOG_LIMIT = Number(process.env.RATE_LIMIT_LOGS_PER_SEC ?? 100_000)
 
 async function handleTraces(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
   const start = performance.now()
@@ -106,11 +111,14 @@ async function handleTraces(transport: 'otlp_http' | 'otlp_grpc', apiKey: string
   }
 }
 
+// Every log record is stored as a log; records with an event name also become product events.
 async function handleOtlp(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
-  return handle(transport, apiKey, async (ingest) => {
-    const out = await exportLogs(request as ExportLogsRequest, ingest)
-    eventsTotal.add(out.skipped, { transport, result: 'rejected' })
-    return out.result
+  return handle(transport, apiKey, async (ingest, project) => {
+    const rows = toLogRows(project, request as LogsRequest)
+    await sendSignal<LogRow>(project, rows, { topic: TOPICS.logs, limit: LOG_LIMIT, unit: 'logs', key: (r) => r.trace_id || r.id })
+    logsTotal.add(rows.length, { transport })
+    await exportLogs(request as ExportLogsRequest, ingest)
+    return {}
   })
 }
 

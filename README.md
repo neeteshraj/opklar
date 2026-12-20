@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/oriel-banner.jpg" alt="Oriel" width="600"></p>
+
 # Oriel
 
 Open, self-hosted observability for any application. Oriel takes OpenTelemetry traces, log events and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.

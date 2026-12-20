@@ -127,3 +127,22 @@ export type Retention = { unit: 'day' | 'week' | 'month'; periods: number; cohor
 export type DeadLetter = { failed_at: string; error_type: string; error_message: string; stack_hash: string; source: string; payload: string }
 
 export const RESERVED = new Set(['$exposure', '$identify'])
+
+export type LogLine = {
+  id: string
+  ns: string
+  timestamp: string
+  level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown'
+  severity_text: string
+  service: string
+  body: string
+  trace_id: string
+  span_id: string
+  event_name: string
+  scope: string
+  attributes: Record<string, string>
+  resource: Record<string, string>
+}
+export type LogPage = { logs: LogLine[]; next_before: string | null }
+export type LogHistogram = { interval_seconds: number; buckets: { time: string; level: string; count: number }[] }
+export type LogFacets = { services: { value: string; count: number }[]; levels: { value: string; count: number }[] }

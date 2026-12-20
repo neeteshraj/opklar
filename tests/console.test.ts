@@ -55,6 +55,13 @@ async function sendTrace(run: string) {
     body: JSON.stringify({ resourceSpans: [span(`web_${run}`, 'a1a1a1a1a1a1a1a1', '', 'GET /', 0, 120), span(`api_${run}`, 'b2b2b2b2b2b2b2b2', 'a1a1a1a1a1a1a1a1', 'GET /items', 10, 90, true)] }),
   })
   assert.equal(res.status, 200)
+  // And one log line written inside the failing span.
+  const logRes = await fetch('http://localhost:8080/v1/logs', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    body: JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeLogs: [{ logRecords: [{ timeUnixNano: ns(50), severityNumber: 17, body: { stringValue: `items lookup failed ${run}` }, traceId, spanId: 'b2b2b2b2b2b2b2b2' }] }] }] }),
+  })
+  assert.equal(logRes.status, 200)
   for (let i = 0; i < 100; i++) {
     const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': 'dev-query-key' } })
     if (r.ok && ((await r.json()) as any).spans?.length === 2) return traceId
@@ -130,6 +137,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/services/api_${run}?tab=dependencies`, 'section'],
       [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
       [`/traces/${traceId}`, '[role=treeitem]'],
+      [`/logs?trace_id=${traceId}`, '[role=listitem]'],
+      [`/logs?q=${encodeURIComponent(`lookup failed ${run}`)}&range=1h`, '[role=listitem]'],
       ['/service-map', '.react-flow__node'],
       [`/events?event=view_${run}&range=1h`, '.uplot'],
       [`/events?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, 'table tbody tr'],

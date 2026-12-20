@@ -1,5 +1,5 @@
 import { Link, Outlet } from '@tanstack/react-router'
-import { Activity, Beaker, Filter, Inbox, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, Filter, Inbox, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -15,6 +15,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
     items: [
       { to: '/services', label: 'Services', icon: Server },
       { to: '/traces', label: 'Traces', icon: Waypoints },
+      { to: '/logs', label: 'Logs', icon: ScrollText },
       { to: '/service-map', label: 'Service map', icon: Network },
     ],
   },
@@ -29,7 +30,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
   {
     label: 'Pipeline',
     items: [
-      { to: '/live', label: 'Live tail', icon: Activity },
+      { to: '/live', label: 'Event stream', icon: Activity },
       { to: '/dead-letters', label: 'Dead letters', icon: Inbox },
     ],
   },
@@ -114,13 +115,9 @@ function AccountMenu({ project }: { project?: string }) {
   )
 }
 
+/** Oriel's mark (public/icon.svg, drawn from docs/brand/oriel-logo.png). */
 export function Logo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={cn('size-5', className)} aria-hidden>
-      <path d="M16 4a12 12 0 1 0 0 24 12 12 0 0 0 0-24Zm0 5.4a6.6 6.6 0 1 1 0 13.2 6.6 6.6 0 0 1 0-13.2Z" fill="var(--primary)" />
-      <circle cx="16" cy="16" r="2.4" fill="currentColor" />
-    </svg>
-  )
+  return <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" aria-hidden className={cn('size-5 shrink-0', className)} />
 }
 
 /** The bar at the top of every page: title on the left, controls on the right. */

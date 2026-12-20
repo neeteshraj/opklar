@@ -23,7 +23,7 @@ export type SpanRow = z.infer<typeof spanSchema>
 
 // ---------- OTLP mapping ----------
 
-type AnyValue = {
+export type AnyValue = {
   stringValue?: string
   boolValue?: boolean
   intValue?: string | number
@@ -32,7 +32,7 @@ type AnyValue = {
   arrayValue?: { values?: AnyValue[] }
   kvlistValue?: { values?: KeyValue[] }
 }
-type KeyValue = { key: string; value?: AnyValue }
+export type KeyValue = { key: string; value?: AnyValue }
 type OtlpSpan = {
   traceId?: string
   spanId?: string
@@ -50,7 +50,7 @@ export type ExportTraceRequest = {
   resourceSpans?: { resource?: { attributes?: KeyValue[] }; scopeSpans?: { scope?: { name?: string }; spans?: OtlpSpan[] }[] }[]
 }
 
-function value(v: AnyValue | undefined): string {
+export function value(v: AnyValue | undefined): string {
   if (!v) return ''
   if (v.stringValue !== undefined) return v.stringValue
   if (v.intValue !== undefined) return String(v.intValue)
@@ -62,7 +62,7 @@ function value(v: AnyValue | undefined): string {
   return ''
 }
 // Attribute values are stored as strings: one Map(String, String) column keeps every key filterable.
-const flatten = (kvs: KeyValue[] = []) => Object.fromEntries(kvs.map((kv) => [kv.key, value(kv.value)]))
+export const flatten = (kvs: KeyValue[] = []) => Object.fromEntries(kvs.map((kv) => [kv.key, value(kv.value)]))
 
 /** OTLP/JSON sends ids as hex; protobuf decoding gives base64. Returns lower-case hex, or '' if absent. */
 export function hexId(id: string | undefined, bytes: number): string {

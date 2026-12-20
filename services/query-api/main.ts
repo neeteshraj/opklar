@@ -7,6 +7,7 @@ import { createAuthenticator } from '../shared/auth.ts'
 import { fail, problems } from './errors.ts'
 import { registerAnalysis } from './analysis.ts'
 import { registerTraces } from './traces.ts'
+import { registerLogs } from './logs.ts'
 import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
 import fastifyStatic from '@fastify/static'
@@ -116,6 +117,7 @@ app.register(async (api) => {
   registerCatalog(api, clickhouse)
   registerAnalysis(api, clickhouse)
   registerTraces(api, clickhouse)
+  registerLogs(api, clickhouse)
 
   api.get('/v1/experiments', async (req) => {
     const rows = await clickhouse.query({
