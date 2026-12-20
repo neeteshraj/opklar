@@ -1,0 +1,79 @@
+// Alert rules and their history in ClickHouse; each rule's current state, and the evaluator's lock, in Redis.
+import type { Redis } from 'ioredis'
+import { chTime, type Db } from '../../lib/clickhouse.ts'
+import { Repository } from '../../lib/core.ts'
+import type { Rule, RuleSpec, State } from './schema.ts'
+
+const STATE_KEY = 'alerts:state'
+const LOCK_KEY = 'alerts:lock'
+const EVENT_COLUMNS = `formatDateTime(at, '%FT%T.%fZ', 'UTC') AS at, state, value, message`
+
+export class AlertRepository extends Repository {
+  private readonly redis: Redis
+
+  constructor(db: Db, redis: Redis) {
+    super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0 })
+    this.redis = redis
+  }
+
+  // ---------- rules ----------
+
+  /** Every rule of every project, for the evaluator. */
+  async all(): Promise<Rule[]> {
+    const rows = await this.rows<{ project_id: string; id: string; spec: string }>(`SELECT project_id, id, spec FROM alert_rules FINAL WHERE NOT deleted`)
+    return rows.map((r) => ({ ...JSON.parse(r.spec), id: r.id, project: r.project_id }))
+  }
+
+  async list(project: string): Promise<Rule[]> {
+    const rows = await this.rows<{ id: string; spec: string }>(`SELECT id, spec FROM alert_rules FINAL WHERE project_id = {project:String} AND NOT deleted LIMIT 1000`, { project })
+    return rows.map((r) => ({ ...JSON.parse(r.spec), id: r.id, project }))
+  }
+
+  async find(project: string, id: string): Promise<Rule | undefined> {
+    const [row] = await this.rows<{ spec: string }>(`SELECT spec FROM alert_rules FINAL WHERE project_id = {project:String} AND id = {id:String} AND NOT deleted`, { project, id })
+    return row ? { ...JSON.parse(row.spec), id, project } : undefined
+  }
+
+  /** Saves the whole rule; the latest save wins, and a delete is a tombstone. */
+  async save(project: string, id: string, spec: RuleSpec, deleted = false) {
+    await this.insert('alert_rules', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
+  }
+
+  // ---------- history ----------
+
+  record(rule: Rule, s: State) {
+    return this.insert('alert_events', [{ project_id: rule.project, rule_id: rule.id, at: chTime(Date.now()), state: s.state, value: s.value, message: s.message }])
+  }
+
+  events(project: string, limit: number) {
+    return this.rows(`SELECT rule_id, ${EVENT_COLUMNS} FROM alert_events WHERE project_id = {project:String} ORDER BY at DESC LIMIT {limit:UInt32}`, { project, limit })
+  }
+
+  ruleEvents(project: string, id: string) {
+    return this.rows(
+      `SELECT ${EVENT_COLUMNS} FROM alert_events WHERE project_id = {project:String} AND rule_id = {id:String} ORDER BY at DESC LIMIT 100`,
+      { project, id },
+    )
+  }
+
+  // ---------- state ----------
+
+  async states(project: string, ids: string[]): Promise<(State | null)[]> {
+    if (!ids.length) return []
+    const values = await this.redis.hmget(STATE_KEY, ...ids.map((id) => `${project}:${id}`))
+    return values.map((s) => (s ? JSON.parse(s) : null))
+  }
+
+  async setState(rule: Rule, state: State) {
+    await this.redis.hset(STATE_KEY, `${rule.project}:${rule.id}`, JSON.stringify(state))
+  }
+
+  async clearState(project: string, id: string) {
+    await this.redis.hdel(STATE_KEY, `${project}:${id}`)
+  }
+
+  /** True for the one replica that may evaluate in this interval. */
+  async lock(seconds: number) {
+    return (await this.redis.set(LOCK_KEY, String(process.pid), 'EX', Math.max(1, seconds), 'NX')) === 'OK'
+  }
+}

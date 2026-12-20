@@ -1,0 +1,172 @@
+// Spans and the per-minute span metrics: services, operations, dependencies, search, one trace, the map.
+import { attributeFilters, between, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { Repository } from '../../lib/core.ts'
+import type { Window } from '../../lib/http.ts'
+import type { SearchQuery } from './schema.ts'
+
+/** Spans that callers see: a service's entry points. */
+export const ENTRY = "kind IN ('server', 'consumer')"
+const QUANTILES = 'quantilesTDigestMerge(0.5, 0.9, 0.95, 0.99)'
+type EdgeRow = { source: string; target: string; calls: number; errors: number; p95: number }
+
+export class TraceRepository extends Repository {
+  constructor(db: Db) {
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
+  }
+
+  /** Per service: entry-span and all-span calls, errors and quantiles. */
+  services(project: string, w: Window) {
+    return this.rows(
+      `SELECT service,
+              sumIf(calls, e) AS entry_calls, sumIf(errors, e) AS entry_errors, ${QUANTILES.replace('Merge', 'MergeIf')}(duration, e) AS entry_q,
+              sum(calls) AS all_calls, sum(errors) AS all_errors, ${QUANTILES}(duration) AS all_q
+       FROM (SELECT *, ${ENTRY} AS e FROM span_metrics_1m
+             WHERE project_id = {project:String} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64}))
+       GROUP BY service ORDER BY all_calls DESC LIMIT 500`,
+      { project, ...windowParams(w) },
+    )
+  }
+
+  /** One service over time (entry spans when it has any) and per operation. */
+  async service(project: string, service: string, w: Window, step: number) {
+    const params = { project, service, step, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND service = {service:String} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})`
+    const [hasEntry] = await this.rows<{ n: number }>(`SELECT countIf(${ENTRY}) AS n FROM span_metrics_1m WHERE ${scope}`, params)
+    const kindFilter = hasEntry?.n ? ` AND ${ENTRY}` : ''
+    const [series, operations] = await Promise.all([
+      this.rows(
+        `SELECT formatDateTime(toStartOfInterval(minute, toIntervalSecond({step:UInt32})), '%FT%TZ', 'UTC') AS time,
+                sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q
+         FROM span_metrics_1m WHERE ${scope}${kindFilter} GROUP BY time ORDER BY time`,
+        params,
+      ),
+      this.rows(
+        // Aliases differ from column names: this client prefers columns, so ORDER BY calls would mean the raw column.
+        `SELECT name, any(kind) AS span_kind, sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q
+         FROM span_metrics_1m WHERE ${scope} GROUP BY name ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+    ])
+    return { series, operations }
+  }
+
+  /** What a service calls, from its client spans: endpoints by host or peer service, databases by operation and table. */
+  dependencies(project: string, service: string, w: Window) {
+    const params = { project, service, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND service = {service:String} AND kind IN ('client', 'producer') AND ${between('timestamp')}`
+    const stats = `count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.95, 0.99)(duration_ns) AS q`
+    return Promise.all([
+      this.rows(
+        `SELECT coalesce(nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
+                         nullIf(domain(attributes['url.full']), ''), nullIf(domain(attributes['http.url']), ''), 'unknown') AS target,
+                ${stats}
+         FROM spans WHERE ${scope} AND db_system = ''
+         GROUP BY target ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+      this.rows(
+        `SELECT db_system AS system,
+                coalesce(nullIf(attributes['db.operation.name'], ''), nullIf(attributes['db.operation'], ''), name) AS operation,
+                coalesce(nullIf(attributes['db.collection.name'], ''), attributes['db.sql.table']) AS collection,
+                ${stats}
+         FROM spans WHERE ${scope} AND db_system != ''
+         GROUP BY system, operation, collection ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+    ])
+  }
+
+  /** Matching spans, newest first, and a summary of all of them. By default trace roots: one row per request. */
+  async search(project: string, q: SearchQuery, w: Window) {
+    const params: Record<string, unknown> = { project, ...windowParams(w), limit: q.limit }
+    const scope = [`project_id = {project:String}`, between('timestamp')]
+    // What the user is looking for: spans of this service, with this status, these attributes...
+    const match: string[] = []
+    if (q.service?.length) {
+      match.push('service IN {services:Array(String)}')
+      params.services = q.service
+    }
+    if (q.operation) {
+      match.push('name = {operation:String}')
+      params.operation = q.operation
+    }
+    if (q.status) match.push(q.status === 'error' ? 'status_code = 2' : 'status_code != 2')
+    match.push(...attributeFilters(q.where, params))
+    // ...and how long the listed span took: the request itself in roots mode.
+    const timing: string[] = []
+    if (q.min_ms !== undefined) {
+      timing.push('duration_ns >= {min:UInt64}')
+      params.min = Math.round(q.min_ms * 1e6)
+    }
+    if (q.max_ms !== undefined) {
+      timing.push('duration_ns <= {max:UInt64}')
+      params.max = Math.round(q.max_ms * 1e6)
+    }
+    let conditions: string[]
+    if (q.trace_id) {
+      params.trace = q.trace_id.toLowerCase()
+      conditions = [...scope, 'trace_id = {trace:String}', ...match, ...timing]
+    } else if (q.root === 'true') {
+      // The root span of every trace that contains a matching span, so filtering by a downstream
+      // service ("payment errors") finds the requests that went through it.
+      conditions = [...scope, "parent_span_id = ''", ...timing]
+      if (match.length) conditions.push(`trace_id IN (SELECT trace_id FROM spans WHERE ${[...scope, ...match].join(' AND ')})`)
+    } else {
+      conditions = [...scope, ...match, ...timing]
+    }
+    const where = conditions.join(' AND ')
+    const [spans, [summary]] = await Promise.all([
+      this.rows(
+        `SELECT trace_id, span_id, service, name, kind, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS timestamp,
+                duration_ns, status_code, status_message, http_method, http_route, http_status_code
+         FROM spans WHERE ${where} ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows(
+        `SELECT count() AS total, countIf(status_code = 2) AS errors,
+                quantiles(0.5, 0.95, 0.99)(duration_ns) AS q, max(duration_ns) AS max
+         FROM spans WHERE ${where}`,
+        params,
+      ),
+    ])
+    return { spans, summary }
+  }
+
+  /** Every span of one trace. The bloom filter on trace_id skips the granules that cannot contain it. */
+  trace(project: string, trace: string) {
+    return this.rows(
+      `SELECT span_id, parent_span_id, service, name, kind, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS timestamp,
+              toUnixTimestamp64Nano(timestamp) AS start_ns, duration_ns, status_code, status_message,
+              attributes, resource, events, links
+       FROM spans FINAL WHERE project_id = {project:String} AND trace_id = {trace:String}
+       ORDER BY timestamp LIMIT 10000`,
+      { project, trace },
+    )
+  }
+
+  /** Calls between services (a span whose parent is in another service), and from services to databases. */
+  edges(project: string, w: Window) {
+    const params = { project, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND ${between('timestamp')}`
+    return Promise.all([
+      this.rows<EdgeRow>(
+        `SELECT p.service AS source, c.service AS target, count() AS calls, countIf(c.status_code = 2) AS errors,
+                quantile(0.95)(c.duration_ns) AS p95
+         FROM (SELECT trace_id, parent_span_id, service, status_code, duration_ns FROM spans WHERE ${scope} AND parent_span_id != '') AS c
+         INNER JOIN (SELECT trace_id, span_id, service FROM spans WHERE ${scope}) AS p
+           ON c.trace_id = p.trace_id AND c.parent_span_id = p.span_id
+         WHERE p.service != c.service
+         GROUP BY source, target`,
+        params,
+      ),
+      // Databases send no spans of their own: a client span with db.system is an edge to one.
+      this.rows<EdgeRow>(
+        `SELECT service AS source, db_system AS target, count() AS calls, countIf(status_code = 2) AS errors,
+                quantile(0.95)(duration_ns) AS p95
+         FROM spans WHERE ${scope} AND kind = 'client' AND db_system != ''
+         GROUP BY source, target`,
+        params,
+      ),
+    ])
+  }
+}

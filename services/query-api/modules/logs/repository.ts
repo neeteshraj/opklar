@@ -1,0 +1,100 @@
+// Logs: search with paging and live tail, a histogram by level, and facet counts.
+import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
+import { Repository } from '../../lib/core.ts'
+import type { Filters, ListQuery } from './schema.ts'
+
+const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]
+
+/** WHERE clause and parameters. `skip` leaves out one dimension, so a facet counts every value of itself. */
+function whereOf(project: string, f: Filters, skip?: 'service' | 'level') {
+  const params: Record<string, unknown> = { project, from: f.from / 1000, to: f.to / 1000 }
+  const c = [
+    'project_id = {project:String}',
+    "timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')",
+  ]
+  if (f.service?.length && skip !== 'service') {
+    c.push('service IN {services:Array(String)}')
+    params.services = f.service
+  }
+  if (f.level?.length && skip !== 'level') {
+    c.push('level IN {levels:Array(String)}')
+    params.levels = f.level
+  }
+  if (f.q?.trim()) {
+    // Each word goes through the token index first; the exact text is then matched on what is left.
+    const words = [...new Set(f.q.toLowerCase().match(/[a-z0-9]+/g) ?? [])].slice(0, 8)
+    words.forEach((w, i) => {
+      c.push(`hasToken(lower(body), {w${i}:String})`)
+      params[`w${i}`] = w
+    })
+    c.push('positionCaseInsensitive(body, {q:String}) > 0')
+    params.q = f.q.trim()
+  }
+  c.push(...attributeFilters(f.where, params))
+  if (f.trace_id) {
+    c.push('trace_id = {trace:String}')
+    params.trace = f.trace_id.toLowerCase()
+  }
+  if (f.span_id) {
+    c.push('span_id = {span:String}')
+    params.span = f.span_id.toLowerCase()
+  }
+  return { where: c.join(' AND '), params }
+}
+
+export class LogRepository extends Repository {
+  constructor(db: Db) {
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
+  }
+
+  /** Newest first. Copies from a resent export share an id; LIMIT 1 BY keeps one. */
+  async list(project: string, q: ListQuery) {
+    const { where, params } = whereOf(project, q)
+    let cursor = ''
+    if (q.before) {
+      cursor = ' AND toUnixTimestamp64Nano(timestamp) < {before:UInt64}'
+      params.before = q.before
+    }
+    if (q.after) {
+      cursor += ' AND toUnixTimestamp64Nano(timestamp) > {after:UInt64}'
+      params.after = q.after
+    }
+    const logs = await this.rows(
+      `SELECT id, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS time, toString(toUnixTimestamp64Nano(timestamp)) AS ns,
+              level, severity_text, service, body, trace_id, span_id, event_name, scope, attributes, resource
+       FROM logs WHERE ${where}${cursor}
+       ORDER BY timestamp DESC LIMIT 1 BY id LIMIT {limit:UInt32}`,
+      { ...params, limit: q.limit },
+    )
+    return {
+      logs: logs.map(({ time: t, ...l }) => ({ ...l, timestamp: t })),
+      // Pass as "before" for the next page; null when this page was the last.
+      next_before: logs.length === q.limit ? logs.at(-1)!.ns : null,
+    }
+  }
+
+  /** Counts per bucket and level, for the bar chart above the list. */
+  async histogram(project: string, f: Filters) {
+    const { where, params } = whereOf(project, f)
+    const step = INTERVALS.find((s) => (f.to - f.from) / 1000 / s <= 120) ?? 86_400
+    const buckets = await this.rows<{ time: string; level: string; n: number }>(
+      `SELECT formatDateTime(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32})), '%FT%TZ', 'UTC') AS time,
+              level, count() AS n
+       FROM logs WHERE ${where} GROUP BY time, level ORDER BY time`,
+      { ...params, step },
+    )
+    return { interval_seconds: step, buckets: buckets.map((b) => ({ time: b.time, level: b.level, count: b.n })) }
+  }
+
+  /** How many logs each service and level has under the other filters: the sidebar's numbers. */
+  async facets(project: string, f: Filters) {
+    const byService = whereOf(project, f, 'service')
+    const byLevel = whereOf(project, f, 'level')
+    const [services, levels] = await Promise.all([
+      this.rows<{ value: string; n: number }>(`SELECT service AS value, count() AS n FROM logs WHERE ${byService.where} GROUP BY value ORDER BY n DESC LIMIT 200`, byService.params),
+      this.rows<{ value: string; n: number }>(`SELECT level AS value, count() AS n FROM logs WHERE ${byLevel.where} GROUP BY value ORDER BY n DESC`, byLevel.params),
+    ])
+    const shape = (r: { value: string; n: number }) => ({ value: r.value, count: r.n })
+    return { services: services.map(shape), levels: levels.map(shape) }
+  }
+}
