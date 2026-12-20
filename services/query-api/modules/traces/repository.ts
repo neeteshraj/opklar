@@ -3,7 +3,7 @@ import { attributeFilters, between, type Db, windowParams } from '../../lib/clic
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
-import type { SearchQuery } from './schema.ts'
+import type { SearchQuery, SeriesQuery } from './schema.ts'
 
 /** Spans that callers see: a service's entry points. */
 export const ENTRY = "kind IN ('server', 'consumer')"
@@ -170,5 +170,37 @@ export class TraceRepository extends BaseRepository {
         params,
       ),
     ])
+  }
+
+  /**
+   * Calls, errors and latency quantiles per bucket of `step` seconds, per group. From the per-minute
+   * rollup, unless attributes are filtered on: those need the raw spans.
+   */
+  series(project: string, q: SeriesQuery, w: Window, step: number) {
+    const params: Record<string, unknown> = { project, step, ...windowParams(w) }
+    const raw = !!q.where?.length
+    const conditions = ['project_id = {project:String}']
+    conditions.push(raw ? between('timestamp') : 'minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})')
+    if (q.kind === 'entry') conditions.push(ENTRY)
+    if (q.service?.length) {
+      conditions.push('service IN {services:Array(String)}')
+      params.services = q.service
+    }
+    if (q.operation) {
+      conditions.push('name = {operation:String}')
+      params.operation = q.operation
+    }
+    if (raw) conditions.push(...attributeFilters(q.where, params))
+    const group = q.group_by === 'operation' ? 'name' : q.group_by === 'service' ? 'service' : "''"
+    const time = raw ? 'timestamp' : 'minute'
+    const stats = raw
+      ? 'count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.9, 0.95, 0.99)(duration_ns) AS q'
+      : `sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q`
+    return this.rows<{ bucket: number; label: string; n: number; failed: number; q: number[] }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(${time}, toIntervalSecond({step:UInt32}))) AS bucket, ${group} AS label, ${stats}
+       FROM ${raw ? 'spans' : 'span_metrics_1m'} WHERE ${conditions.join(' AND ')}
+       GROUP BY bucket, label ORDER BY bucket`,
+      params,
+    )
   }
 }

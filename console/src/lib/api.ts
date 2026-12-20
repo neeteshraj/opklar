@@ -176,7 +176,27 @@ export type MetricResult = {
   series: { labels: Record<string, string>; points: [number, number | null][] }[]
 }
 
-export type PanelQuery = { source: 'metrics'; metric: string; agg?: string; group_by?: string[]; where?: string[] }
+export type MetricPanelQuery = { source: 'metrics'; metric: string; agg?: string; group_by?: string[]; where?: string[] }
+export type TraceMeasure = 'rate' | 'errors' | 'error_rate' | 'p50' | 'p90' | 'p95' | 'p99'
+export type TracePanelQuery = {
+  source: 'traces'
+  measure: TraceMeasure
+  service?: string[]
+  operation?: string
+  group_by?: 'service' | 'operation'
+  kind?: 'entry' | 'all'
+  where?: string[]
+}
+export type LogPanelQuery = {
+  source: 'logs'
+  measure: 'count' | 'rate'
+  service?: string[]
+  level?: string[]
+  q?: string
+  group_by?: 'level' | 'service'
+  where?: string[]
+}
+export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery
 export type PanelView = 'line' | 'stat' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }
@@ -188,7 +208,7 @@ export type AlertCondition =
   | { type: 'threshold'; reduce: Reduce; window_minutes: number; op: 'above' | 'below'; threshold: number }
   | { type: 'anomaly'; reduce: Reduce; window_minutes: number; direction: 'above' | 'below' | 'both'; sensitivity: number; baseline_hours: number }
 export type AlertChannel = { type: 'webhook' | 'slack'; url: string } | { type: 'email'; to: string[] }
-export type AlertSpec = { name: string; description: string; enabled: boolean; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
+export type AlertSpec = { name: string; description: string; enabled: boolean; query: MetricPanelQuery; condition: AlertCondition; channels: AlertChannel[] }
 export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
 export type AlertState = AlertResult & { since: string; evaluated_at: string }
 export type AlertRule = AlertSpec & { id: string; state: AlertState | null }

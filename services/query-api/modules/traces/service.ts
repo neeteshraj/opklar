@@ -1,13 +1,18 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
-import { fail, HOUR, type Window } from '../../lib/http.ts'
+import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
 import { TraceRepository } from './repository.ts'
-import type { SearchQuery } from './schema.ts'
+import type { SearchQuery, SeriesQuery } from './schema.ts'
 
 const ms = (ns: unknown) => Math.round(Number(ns) / 1e3) / 1e3
 const INTERVALS = { minute: 60, '5m': 300, hour: 3600 } as const
 const stepFor = (w: Window) => INTERVALS[w.to - w.from <= 3 * HOUR ? 'minute' : w.to - w.from <= 24 * HOUR ? '5m' : 'hour']
 const rate = (n: number, failed: number) => (n ? failed / n : 0)
+const SERIES_STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
+const QUANTILE_INDEX = { p50: 0, p90: 1, p95: 2, p99: 3 } as const
+/** What each measure is in, for the console to print it: per second, a share, milliseconds. */
+const UNITS = { rate: '{request}/s', errors: '{error}/s', error_rate: '1', p50: 'ms', p90: 'ms', p95: 'ms', p99: 'ms' } as const
+const MAX_SERIES = 30
 
 @Service(TraceRepository)
 export class TraceService extends BaseService<TraceRepository> {
@@ -133,5 +138,34 @@ export class TraceService extends BaseService<TraceRepository> {
       if (!nodes.has(e.target) || e.type === 'service') nodes.set(e.target, e.type)
     }
     return { nodes: [...nodes].map(([id, type]) => ({ id, type })), edges }
+  }
+
+  /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. */
+  async series(project: string, q: SeriesQuery, w: Window) {
+    if (q.where?.length && w.to - w.from > 15 * DAY) throw fail(400, 'where: attribute filters read raw spans, which are kept for 15 days')
+    const step = q.step ?? SERIES_STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
+    const rows = await this.repo.series(project, q, w, step)
+    const value = (r: (typeof rows)[number]) => {
+      if (q.measure === 'rate') return r.n / step
+      if (q.measure === 'errors') return r.failed / step
+      if (q.measure === 'error_rate') return rate(r.n, r.failed)
+      return r.n ? ms(r.q[QUANTILE_INDEX[q.measure]]) : null
+    }
+    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
+    for (const r of rows) {
+      const s = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
+      s.points.push([r.bucket, value(r)])
+      s.total += r.n
+      series.set(r.label, s)
+    }
+    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
+    return {
+      source: 'traces',
+      unit: UNITS[q.measure],
+      agg: q.measure,
+      interval_seconds: step,
+      truncated: sorted.length > MAX_SERIES,
+      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+    }
   }
 }

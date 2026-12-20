@@ -2,7 +2,7 @@
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
-import type { Filters, ListQuery } from './schema.ts'
+import type { Filters, ListQuery, SeriesQuery } from './schema.ts'
 
 const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]
 
@@ -98,5 +98,16 @@ export class LogRepository extends BaseRepository {
     ])
     const shape = (r: { value: string; n: number }) => ({ value: r.value, count: r.n })
     return { services: services.map(shape), levels: levels.map(shape) }
+  }
+
+  /** Matching logs per bucket of `step` seconds, per level or service. */
+  series(project: string, q: SeriesQuery, step: number) {
+    const { where, params } = whereOf(project, q)
+    const group = q.group_by ?? "''"
+    return this.rows<{ bucket: number; label: string; n: number }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, ${group} AS label, count() AS n
+       FROM logs WHERE ${where} GROUP BY bucket, label ORDER BY bucket`,
+      { ...params, step },
+    )
   }
 }

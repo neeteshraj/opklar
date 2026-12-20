@@ -19,3 +19,18 @@ export const searchQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(1000).default(100),
 })
 export type SearchQuery = z.infer<typeof searchQuery>
+
+/** What a trace panel shows over time. */
+export const TRACE_MEASURES = ['rate', 'errors', 'error_rate', 'p50', 'p90', 'p95', 'p99'] as const
+export const seriesQuery = z.object({
+  measure: z.enum(TRACE_MEASURES).default('rate'),
+  service: repeated(z.string().max(256)).optional(),
+  operation: z.string().min(1).max(1024).optional(),
+  group_by: z.enum(['service', 'operation']).optional(),
+  // entry: the requests a service receives (server and consumer spans), as its callers see them.
+  kind: z.enum(['entry', 'all']).default('entry'),
+  // "key:value" on span or resource attributes. Reads raw spans, which are kept 15 days.
+  where: repeated(keyValue).pipe(z.array(z.string()).max(10)).optional(),
+  step: z.coerce.number().int().min(60).max(86_400).optional(),
+})
+export type SeriesQuery = z.infer<typeof seriesQuery>

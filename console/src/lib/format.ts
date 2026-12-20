@@ -52,7 +52,7 @@ export function bytes(v: number | null | undefined) {
 
 /** How to print a metric's values, from its OpenTelemetry unit (UCUM) and the aggregation shown. */
 export function metricFormat(unit: string, agg: string): (v: number | null | undefined) => string {
-  if (agg === 'rate') return rate
+  if (agg === 'rate' || unit.endsWith('/s')) return rate
   if (unit === 's') return (v) => duration(isNum(v) ? v * 1000 : v)
   if (unit === 'ms') return duration
   if (unit === 'us') return (v) => duration(isNum(v) ? v / 1000 : v)

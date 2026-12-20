@@ -3,34 +3,62 @@ import { type ChartSeries, TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, seriesColor } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ApiError, type MetricKeys, type MetricResult, type PanelView, useApi } from '@/lib/api'
+import { ApiError, type MetricKeys, type MetricPanelQuery, type MetricResult, type PanelQuery, type PanelView, type Params, useApi } from '@/lib/api'
 import { isNum, metricFormat } from '@/lib/format'
 import { iso } from '@/lib/time'
 
 export type MetricQuery = { metric: string; agg?: string; group_by?: string[]; where?: string[]; service?: string[] }
+/** A panel's query: a stored PanelQuery, or a metric query (without a source) as pages build them. */
+export type AnyQuery = PanelQuery | MetricQuery
 
-/** One metric query over the page's time range, laid out on a full time axis: a missing point is a gap. */
-export function useMetric(q: MetricQuery | null, range: { from: number; to: number }) {
-  const result = useApi<MetricResult>(
-    q ? `/v1/metrics/${encodeURIComponent(q.metric)}/query` : null,
-    { from: iso(range.from), to: iso(range.to), agg: q?.agg, group_by: q?.group_by, where: q?.where, service: q?.service },
-    { refetchInterval: 30_000 },
-  )
+const isMetric = (q: AnyQuery): q is MetricQuery | MetricPanelQuery => !('source' in q) || q.source === 'metrics'
+
+/** The endpoint and parameters that answer a query; every source answers with the same series shape. */
+function requestOf(q: AnyQuery): { path: string; params: Params } {
+  if (isMetric(q)) return { path: `/v1/metrics/${encodeURIComponent(q.metric)}/query`, params: { agg: q.agg, group_by: q.group_by, where: q.where, service: 'service' in q ? q.service : undefined } }
+  if (q.source === 'traces') return { path: '/v1/traces/series', params: { measure: q.measure, service: q.service, operation: q.operation, group_by: q.group_by, kind: q.kind, where: q.where } }
+  return { path: '/v1/logs/series', params: { measure: q.measure, service: q.service, level: q.level, q: q.q, group_by: q.group_by, where: q.where } }
+}
+
+const MEASURE_LABEL: Record<string, string> = { rate: 'requests/s', errors: 'errors/s', error_rate: 'error rate', count: 'logs' }
+/** A name for what a query shows, for legends and empty states. */
+export function queryLabel(q: AnyQuery) {
+  if (isMetric(q)) return q.metric
+  if (q.source === 'traces') return `${MEASURE_LABEL[q.measure] ?? `${q.measure} latency`}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.operation ? ` · ${q.operation}` : ''}`
+  return `${q.measure === 'rate' ? 'logs/s' : 'logs'}${q.level?.length ? ` · ${q.level.join(', ')}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.q ? ` · "${q.q}"` : ''}`
+}
+
+const COUNTED = new Set(['rate', 'increase', 'count', 'errors', 'error_rate'])
+const TOTALLED = new Set(['count', 'increase'])
+
+/** One query over the page's time range, laid out on a full time axis: a missing point is a gap. */
+export function useMetric(q: AnyQuery | null, range: { from: number; to: number }) {
+  const request = q ? requestOf(q) : null
+  const result = useApi<MetricResult>(request?.path ?? null, { from: iso(range.from), to: iso(range.to), ...request?.params }, { refetchInterval: 30_000 })
   const step = result.data?.interval_seconds ?? 60
   const times: number[] = []
   for (let t = Math.floor(range.from / 1000 / step) * step; t < range.to / 1000; t += step) times.push(t)
-  const series: (ChartSeries & { labels: Record<string, string> })[] = (result.data?.series ?? []).map((s, i) => {
+  const agg = result.data?.agg ?? (q && isMetric(q) ? q.agg : undefined) ?? ''
+  const unit = result.data?.unit ?? ''
+  // Counts and rates in a bucket that is still filling read low, and would show a false drop: leave it out.
+  const grows = COUNTED.has(agg) || unit.endsWith('/s') || (!!q && !isMetric(q))
+  const filling = (t: number) => grows && (t + step) * 1000 > Date.now()
+  const series: (ChartSeries & { labels: Record<string, string>; sum: number })[] = (result.data?.series ?? []).map((s, i) => {
     const byTime = new Map(s.points)
     return {
       labels: s.labels,
-      label: Object.values(s.labels).join(' · ') || (q?.metric ?? ''),
+      label: Object.values(s.labels).join(' · ') || (q ? queryLabel(q) : ''),
       color: seriesColor(i),
-      values: times.map((t) => byTime.get(t) ?? null),
+      values: times.map((t) => (filling(t) ? null : (byTime.get(t) ?? null))),
+      // Totals keep the bucket still filling: what it holds so far did happen.
+      sum: s.points.reduce((n, [t, v]) => (t >= (times[0] ?? 0) && v !== null ? n + v : n), 0),
     }
   })
-  const format = metricFormat(result.data?.unit ?? '', result.data?.agg ?? q?.agg ?? '')
+  const format = metricFormat(unit, agg)
   const missing = result.error instanceof ApiError && result.error.status === 404
-  return { result, times, series, format, missing }
+  // A single number: the total over the range for counts, else the latest complete value.
+  const headline: 'total' | 'latest' = TOTALLED.has(agg) ? 'total' : 'latest'
+  return { result, times, series, format, missing, headline }
 }
 
 type Metric = ReturnType<typeof useMetric>
@@ -43,11 +71,11 @@ export function MetricView({
   height = 180,
   empty,
   threshold,
-}: { query: MetricQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
+}: { query: AnyQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
   const m = useMetric(query, range)
   if (m.result.isLoading) return <Loading rows={4} />
   if (m.missing || (m.result.data && m.series.length === 0))
-    return <Empty icon={<LineChart className="size-5" />} title={`No ${query.metric} data`}>{empty ?? 'Nothing reported in this time range.'}</Empty>
+    return <Empty icon={<LineChart className="size-5" />} title={`No ${queryLabel(query)} data`}>{empty ?? 'Nothing reported in this time range.'}</Empty>
   if (m.result.error) return <ErrorBox error={m.result.error} />
   if (view === 'table') return <SeriesTable m={m} />
   if (view === 'stat') return <Stat m={m} height={height} />
@@ -59,16 +87,19 @@ export const MetricChart = MetricView
 const summarise = (m: Metric) =>
   m.series.map((s) => {
     const v = s.values.filter(isNum)
-    return { ...s, last: v.at(-1) ?? null, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, min: v.length ? Math.min(...v) : null, max: v.length ? Math.max(...v) : null }
+    return { ...s, last: v.at(-1) ?? null, total: s.sum, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, min: v.length ? Math.min(...v) : null, max: v.length ? Math.max(...v) : null }
   })
 
 /** The latest value: one large number, or the largest few series when the query is grouped. */
 function Stat({ m, height }: { m: Metric; height: number }) {
-  const rows = summarise(m).sort((a, b) => (b.last ?? -Infinity) - (a.last ?? -Infinity))
+  const value = (r: ReturnType<typeof summarise>[number]) => (m.headline === 'total' ? r.total : r.last)
+  const rows = summarise(m).sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity))
+  const caption = m.headline === 'total' ? 'total in this range' : 'latest'
   if (rows.length === 1)
     return (
-      <div className="grid place-items-center" style={{ minHeight: Math.min(height, 140) }}>
-        <span className="num text-[34px] leading-none font-medium tracking-tight">{m.format(rows[0]!.last)}</span>
+      <div className="grid place-items-center content-center gap-2" style={{ minHeight: Math.min(height, 140) }}>
+        <span className="num text-[34px] leading-none font-medium tracking-tight">{m.format(value(rows[0]!))}</span>
+        <span className="text-[11px] text-faint">{caption}</span>
       </div>
     )
   return (
@@ -79,10 +110,10 @@ function Stat({ m, height }: { m: Metric; height: number }) {
             <span className="size-2 shrink-0 rounded-[2px]" style={{ background: r.color }} />
             <span className="num truncate">{r.label}</span>
           </span>
-          <span className="num text-[15px] font-medium">{m.format(r.last)}</span>
+          <span className="num text-[15px] font-medium">{m.format(value(r))}</span>
         </li>
       ))}
-      {rows.length > 5 && <li className="text-[11.5px] text-faint">and {rows.length - 5} more</li>}
+      <li className="text-[11px] text-faint">{rows.length > 5 ? `and ${rows.length - 5} more · ` : ''}{caption}</li>
     </ul>
   )
 }

@@ -781,3 +781,78 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
   assert.equal((await status('0123456789abcdef', 'resolved')).status, 404)
   assert.equal((await read('/v1/exceptions/0123456789abcdef')).status, 404)
 })
+
+test('trace and log series for dashboard panels: rate, errors, latency, counts, grouping, filters', async () => {
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const svc = (s: string) => `${s}_series_${run}`
+  // Ten requests to two services in the last minutes: api is slow and fails one in five; web is fast.
+  const ns = (ms: number) => String(BigInt(ms) * 1_000_000n)
+  const base = Math.floor((Date.now() - 3 * 60_000) / 60_000) * 60_000 + 5_000
+  const spans = (service: string, i: number, ms: number, error: boolean, region: string) => ({
+    resource: { attributes: [kv('service.name', service)] },
+    scopeSpans: [{ spans: [{
+      traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'GET /items', kind: 2,
+      startTimeUnixNano: ns(base + i * 1000), endTimeUnixNano: ns(base + i * 1000 + ms), status: { code: error ? 2 : 1 }, attributes: [kv('region', region)],
+    }] }],
+  })
+  const resourceSpans = [
+    ...Array.from({ length: 10 }, (_, i) => spans(svc('api'), i, 200, i % 5 === 0, i % 2 ? 'eu' : 'us')),
+    ...Array.from({ length: 10 }, (_, i) => spans(svc('web'), i, 10, false, 'us')),
+  ]
+  const post = (path: string, body: object) =>
+    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  assert.equal((await post('/v1/traces', { resourceSpans })).status, 200)
+  const logs = (service: string, levels: number[]) => ({
+    resource: { attributes: [kv('service.name', service)] },
+    scopeLogs: [{ logRecords: levels.map((severityNumber, i) => ({ timeUnixNano: ns(base + i * 1000), severityNumber, body: { stringValue: `payment ${i} done` } })) }],
+  })
+  assert.equal((await post('/v1/logs', { resourceLogs: [logs(svc('api'), [9, 9, 9, 17, 17]), logs(svc('web'), [9, 13])] })).status, 200)
+
+  const from = new Date(base - 60_000).toISOString()
+  const services = `service=${svc('api')}&service=${svc('web')}`
+  const series = async (path: string, params: string) => (await read(`${path}?from=${from}&${services}&${params}`)).body
+  const total = (s: any) => s.points.reduce((n: number, [, v]: [number, number | null]) => n + (v ?? 0), 0)
+  const byLabel = (body: any, key: string) => Object.fromEntries(body.series.map((s: any) => [s.labels[key], s]))
+  await eventually(async () => {
+    const counts = byLabel(await series('/v1/traces/series', 'measure=rate&group_by=service&step=60'), 'service')
+    assert.deepEqual([Math.round(total(counts[svc('api')]) * 60), Math.round(total(counts[svc('web')]) * 60)], [10, 10])
+  })
+  const rate = await series('/v1/traces/series', 'measure=rate&group_by=service&step=60')
+  assert.deepEqual([rate.unit, rate.agg, rate.interval_seconds], ['{request}/s', 'rate', 60])
+
+  const errors = byLabel(await series('/v1/traces/series', 'measure=errors&group_by=service&step=60'), 'service')
+  assert.equal(Math.round(total(errors[svc('api')]) * 60), 2)
+  const p95 = byLabel(await series('/v1/traces/series', 'measure=p95&group_by=service&step=3600'), 'service')
+  const latest = (s: any) => s.points.findLast(([, v]: [number, number | null]) => v !== null)[1]
+  assert.ok(Math.abs(latest(p95[svc('api')]) - 200) < 5, String(latest(p95[svc('api')])))
+  assert.ok(latest(p95[svc('web')]) < 15)
+  const errorRate = await series('/v1/traces/series', 'measure=error_rate&step=3600&group_by=service')
+  assert.deepEqual([errorRate.unit, latest(byLabel(errorRate, 'service')[svc('api')]), latest(byLabel(errorRate, 'service')[svc('web')])], ['1', 0.2, 0])
+  // An attribute filter reads raw spans: api in eu only.
+  const eu = await series('/v1/traces/series', 'measure=rate&step=3600&where=region:eu')
+  assert.equal(Math.round(total(eu.series[0]) * 3600), 5)
+  assert.equal((await read(`/v1/traces/series?from=${new Date(Date.now() - 20 * 86_400_000).toISOString()}&where=region:eu`)).status, 400)
+
+  await eventually(async () => {
+    const byLevel = byLabel(await series('/v1/logs/series', 'group_by=level&step=3600'), 'level')
+    assert.deepEqual([total(byLevel.info), total(byLevel.error), total(byLevel.warn)], [4, 2, 1])
+  })
+  const errorsOnly = await series('/v1/logs/series', 'level=error&group_by=service&step=3600')
+  assert.deepEqual(errorsOnly.series.map((s: any) => [s.labels.service, total(s)]), [[svc('api'), 2]])
+  assert.equal(total((await series('/v1/logs/series', 'q=payment%203&step=3600')).series[0]), 1) // only api's "payment 3 done"
+  const logRate = await series('/v1/logs/series', 'measure=rate&step=60')
+  assert.deepEqual([logRate.unit, Math.round(total(logRate.series[0]) * 60)], ['{log}/s', 7])
+
+  // Dashboards keep trace and log panels; a bad one is refused.
+  const panels = [
+    { id: 't', title: '', view: 'line', width: 6, query: { source: 'traces', measure: 'p95', service: [svc('api')], group_by: 'operation' } },
+    { id: 'l', title: '', view: 'stat', width: 3, query: { source: 'logs', measure: 'count', level: ['error'], q: 'payment' } },
+  ]
+  const save = (body: object) =>
+    fetch('http://localhost:8081/v1/dashboards', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+  const created = await save({ title: `Series ${run}`, panels })
+  assert.equal(created.status, 201)
+  assert.deepEqual((await read(`/v1/dashboards/${((await created.json()) as any).id}`)).body.panels, panels)
+  assert.equal((await save({ title: 'x', panels: [{ ...panels[0], query: { source: 'traces', measure: 'p42' } }] })).status, 400)
+  assert.equal((await save({ title: 'x', panels: [{ ...panels[1], query: { source: 'logs', measure: 'count', level: ['loud'] } }] })).status, 400)
+})

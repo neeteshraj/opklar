@@ -36,3 +36,13 @@ export const listQuery = filters.and(
   }),
 )
 export type ListQuery = z.infer<typeof listQuery>
+
+/** What a log panel shows over time: how many logs match, per level or service. */
+export const seriesQuery = filters.and(
+  z.object({
+    measure: z.enum(['count', 'rate']).default('count'),
+    group_by: z.enum(['level', 'service']).optional(),
+    step: z.coerce.number().int().min(10).max(86_400).optional(),
+  }),
+)
+export type SeriesQuery = z.infer<typeof seriesQuery>

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { panelQuerySchema } from '../dashboards/schema.ts'
+import { metricQuerySchema } from '../dashboards/schema.ts'
 
 const reduce = z.enum(['avg', 'max', 'min', 'last'])
 export type Reduce = z.infer<typeof reduce>
@@ -26,7 +26,8 @@ export const ruleSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).default(''),
   enabled: z.boolean().default(true),
-  query: panelQuerySchema,
+  // ponytail: metrics only; trace and log alerts would evaluate /v1/traces/series and /v1/logs/series the same way.
+  query: metricQuerySchema,
   condition: conditionSchema,
   channels: z.array(channelSchema).max(10).default([]),
 })

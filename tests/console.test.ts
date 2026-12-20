@@ -143,7 +143,16 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     const dashRes = await fetch('http://localhost:8081/v1/dashboards', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
-      body: JSON.stringify({ title: `Console ${run}`, panels: [panel('a', 'line', 6), panel('b', 'stat', 3), panel('c', 'table', 3)] }),
+      body: JSON.stringify({
+        title: `Console ${run}`,
+        panels: [
+          panel('a', 'line', 6),
+          panel('b', 'stat', 3),
+          panel('c', 'table', 3),
+          { id: 'd', title: `p95 ${run}`, view: 'line', width: 6, query: { source: 'traces', measure: 'p95', service: [`api_${run}`, `web_${run}`], group_by: 'service' } },
+          { id: 'e', title: `errors ${run}`, view: 'stat', width: 6, query: { source: 'logs', measure: 'count', level: ['error'], service: [`api_${run}`] } },
+        ],
+      }),
     })
     const dashboardId = ((await dashRes.json()) as any).id
     const alertRes = await fetch('http://localhost:8081/v1/alerts', {
@@ -216,14 +225,14 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
 
     // A dashboard shows all three views, and a panel added in the editor is saved.
     await send('Page.navigate', { url: `${BASE}/dashboards/${dashboardId}` })
-    await until(`document.querySelectorAll('section[style*="--w"]').length === 3 && document.body.textContent.includes('200 MB')`, 'the dashboard panels')
+    await until(`document.querySelectorAll('section[style*="--w"]').length === 5 && document.querySelectorAll('section[style*="--w"] .uplot').length >= 2 && document.body.textContent.includes('200 MB')`, 'the dashboard panels')
     await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
     await until(`!!document.querySelector('[role=dialog] .uplot, [role=dialog] table')`, 'the panel editor preview')
     await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
-    await until(`document.querySelectorAll('section[style*="--w"]').length === 4`, 'the new panel')
+    await until(`document.querySelectorAll('section[style*="--w"]').length === 6`, 'the new panel')
     for (let i = 0; i < 50; i++) {
       const saved = (await (await fetch(`http://localhost:8081/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': 'dev-query-key' } })).json()) as any
-      if (saved.panels.length === 4) break
+      if (saved.panels.length === 6) break
       assert.ok(i < 49, 'the new panel was not saved')
       await sleep(100)
     }
