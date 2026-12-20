@@ -1,7 +1,7 @@
 // Service level objectives: promises about a service, and how much room is left to keep them.
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowLeft, Plus, Target, Trash2 } from 'lucide-react'
+import { ArrowLeft, BellRing, Plus, Target, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
@@ -153,6 +153,22 @@ export function SloPage() {
         >
           <ServiceName name={s.service} />
         </Link>
+        {s.kind === 'availability' && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 rounded-md text-[12px]"
+            title="An alert rule that fires when the last hour burns the budget 14.4 times too fast"
+            onClick={() =>
+              api<{ id: string }>('/v1/alerts', {}, { method: 'POST', body: burnAlert(s) }).then(
+                ({ id: rule }) => navigate({ to: '/alerts/$id', params: { id: rule } }),
+                (e: Error) => toast.error(e.message),
+              )
+            }
+          >
+            <BellRing className="size-3.5" /> Alert on fast burn
+          </Button>
+        )}
         <Button variant="outline" size="icon" className="size-7 rounded-md" aria-label="Delete SLO" onClick={() => setDeleting(true)}>
           <Trash2 className="size-3.5" />
         </Button>
@@ -201,6 +217,18 @@ export function SloPage() {
     </>
   )
 }
+
+/**
+ * Burning the budget 14.4 times too fast over an hour is the same as an error rate above 14.4 times the
+ * share allowed to fail, so an ordinary alert rule on the service's error rate watches it.
+ */
+const burnAlert = (s: SloSpec) => ({
+  name: `${s.name}: burning fast`,
+  description: `Over the last hour ${s.service} failed fast enough to spend its ${s.window_days}-day error budget (objective ${nines(s.objective)}) in about ${Math.round((s.window_days * 24) / 14.4)} hours.`,
+  query: { source: 'traces', measure: 'error_rate', service: [s.service] },
+  condition: { type: 'threshold', reduce: 'avg', window_minutes: 60, op: 'above', threshold: Math.min(1, 14.4 * (1 - s.objective)) },
+  channels: [],
+})
 
 const OBJECTIVES = [0.9, 0.95, 0.99, 0.995, 0.999, 0.9995, 0.9999]
 
