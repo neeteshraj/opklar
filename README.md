@@ -51,7 +51,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Traces.** Search requests by service, operation, status, duration and any attribute, with a latency distribution you can click to filter. Each listed request shows its trace's size. Each trace opens as a waterfall with every span's attributes, events and exceptions. It also shows **time spent by service** (self time) and the **critical path**: the spans the request actually waited on.
 
-**Logs.** Search by text, level, service, attribute or trace, with live tail. **Patterns** group thousands of lines into the few kinds of message they are: ids, numbers and quoted values are masked, and each pattern shows its share, level and services.
+**Logs.** Search by text, level, service, attribute or trace, with live tail. **Patterns** group thousands of lines into the few kinds of message they are: ids, numbers and quoted values are masked, and each pattern shows its share, level and services. Any line can show the lines around it from the same service.
 
 **Metrics.** Every OpenTelemetry metric (gauges, counters, histograms with quantiles), by any attribute.
 
@@ -59,7 +59,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Dashboards.** Panels over metrics, traces, logs and exceptions, as lines, single numbers or tables. Start from a template: service health, logs and exceptions, or runtime. A service filter narrows every panel at once.
 
-**Alerts.** On any of those four signals: thresholds, anomalies against the hours before, and new or regressed exceptions. Notifications go by email, Slack or webhook, and again when more series start breaching. A rule can be **silenced** for a while: it is still evaluated, and if it is still firing when the silence ends, it notifies then.
+**Alerts.** Start from one-click rules (a failing service, a slow service, a new exception, an error log spike), or write your own on any of the four signals: thresholds, anomalies against the hours before, and new or regressed exceptions. Notifications go by email, Slack or webhook, and again when more series start breaching. A rule can be **silenced** for a while: it is still evaluated, and if it is still firing when the silence ends, it notifies then.
 
 **SLOs.** Promise that a share of a service's requests succeed, or finish within a threshold, over 1 to 30 days. Each SLO shows the error budget left, the burn rate over the last hour and six hours, and when it is burning fast.
 
@@ -68,6 +68,8 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 **Product analytics.** Count or measure any event over time and split it by any property. Funnels show drop-off at each step, and retention is shown in cohorts. People are followed from anonymous visits to logged-in sessions.
 
 **Pipeline.** A live tail of what is arriving, and the data that could never be stored, with its error and original payload.
+
+**Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email. Each invitation is a one-use link for that address. Forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
 **Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: every account can open the `oriel-self` project with its own services' traces and metrics.
 
