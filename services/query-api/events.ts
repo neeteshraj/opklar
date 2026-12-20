@@ -28,9 +28,11 @@ const name = z.string().min(1).max(128)
 const time = z.iso.datetime({ offset: true }).transform((t) => Date.parse(t))
 const querySchema = z
   .strictObject({
-    event_name: name,
+    // Omitted: all events together.
+    event_name: name.optional(),
     measure: z.enum(Object.keys(MEASURES) as (keyof typeof MEASURES)[]).default('count'),
     property: name.optional(),
+    // A top-level property key, or "$event" to split by event name.
     group_by: name.optional(),
     where: z
       .union([z.string().transform((s) => [s]), z.array(z.string())])
@@ -81,7 +83,12 @@ export function registerEventStats(api: FastifyInstance, clickhouse: ClickHouseC
       q.measure === 'unique' && q.property ? `uniqExact(JSONExtract(properties, {property:String}, 'Nullable(String)'))` : MEASURES[q.measure]
     const dimensions = [
       ...(q.interval ? [`formatDateTime(${INTERVALS[q.interval].sql}, '%FT%TZ', 'UTC') AS time`] : []),
-      ...(q.group_by ? [`JSONExtract(properties, {group:String}, 'Nullable(String)') AS group`] : []),
+      // "$event" splits by event name; anything else is a property key.
+      ...(q.group_by === '$event'
+        ? ['toNullable(toString(event_name)) AS group']
+        : q.group_by
+          ? [`JSONExtract(properties, {group:String}, 'Nullable(String)') AS group`]
+          : []),
     ]
     const keys = [...(q.interval ? ['time'] : []), ...(q.group_by ? ['group'] : [])]
     const result = await clickhouse
@@ -89,7 +96,7 @@ export function registerEventStats(api: FastifyInstance, clickhouse: ClickHouseC
         query: `
           SELECT ${[...dimensions, `toFloat64(${measure}) AS value`].join(', ')}
           FROM raw_events FINAL
-          WHERE project_id = {project:String} AND event_name = {event:String}
+          WHERE project_id = {project:String}${q.event_name ? ' AND event_name = {event:String}' : ''}
             AND timestamp >= toDateTime64({from:Float64}, 3, 'UTC') AND timestamp < toDateTime64({to:Float64}, 3, 'UTC')${conditions.join('')}
           ${keys.length ? `GROUP BY ${keys.join(', ')}` : ''}
           ORDER BY ${q.interval ? 'time, ' : ''}value DESC NULLS LAST${q.group_by ? ', group' : ''}
@@ -103,7 +110,7 @@ export function registerEventStats(api: FastifyInstance, clickhouse: ClickHouseC
         throw String(err.code) === '159' ? fail(503, 'query took longer than 10 s; use a shorter range') : err
       })
     return {
-      event_name: q.event_name,
+      event_name: q.event_name ?? null,
       measure: q.measure,
       from: new Date(q.from).toISOString(),
       to: new Date(q.to).toISOString(),

@@ -8,7 +8,11 @@ import { fail, problems } from './errors.ts'
 import { registerAnalysis } from './analysis.ts'
 import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
-import { readFileSync } from 'node:fs'
+import fastifyStatic from '@fastify/static'
+import { existsSync } from 'node:fs'
+import { sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { consolePolicies } from './console-csp.ts'
 import { compare, sampleRatio } from './stats.ts'
 
 const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000 })
@@ -46,25 +50,42 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 app.get('/healthz', async () => ({ status: 'ok' }))
 
-// The console: three static files, read once. It calls the API above with the query key the user enters.
-const asset = (file: string) => readFileSync(new URL(`console/${file}`, import.meta.url))
-const CONSOLE = {
-  'index.html': { body: asset('index.html'), type: 'text/html; charset=utf-8' },
-  'app.js': { body: asset('app.js'), type: 'text/javascript; charset=utf-8' },
-  'app.css': { body: asset('app.css'), type: 'text/css; charset=utf-8' },
+// The console: a static Next.js export, served from CONSOLE_DIR (see console/). Every page carries a CSP that
+// allows its own inline scripts by hash and nothing else.
+const consoleDir = process.env.CONSOLE_DIR ?? fileURLToPath(new URL('../../console/out', import.meta.url))
+if (existsSync(consoleDir)) {
+  const csp = consolePolicies()
+  await app.register(fastifyStatic, {
+    root: consoleDir,
+    prefix: '/console/',
+    redirect: true,
+    setHeaders: (res, file, stat) => {
+      res.header('x-content-type-options', 'nosniff')
+      res.header('referrer-policy', 'no-referrer')
+      if (file.endsWith('.html')) {
+        res.header('content-security-policy', csp(file, stat.mtimeMs))
+        res.header('cache-control', 'no-cache')
+      } else if (file.includes(`${sep}_next${sep}static${sep}`)) {
+        res.header('cache-control', 'public, max-age=31536000, immutable')
+      }
+    },
+  })
+  app.get('/', async (_req, reply) => reply.redirect('/console/'))
+} else {
+  log.warn({ consoleDir }, 'console not built; run npm run build in console/')
 }
-app.get('/', async (_req, reply) => reply.redirect('/console/'))
-app.get<{ Params: { file?: string } }>('/console/:file?', async (req, reply) => {
-  const file = CONSOLE[(req.params.file || 'index.html') as keyof typeof CONSOLE]
-  if (!file) throw fail(404, 'not found')
-  return reply
-    .header('content-security-policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-    .header('x-content-type-options', 'nosniff')
-    .header('referrer-policy', 'no-referrer')
-    .header('cache-control', 'no-cache')
-    .type(file.type)
-    .send(file.body)
-})
+
+// Local console development only: lets `next dev` on another origin call this API.
+if (process.env.CORS_ORIGIN) {
+  const origin = process.env.CORS_ORIGIN
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.headers.origin !== origin) return
+    reply.header('access-control-allow-origin', origin).header('vary', 'origin')
+    if (req.method === 'OPTIONS') {
+      return reply.header('access-control-allow-headers', 'x-api-key, content-type').header('access-control-allow-methods', 'GET').code(204).send()
+    }
+  })
+}
 
 app.register(async (api) => {
   api.addHook('onRequest', async (req) => {

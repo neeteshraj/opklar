@@ -124,6 +124,8 @@ services:
     environment:
       <<: *otel
       OTEL_SERVICE_NAME: query-api
+      # Set to http://localhost:3000 while developing the console with next dev (see console/README.md).
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
       REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
     ports: ["8081:8081"]

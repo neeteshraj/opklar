@@ -90,7 +90,7 @@ paths:
       tags: [events]
       summary: Count or aggregate any event, over time and by property
       parameters:
-        - { name: event_name, in: query, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: event_name, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "Omit for all events together" }
         - name: measure
           in: query
           description: |
@@ -98,7 +98,7 @@ paths:
             The others aggregate the numeric `property`; events where it is missing or not a number are skipped.
           schema: { type: string, enum: [count, unique, sum, avg, min, max, p50, p95, p99], default: count }
         - { name: property, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "A top-level key of `properties`" }
-        - { name: group_by, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "A top-level key of `properties`" }
+        - { name: group_by, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "A top-level key of `properties`, or `$event` to split by event name" }
         - name: where
           in: query
           description: Keep only events where a property equals a value. Repeat to add conditions.
@@ -136,6 +136,195 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Error" }
+
+  /v1/whoami:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: whoami
+      tags: [events]
+      summary: The project this query key belongs to
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [project_id], properties: { project_id: { type: string } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/events:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: listEvents
+      tags: [events]
+      summary: Event names seen recently, most frequent first (approximate counts)
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+      responses:
+        "200":
+          description: At most 1000 names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        event_name: { type: string }
+                        events: { type: string, description: "UInt64, as a string" }
+                        last_seen: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/events/properties:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: listEventProperties
+      tags: [events]
+      summary: Top-level property keys of an event's latest 1000 occurrences
+      parameters:
+        - { name: event_name, in: query, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  properties:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        seen: { type: integer }
+                        type: { type: string, description: "JSON type as ClickHouse reports it: String, Int64, Double, Bool, Object, Array" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/events/recent:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: recentEvents
+      tags: [events]
+      summary: The newest events of the last 24 hours, by arrival
+      parameters:
+        - { name: event_name, in: query, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: { type: array, items: { type: object, description: "Stored event; properties is a JSON string" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/funnels:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: getFunnel
+      tags: [events]
+      summary: People who did 2 to 10 events in order, each within a window of the first
+      description: People are followed from anonymous_id to user_id once the two have appeared on one event.
+      parameters:
+        - name: steps
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema: { type: array, minItems: 2, maxItems: 10, items: { $ref: "#/components/schemas/Id" } }
+        - { name: window, in: query, schema: { type: string, pattern: '^\d+(m|h|d)$', default: 1d }, description: "Up to 90 days" }
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "Defaults to 30 days before `to`" }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: One entry per step
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window_seconds: { type: integer }
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        event_name: { type: string }
+                        people: { type: integer }
+                        conversion_from_previous: { type: number }
+                        conversion_from_start: { type: number }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/retention:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: getRetention
+      tags: [events]
+      summary: Cohorts by first start event, and how many came back in each later period
+      parameters:
+        - { name: start_event, in: query, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: return_event, in: query, schema: { $ref: "#/components/schemas/Id" }, description: "Omit to count any event" }
+        - { name: unit, in: query, schema: { type: string, enum: [day, week, month], default: week }, description: "Weeks start on Monday, UTC" }
+        - { name: periods, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 8 } }
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "First cohort start; defaults to periods + 1 units ago" }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: One row per cohort
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unit: { type: string }
+                  periods: { type: integer }
+                  cohorts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cohort: { type: string, format: date }
+                        people: { type: integer }
+                        returned:
+                          type: array
+                          description: "People back in period 1..N; null where the period has not started yet"
+                          items: { type: [integer, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dead-letters:
+    servers: [{ url: "http://localhost:8081" }]
+    get:
+      operationId: listDeadLetters
+      tags: [events]
+      summary: This project's events that could never be stored, newest first (30 days)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dead_letters:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        failed_at: { type: string, format: date-time }
+                        error_type: { type: string }
+                        error_message: { type: string }
+                        stack_hash: { type: string, description: "Same cause, same hash" }
+                        source: { type: string, description: "topic/partition/offset" }
+                        payload: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /v1/experiments:
     servers: [{ url: "http://localhost:8081" }]

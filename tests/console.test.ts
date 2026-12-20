@@ -1,5 +1,5 @@
 // Drives the console in headless Chrome over the DevTools protocol (no extra dependencies) and fails on any
-// page error. Runs against a live stack: make up && make e2e. Skipped if no Chrome is installed.
+// page error or CSP violation. Runs against a live stack: make up && make e2e. Skipped if no Chrome is installed.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+const BASE = 'http://localhost:8081/console'
 const CHROME = [
   process.env.CHROME,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -31,6 +32,13 @@ async function seed(run: string) {
     body: JSON.stringify({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events: events.map((e) => ({ event_id: crypto.randomUUID(), ...e })) }),
   })
   assert.equal(res.status, 202)
+  // Wait until the worker has stored them.
+  for (let i = 0; i < 100; i++) {
+    const r = await fetch(`http://localhost:8081/v1/events/stats?event_name=buy_${run}`, { headers: { 'x-api-key': 'dev-query-key' } })
+    if (((await r.json()) as any).rows?.[0]?.value === 10) return
+    await sleep(200)
+  }
+  throw new Error('seed events were not stored')
 }
 
 test('console pages render without errors', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
@@ -55,8 +63,9 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       const m = JSON.parse(String(data))
       pending.get(m.id)?.(m)
       if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? 'exception')
-      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(JSON.stringify(m.params.args))
-      if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.text.includes('401')) errors.push(m.params.entry.text)
+      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(JSON.stringify(m.params.args).slice(0, 300))
+      // The wrong-key sign-in is expected to return 401; everything else logged as an error is a failure.
+      if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.text.includes('401')) errors.push(m.params.entry.text.slice(0, 300))
     })
     const send = (method: string, params = {}) =>
       new Promise<any>((resolve, reject) => {
@@ -66,51 +75,63 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       })
     const evaluate = async (expression: string) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value
     const until = async (expression: string, what: string) => {
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < 80; i++) {
         if (await evaluate(expression)) return
-        await sleep(100)
+        await sleep(125)
       }
       throw new Error(`timed out waiting for ${what}`)
     }
+    // React owns the input's value: set it the way a keystroke would.
+    const type = (selector: string, text: string) =>
+      evaluate(`(() => { const i = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
 
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
     sessionId = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId
     for (const domain of ['Page', 'Runtime', 'Log']) await send(`${domain}.enable`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await send('Page.navigate', { url: 'http://localhost:8081/console/' })
-    await until(`!!document.querySelector('input[name=key]')`, 'the sign-in form')
-    assert.equal(await evaluate(`getComputedStyle(document.getElementById('nav')).display`), 'none')
 
-    const signIn = (key: string) =>
-      evaluate(`(() => { document.querySelector('input[name=key]').value = ${JSON.stringify(key)}; document.querySelector('form').requestSubmit() })()`)
-    await signIn('wrong-key')
-    await until(`!document.querySelector('.signin .notice').hidden`, 'the rejected-key message')
-    await signIn('dev-query-key')
-    await until(`document.getElementById('project').textContent === 'demo'`, 'sign-in')
+    await send('Page.navigate', { url: `${BASE}/` })
+    await until(`!!document.querySelector('#key')`, 'the sign-in form')
+    await type('#key', 'wrong-key')
+    await evaluate(`document.querySelector('form').requestSubmit()`)
+    await until(`!!document.querySelector('#key-error')`, 'the rejected-key message')
+    await type('#key', 'dev-query-key')
+    await evaluate(`document.querySelector('form').requestSubmit()`)
+    await until(`document.querySelector('[data-slot=sidebar-header]')?.textContent.includes('demo')`, 'the signed-in shell')
 
     const pages: [string, string][] = [
-      [`#/events?event=view_${run}&range=1h`, '.big-number'],
-      [`#/events?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, '.legend'],
-      [`#/events?event=buy_${run}&measure=sum&property=amount&range=1h&where=amount:10`, '.big-number'],
-      [`#/live?event=view_${run}`, 'tbody tr td.when'],
-      ['#/experiments', `a[href="#/experiments/exp_console_${run}"]`],
-      [`#/experiments/exp_console_${run}?metric=buy_${run}`, '.badge'],
-      [`#/experiments/exp_console_${run}?metric=buy_${run}&split=a:90,b:10`, '.notice.warn'],
-      ['#/dead-letters', 'h1'],
+      ['/?range=24h', '.recharts-surface'],
+      [`/events/?event=view_${run}&range=1h`, '.recharts-surface'],
+      [`/events/?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, '.recharts-surface'],
+      [`/funnels/?steps=view_${run}&steps=buy_${run}&window=1h&span=7d`, 'ol[aria-label="Funnel steps"]'],
+      [`/retention/?start=view_${run}&unit=day&periods=7`, 'table'],
+      ['/experiments/', `a[href*="exp_console_${run}"]`],
+      [`/experiments/view/?id=exp_console_${run}&metric=buy_${run}`, 'table tbody tr'],
+      [`/experiments/view/?id=exp_console_${run}&metric=buy_${run}&split=a:90,b:10`, '[role=alert]'],
+      [`/live/?event=view_${run}`, 'li button[aria-expanded]'],
+      ['/dead-letters/', 'h1'],
     ]
-    for (const [hash, selector] of pages) {
-      await evaluate(`location.hash = ${JSON.stringify(hash)}`)
-      await until(`!!document.querySelector(${JSON.stringify(selector)}) || !!document.querySelector('.notice.error')`, hash)
-      assert.equal(await evaluate(`document.querySelector('.notice.error')?.textContent ?? ''`), '', hash)
+    for (const [path, selector] of pages) {
+      await send('Page.navigate', { url: `${BASE}${path}` })
+      await until(`!!document.querySelector(${JSON.stringify(selector)})`, path)
+      // The only alert allowed is the sample ratio warning the split asks for.
+      const alerts = await evaluate(`[...document.querySelectorAll('[role=alert]')].map((e) => e.textContent)`)
+      if (path.includes('split=')) assert.match(alerts.join(), /Sample ratio mismatch/)
+      else assert.deepEqual(alerts, [], path)
     }
 
-    // Hovering the chart shows a tooltip with one row per series.
-    await evaluate(`location.hash = ${JSON.stringify(`#/events?event=view_${run}&group=path&range=1h`)}`)
-    await until(`!!document.querySelector('.legend')`, 'the grouped chart')
-    const box = await evaluate(`(() => { const svg = document.querySelector('.chart svg'); svg.scrollIntoView({ block: 'center' }); const r = svg.getBoundingClientRect(); return { x: r.right - 40, y: r.top + r.height / 2 } })()`)
+    // Funnel numbers on screen match the data: 40 viewed, 10 bought.
+    await send('Page.navigate', { url: `${BASE}/funnels/?steps=view_${run}&steps=buy_${run}&window=1h&span=7d` })
+    await until(`document.querySelector('ol[aria-label="Funnel steps"]')?.textContent.includes('25%')`, 'the funnel numbers')
+
+    // Hovering a chart shows its tooltip.
+    await send('Page.navigate', { url: `${BASE}/events/?event=view_${run}&range=1h` })
+    await until(`!!document.querySelector('.recharts-surface')`, 'the chart')
+    await sleep(800)
+    const box = await evaluate(`(() => { const s = document.querySelector('.recharts-surface'); s.scrollIntoView({ block: 'center' }); const r = s.getBoundingClientRect(); return { x: r.right - 60, y: r.top + r.height / 2 } })()`)
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x - 5, y: box.y })
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y })
-    await until(`!document.querySelector('.tooltip').hidden`, 'the tooltip')
-    assert.ok((await evaluate(`document.querySelectorAll('.tooltip .row').length`)) >= 1)
+    await until(`getComputedStyle(document.querySelector('.recharts-tooltip-wrapper') ?? document.body).visibility === 'visible' && !!document.querySelector('.recharts-tooltip-wrapper')`, 'the tooltip')
 
     assert.deepEqual(errors, [])
     ws.close()

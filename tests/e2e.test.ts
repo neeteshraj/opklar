@@ -278,9 +278,12 @@ test('console endpoints: whoami, event list, properties, recent events, dead let
   })
 
   const page = await fetch('http://localhost:8081/console/')
-  assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self'/)
-  assert.match(await page.text(), /<script type="module" src="\/console\/app.js">/)
+  // Inline scripts are allowed by hash only; nothing else may run.
+  assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/)
+  assert.doesNotMatch(page.headers.get('content-security-policy') ?? '', /unsafe-inline'[^;]*script|script-src[^;]*unsafe/)
+  assert.match(await page.text(), /\/console\/_next\/static\//)
   assert.equal((await fetch('http://localhost:8081/console/nope.js')).status, 404)
+  assert.equal((await fetch('http://localhost:8081/console/funnels', { redirect: 'manual' })).headers.get('location'), '/console/funnels/')
   // The console needs no key to load; its data does.
   assert.equal((await fetch('http://localhost:8081/v1/whoami')).status, 401)
 })

@@ -65,14 +65,16 @@ make replay-dlq -- --since=1h --error=SchemaError
 
 ## Console
 
-The query API serves a web console at `/console/`. It needs no extra service: three static files, no framework and no third-party code.
+The query API serves a web console at [localhost:8081](http://localhost:8081). It is a Next.js and Tailwind app, built to static files, so there is no extra service to run. Sign in with a query key.
 
-- **Events:** pick any event, then count it, count unique people, or take the sum, average or percentiles of a property. Split by a property, filter, and choose a range from 1 hour to 30 days.
-- **Live:** events as they arrive, refreshed every 2 seconds. Click a row for the full event.
-- **Experiments:** for each variant, conversion, lift and a 95% interval, with a warning when traffic does not match the expected split.
-- **Dead letters:** events that could not be stored, with the error and the original payload.
+- **Overview:** events and people with change against the previous period, activity, top events, a live feed and experiments.
+- **Events:** count any event or measure a property (sum, average, percentiles), split by a property, filter, from 1 hour to 30 days.
+- **Funnels:** up to 10 steps in order within a time window, with conversion and drop-off at each step.
+- **Retention:** cohorts by first sign-up (or any event), as a heatmap and a curve, by day, week or month.
+- **Experiments:** conversion, lift and a 95% interval for each variant, with a warning when traffic does not match the planned split.
+- **Live events** and **Dead letters:** what just arrived, and what could not be stored and why.
 
-Sign in with a query key. It is kept in the browser and sent only to this server.
+Funnels and retention follow people across login: an anonymous visitor who signs up and then buys counts as one person. To work on the console, see [console/README.md](console/README.md).
 
 ## From OpenTelemetry
 
@@ -163,7 +165,7 @@ The compose file is for development. For real use you need:
 - **Persistent Redis.** It holds API keys and 90 days of attribution.
 - **A retention policy.** Nothing deletes events from ClickHouse.
 
-Design decisions are recorded in [docs/adr](docs/adr), including why the console has no framework ([005](docs/adr/005-built-in-console.md)).
+Design decisions are recorded in [docs/adr](docs/adr), including how the console is built and served ([005](docs/adr/005-built-in-console.md)).
 
 ## License
 
