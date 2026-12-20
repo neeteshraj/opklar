@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
+import { CommandPalette, PaletteButton } from '@/components/palette'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
@@ -71,6 +72,7 @@ function SignedIn({ account }: { account: Account }) {
   // Rules firing now, counted beside Alerts wherever you are.
   const { data: alerts } = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const firing = alerts?.rules.filter((r) => r.enabled && r.state?.state === 'firing').length ?? 0
+  const [palette, setPalette] = useState(false)
   return (
     <div className="flex h-svh overflow-hidden">
       <nav aria-label="Main" className="flex w-[212px] shrink-0 flex-col border-r bg-sidebar">
@@ -78,6 +80,10 @@ function SignedIn({ account }: { account: Account }) {
           <Logo />
           <span className="text-[14px] font-semibold tracking-[-0.01em]">Oriel</span>
         </Link>
+        <div className="px-2 pt-3">
+          <PaletteButton onClick={() => setPalette(true)} />
+        </div>
+        <CommandPalette pages={sections.flatMap((s) => s.items)} open={palette} onOpenChange={setPalette} />
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3">
           {sections.map((section) => (
             <div key={section.label} className="mb-4">

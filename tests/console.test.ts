@@ -193,7 +193,13 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     }
     assert.ok(fingerprint, 'the exception was not grouped')
     const pages: [string, string][] = [
+      ['/overview', 'table tbody tr'],
+      ['/settings', 'table tbody tr'], // the account's keys
       ['/services', 'table tbody tr'],
+      [`/services/api_${run}?tab=versions`, 'table tbody tr'],
+      [`/services/api_${run}?tab=logs`, '.uplot'],
+      [`/services/api_${run}?tab=exceptions`, 'table tbody tr'],
+      [`/logs?view=patterns&range=1h&service=${list(`api_${run}`)}`, '[aria-label="Log patterns"] [role=listitem]'],
       [`/services/api_${run}`, '.uplot'],
       [`/services/api_${run}?tab=dependencies`, 'section'],
       [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
@@ -244,6 +250,14 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`document.querySelectorAll('[role=treeitem]').length === 2`, 'both spans in the waterfall')
     await evaluate(`document.querySelectorAll('[role=treeitem]')[1].click()`)
     await until(`document.querySelector('aside[aria-label="Span details"]')?.textContent.includes('GET /items')`, 'the span details')
+
+    // Cmd+K finds a service and opens it.
+    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))`)
+    await until(`!!document.querySelector('[cmdk-input]')`, 'the command palette')
+    await send('Input.insertText', { text: `api_${run}` })
+    await until(`!!document.querySelector('[cmdk-item][data-value*="api_${run}"]')`, 'the service in the palette')
+    await evaluate(`document.querySelector('[cmdk-item][data-value*="api_${run}"]').click()`)
+    await until(`location.pathname.endsWith('/services/api_${run}')`, 'the service page from the palette')
 
     // The rule starts firing on the evaluator's next pass, and the nav counts it.
     await send('Page.navigate', { url: `${BASE}/alerts/${alertId}` })
