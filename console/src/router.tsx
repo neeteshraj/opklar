@@ -54,7 +54,7 @@ export const metricsRoute = createRoute({
   getParentRoute: () => root,
   path: '/metrics',
   component: page(() => import('@/pages/metrics'), 'MetricsPage'),
-  validateSearch: timeSearch.extend({ metric: str, agg: str, group_by: list, where: list }),
+  validateSearch: timeSearch.extend({ metric: str, agg: str, group_by: list, where: list, compare: z.boolean().optional().catch(undefined) }),
 })
 const dashboards = createRoute({ getParentRoute: () => root, path: '/dashboards', component: page(() => import('@/pages/dashboards'), 'DashboardsPage'), validateSearch: timeSearch })
 const dashboard = createRoute({ getParentRoute: () => root, path: '/dashboards/$id', component: page(() => import('@/pages/dashboards'), 'DashboardPage'), validateSearch: timeSearch.extend({ service: str }) })

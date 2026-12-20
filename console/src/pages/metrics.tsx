@@ -8,6 +8,7 @@ import { GroupBy, SeriesTable, useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { type MetricInfo, type MetricKeys, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
@@ -27,7 +28,18 @@ export function MetricsPage() {
   const selected = metrics.find((m) => m.metric === search.metric) ?? metrics[0]
   const agg = selected && search.agg && selected.aggregations.includes(search.agg) ? search.agg : selected?.aggregations[0]
   const keys = useApi<MetricKeys>(selected ? `/v1/metrics/${encodeURIComponent(selected.metric)}/attributes` : null, { from: iso(range.from), to: iso(range.to) })
-  const m = useMetric(selected ? { metric: selected.metric, agg, group_by: search.group_by, where: search.where } : null, range)
+  const query = selected ? { metric: selected.metric, agg, group_by: search.group_by, where: search.where } : null
+  const m = useMetric(query, range)
+  // The same span of time just before, drawn dashed under the current one.
+  const span = range.to - range.from
+  const before = useMetric(search.compare ? query : null, { from: range.from - span, to: range.to - span })
+  const overlay = search.compare && m.series.length <= 6
+    ? before.series.map((b) => {
+        const now = m.series.find((s) => s.label === b.label)
+        // Lined up bucket for bucket: the n-th bucket before against the n-th now.
+        return { ...b, label: `${b.label} (period before)`, color: now?.color ?? b.color, dashed: true, values: m.times.map((_, i) => b.values[i] ?? null) }
+      })
+    : []
   const shown = useMemo(() => metrics.filter((x) => x.metric.toLowerCase().includes(filter.toLowerCase())), [metrics, filter])
 
   return (
@@ -77,6 +89,10 @@ export function MetricsPage() {
                 <Segmented label="Aggregation" value={agg ?? ''} onChange={(a) => set({ agg: a })} options={selected.aggregations.map((a) => ({ value: a, label: a }))} />
                 <GroupBy keys={keys.data?.keys ?? []} value={search.group_by ?? []} onChange={(g) => set({ group_by: g.length ? g : undefined })} />
                 <WhereChips where={search.where ?? []} onChange={(w) => set({ where: w.length ? w : undefined })} />
+                <label className="ml-auto flex items-center gap-2 text-[12px] text-muted-foreground">
+                  <Checkbox checked={!!search.compare} onCheckedChange={(on) => set({ compare: on === true || undefined })} />
+                  Compare with the period before
+                </label>
               </div>
               <Panel
                 title={
@@ -104,7 +120,7 @@ export function MetricsPage() {
                 ) : m.series.length === 0 ? (
                   <Empty icon={<LineChart className="size-5" />} title="No points in this range">Widen the time range or remove a filter.</Empty>
                 ) : (
-                  <TimeSeries times={m.times} series={m.series} height={300} format={(v) => m.format(v)} />
+                  <TimeSeries times={m.times} series={[...m.series, ...overlay]} height={300} format={(v) => m.format(v)} />
                 )}
                 {m.result.data?.truncated && <p className="mt-2 text-[11.5px] text-faint">Showing the 30 largest series. Filter or group by fewer keys to see the rest.</p>}
               </Panel>
