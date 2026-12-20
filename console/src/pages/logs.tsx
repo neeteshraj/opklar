@@ -236,6 +236,46 @@ function Mask({ children }: { children: string }) {
   return <span className="mx-px rounded-[3px] bg-primary/12 px-0.5 text-primary">{children}</span>
 }
 
+/** The service's lines just before and after one, as its own log file would show them. */
+function LogContext({ line: l }: { line: LogLine }) {
+  const [shown, setShown] = useState(false)
+  const at = Date.parse(l.timestamp)
+  const near = { service: [l.service], from: iso(at - 3_600_000), to: iso(at + 3_600_000), limit: 10 }
+  const before = useApi<LogPage>(shown ? '/v1/logs' : null, { ...near, before: l.ns })
+  const after = useApi<LogPage>(shown ? '/v1/logs' : null, { ...near, after: l.ns, order: 'asc' })
+  if (!shown)
+    return (
+      <button type="button" onClick={() => setShown(true)} className="justify-self-start text-[12px] text-primary hover:underline lg:col-span-2">
+        Show the lines around this one from {l.service}
+      </button>
+    )
+  const row = (x: LogLine, self = false) => (
+    <div key={x.id + x.ns} className={cn('flex gap-3 px-2 py-[3px]', self ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
+      <span className="w-[92px] shrink-0 text-faint">{clock(x.timestamp)}</span>
+      <span className="w-12 shrink-0 font-medium uppercase" style={{ color: LEVEL_COLOR[x.level] }}>
+        {x.level}
+      </span>
+      <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{x.body}</span>
+    </div>
+  )
+  return (
+    <div className="grid gap-1 lg:col-span-2">
+      <span className="text-[11px] font-medium tracking-[0.04em] text-faint uppercase">Around this line, {l.service}</span>
+      <div className="rounded-md border bg-background py-1 text-[12px]">
+        {before.isLoading || after.isLoading ? (
+          <span className="px-2 text-faint">Loading…</span>
+        ) : (
+          <>
+            {[...(before.data?.logs ?? [])].reverse().map((x) => row(x))}
+            {row(l, true)}
+            {(after.data?.logs ?? []).map((x) => row(x))}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
   const [open, setOpen] = useState(false)
   const attrs = Object.entries(l.attributes).sort(([a], [b]) => a.localeCompare(b))
@@ -266,6 +306,7 @@ function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
             <KeyValues title="Attributes" entries={attrs} />
           </div>
           <KeyValues title="Resource" entries={resource} />
+          <LogContext line={l} />
         </div>
       )}
     </div>

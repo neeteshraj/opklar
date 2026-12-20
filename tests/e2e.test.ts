@@ -297,6 +297,9 @@ test('logs: every record stored, searchable by text, level, service, attribute a
   assert.deepEqual([page2.logs.length, page2.next_before], [3, null])
   // Live tail: only what is newer than the cursor.
   assert.equal((await q(`after=${all[1].ns}`)).body.logs.length, 1)
+  // Context: the next lines after one, oldest first.
+  assert.deepEqual((await q(`after=${all[3].ns}&order=asc&limit=2`)).body.logs.map((l: any) => l.body), ['slow query on orders took 840ms', 'Payment failed: card declined'])
+  assert.equal((await q('order=sideways')).status, 400)
   const hist = (await read(`/v1/logs/histogram?service=${svc}`)).body
   assert.equal(hist.buckets.reduce((n: number, b: any) => n + b.count, 0) >= 5, true)
   const facets = (await read(`/v1/logs/facets?service=${svc}&level=error`)).body

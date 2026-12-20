@@ -33,6 +33,8 @@ export const listQuery = filters.and(
     // Paging: "before" for older pages, "after" for live tail. Nanoseconds since the epoch.
     before: z.string().regex(/^\d{1,20}$/).optional(),
     after: z.string().regex(/^\d{1,20}$/).optional(),
+    // asc: oldest first, for the lines just after one (its context); desc, the default, newest first.
+    order: z.enum(['asc', 'desc']).default('desc'),
   }),
 )
 export type ListQuery = z.infer<typeof listQuery>

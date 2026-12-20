@@ -78,7 +78,7 @@ export class LogRepository extends BaseRepository {
       `SELECT id, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS time, toString(toUnixTimestamp64Nano(timestamp)) AS ns,
               level, severity_text, service, body, trace_id, span_id, event_name, scope, attributes, resource
        FROM logs WHERE ${where}${cursor}
-       ORDER BY timestamp DESC LIMIT 1 BY id LIMIT {limit:UInt32}`,
+       ORDER BY timestamp ${q.order === 'asc' ? 'ASC' : 'DESC'} LIMIT 1 BY id LIMIT {limit:UInt32}`,
       { ...params, limit: q.limit },
     )
     return {
