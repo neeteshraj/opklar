@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
-import { searchQuery, seriesQuery, windowOf } from './schema.ts'
+import { compareQuery, searchQuery, seriesQuery, windowOf } from './schema.ts'
 import { TraceService } from './service.ts'
 
 type ServiceRequest = FastifyRequest<{ Params: { service: string } }>
@@ -39,6 +39,13 @@ export class TraceController extends BaseController<TraceService> {
   search(req: FastifyRequest) {
     const q = this.parse(searchQuery, req.query)
     return this.service.search(req.project, q, this.parse(windowOf(24 * 15), { from: q.from, to: q.to }))
+  }
+
+  /** What sets the failed or slow requests apart from the rest. */
+  @Get('/traces/compare')
+  compare(req: FastifyRequest) {
+    const q = this.parse(compareQuery, req.query)
+    return this.service.compare(req.project, q, this.parse(windowOf(24 * 15), { from: q.from, to: q.to }))
   }
 
   /** A trace measure over time, for dashboard panels. */

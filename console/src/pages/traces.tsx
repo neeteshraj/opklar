@@ -8,7 +8,7 @@ import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { type ServiceSummary, type LatencyBucket, type SpanSearch, useApi } from '@/lib/api'
+import { type LatencyBucket, type Params, type ServiceSummary, type SpanSearch, useApi } from '@/lib/api'
 import { clock, compact, duration, percent } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -108,6 +108,20 @@ export function TracesPage() {
             <Stat label="p99" value={duration(result.data?.p99_ms)} />
             <Stat label="Max" value={duration(result.data?.max_ms)} />
           </StatStrip>
+          {!!result.data?.total && (
+            <WhatsDifferent
+              filters={{ ...window, service: search.service, operation: search.operation, where: search.where }}
+              hasErrors={result.data.errors > 0}
+              p95={result.data.p95_ms}
+              onPick={(key, value) =>
+                key === 'service'
+                  ? set({ service: [value] })
+                  : key === 'operation'
+                    ? set({ operation: value })
+                    : set({ where: [...(search.where ?? []).filter((w) => !w.startsWith(`${key}:`)), `${key}:${value}`] })
+              }
+            />
+          )}
           {!!result.data?.histogram.length && (
             <Panel
               title="Latency distribution"
@@ -191,6 +205,73 @@ export function TracesPage() {
         </div>
       </div>
     </>
+  )
+}
+
+type Difference = { key: string; value: string; selected: number; rest: number; selected_share: number; rest_share: number }
+
+/**
+ * What sets the failed (or slow) requests apart: attribute values far commoner among them than among the
+ * rest. Clicking one narrows the search to it.
+ */
+function WhatsDifferent({ filters, hasErrors, p95, onPick }: { filters: Params; hasErrors: boolean; p95: number; onPick: (key: string, value: string) => void }) {
+  const [by, setBy] = useState<'errors' | 'slow'>(hasErrors ? 'errors' : 'slow')
+  const slow = Math.max(1, Math.round(p95))
+  const result = useApi<{ selected: number; rest: number; differences: Difference[] }>('/v1/traces/compare', { ...filters, by, slow_ms: by === 'slow' ? slow : undefined })
+  const label = by === 'errors' ? 'failed' : `slower than ${duration(slow)}`
+  const diffs = result.data?.differences ?? []
+  return (
+    <Panel
+      title="What's different"
+      actions={
+        <Segmented
+          label="Compare"
+          value={by}
+          onChange={setBy}
+          options={[
+            { value: 'errors', label: 'Failed' },
+            { value: 'slow', label: `Slower than p95` },
+          ]}
+        />
+      }
+      bodyClassName="p-0"
+    >
+      {result.isLoading ? (
+        <Loading rows={4} />
+      ) : !result.data?.selected ? (
+        <Empty title={by === 'errors' ? 'Nothing failed' : 'Nothing that slow'}>No {label} requests in this search to compare.</Empty>
+      ) : !diffs.length ? (
+        <Empty title="Nothing stands out">The {compact(result.data.selected)} {label} requests look like the rest: no attribute value is much commoner among them.</Empty>
+      ) : (
+        <div>
+          <p className="border-b px-3 py-2 text-[11.5px] text-faint">
+            Among {compact(result.data.selected)} {label} requests against {compact(result.data.rest)} others. Click a value to search for it.
+          </p>
+          <ul className="text-[12px]">
+            {diffs.map((d) => (
+              <li key={`${d.key}=${d.value}`}>
+                <button type="button" onClick={() => onPick(d.key, d.value)} className="grid w-full grid-cols-[minmax(0,1fr)_200px_140px] items-center gap-4 border-b border-border/50 px-3 py-1.5 text-left hover:bg-row-hover">
+                  <span className="num min-w-0 truncate">
+                    <span className="text-muted-foreground">{d.key}</span> = {d.value}
+                  </span>
+                  <span className="grid gap-0.5">
+                    <span className="h-1.5 overflow-hidden rounded-full bg-secondary">
+                      <span className="block h-full" style={{ width: `${d.selected_share * 100}%`, background: by === 'errors' ? 'var(--error)' : 'var(--warn)' }} />
+                    </span>
+                    <span className="h-1.5 overflow-hidden rounded-full bg-secondary">
+                      <span className="block h-full bg-faint" style={{ width: `${d.rest_share * 100}%` }} />
+                    </span>
+                  </span>
+                  <span className="num text-right text-[11.5px] whitespace-nowrap text-muted-foreground" title={`${d.selected} of the ${label} requests, ${d.rest} of the others`}>
+                    <span className={by === 'errors' ? 'text-error' : 'text-warn'}>{Math.round(d.selected_share * 100)}%</span> vs {Math.round(d.rest_share * 100)}% of others
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
   )
 }
 

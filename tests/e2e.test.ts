@@ -364,6 +364,33 @@ test('SLOs: availability and latency measured on a service\'s requests, with bud
   assert.equal((await call('DELETE', `/v1/slos/${fast}`)).status, 204)
 })
 
+test("what's different: the attribute value behind the failures and the slow requests stands out", async () => {
+  const svc = `cmp_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const now = BigInt(Date.now() - 30_000) * 1_000_000n
+  // Twelve requests: the six from eu all take 900ms and four of them fail; the six from us are quick and fine.
+  const spans = Array.from({ length: 12 }, (_, i) => {
+    const eu = i < 6
+    return {
+      traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'GET /pay', kind: 2,
+      startTimeUnixNano: String(now + BigInt(i)), endTimeUnixNano: String(now + BigInt(i) + BigInt(eu ? 900 : 20) * 1_000_000n),
+      status: { code: eu && i < 4 ? 2 : 1 }, attributes: [kv('region', eu ? 'eu' : 'us'), kv('request.id', `r${i}`)],
+    }
+  })
+  const body = JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv('service.name', svc)] }, scopeSpans: [{ spans }] }] })
+  assert.equal((await fetch('http://localhost:8080/v1/traces', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
+  const compare = async (by: string) => (await read(`/v1/traces/compare?service=${svc}&${by}`)).body
+  await eventually(async () => assert.equal((await compare('by=errors')).selected, 4))
+  const failed = await compare('by=errors')
+  assert.deepEqual([failed.selected, failed.rest], [4, 8])
+  assert.deepEqual(failed.differences.map((d: any) => [d.key, d.value, d.selected_share, d.rest_share]), [['region', 'eu', 1, 0.25]])
+  const slow = await compare('by=slow&slow_ms=500')
+  assert.deepEqual(slow.differences.map((d: any) => [d.key, d.value, d.selected_share, d.rest_share]), [['region', 'eu', 1, 0]])
+  // Unique values (request ids) never show; slow needs its threshold.
+  assert.equal(failed.differences.some((d: any) => d.key === 'request.id'), false)
+  assert.equal((await read(`/v1/traces/compare?service=${svc}&by=slow`)).status, 400)
+})
+
 test('saved views: per page, validated, deleted', async () => {
   const call = async (method: string, path: string, payload?: unknown) => {
     const res = await fetch(`http://localhost:8081${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(payload !== undefined && { 'content-type': 'application/json' }) }, body: payload === undefined ? undefined : JSON.stringify(payload) })

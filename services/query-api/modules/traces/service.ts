@@ -2,7 +2,7 @@ import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
 import { TraceRepository } from './repository.ts'
-import type { SearchQuery, SeriesQuery } from './schema.ts'
+import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 
 const ms = (ns: unknown) => Math.round(Number(ns) / 1e3) / 1e3
 const INTERVALS = { minute: 60, '5m': 300, hour: 3600 } as const
@@ -20,6 +20,20 @@ export class TraceService extends BaseService<TraceRepository> {
    * Each service's golden signals. Entry spans (server, consumer) describe what callers see; a service
    * with none (a frontend, a batch job) falls back to all its spans.
    */
+  /**
+   * What sets the failed (or slow) requests apart: the attribute values much commoner among them than
+   * among the rest, biggest difference first.
+   */
+  async compare(project: string, q: CompareQuery, w: Window) {
+    const { values, selected, rest } = await this.repo.compare(project, q, w, 100_000)
+    const differences = values
+      .map((r) => ({ key: r.k, value: r.v, selected: r.s, rest: r.b, selected_share: selected ? r.s / selected : 0, rest_share: rest ? r.b / rest : 0 }))
+      .filter((d) => d.selected >= 2 && d.selected_share - d.rest_share >= 0.05)
+      .sort((a, b) => b.selected_share - b.rest_share - (a.selected_share - a.rest_share))
+      .slice(0, 15)
+    return { selected, rest, differences }
+  }
+
   /** A service per release, newest first, each against the service as a whole. */
   async versions(project: string, service: string, w: Window) {
     const rows = await this.repo.versions(project, service, w)

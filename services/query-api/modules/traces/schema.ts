@@ -20,6 +20,13 @@ export const searchQuery = z.strictObject({
 })
 export type SearchQuery = z.infer<typeof searchQuery>
 
+/** Which requests to hold against the rest: the failed ones, or those slower than slow_ms. */
+export const compareQuery = searchQuery
+  .pick({ from: true, to: true, service: true, operation: true, where: true })
+  .extend({ by: z.enum(['errors', 'slow']), slow_ms: z.coerce.number().positive().optional() })
+  .refine((q) => q.by !== 'slow' || q.slow_ms !== undefined, { path: ['slow_ms'], message: 'needed to compare slow requests' })
+export type CompareQuery = z.infer<typeof compareQuery>
+
 /** What a trace panel shows over time. */
 export const TRACE_MEASURES = ['rate', 'errors', 'error_rate', 'p50', 'p90', 'p95', 'p99'] as const
 export const seriesQuery = z.object({

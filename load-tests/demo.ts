@@ -1,7 +1,7 @@
 // Realistic demo traffic: traces from a small shop's services, plus the product events those requests
 // produce. Uses the real OpenTelemetry SDK. Run with: make demo (Ctrl-C to stop).
 //   node load-tests/demo.ts [requests per second, default 20]
-import { context, type Meter, SpanKind, SpanStatusCode, type Tracer } from '@opentelemetry/api'
+import { context, type Meter, SpanKind, SpanStatusCode, trace, type Tracer } from '@opentelemetry/api'
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto'
@@ -170,7 +170,10 @@ async function buy(user: string) {
           if (r() < 0.01) throw new Timeout('inventory lock timed out after 2s')
         })
         await http(checkout, 'POST', '/charge', 'payment', 120, async () => {
-          if (r() < 0.04) throw new CardDeclined(pick(['card_declined: insufficient_funds', 'card_declined: expired_card', 'card_declined: do_not_honor']))
+          // One provider declines far more than the other: what "what's different" should find.
+          const provider = r() < 0.3 ? 'acmepay' : 'stripe'
+          trace.getActiveSpan()?.setAttributes({ 'payment.provider': provider, 'payment.currency': pick(['usd', 'usd', 'eur', 'gbp']) })
+          if (r() < (provider === 'acmepay' ? 0.1 : 0.015)) throw new CardDeclined(pick(['card_declined: insufficient_funds', 'card_declined: expired_card', 'card_declined: do_not_honor']))
         })
         await sql('INSERT', 'orders', 5)
         orders.add(1, { 'payment.method': pick(['card', 'card', 'wallet']) })

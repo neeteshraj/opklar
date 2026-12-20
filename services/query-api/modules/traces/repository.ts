@@ -3,7 +3,7 @@ import { attributeFilters, between, type Db, windowParams } from '../../lib/clic
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
-import type { SearchQuery, SeriesQuery } from './schema.ts'
+import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 
 /** Spans that callers see: a service's entry points. */
 export const ENTRY = "kind IN ('server', 'consumer')"
@@ -50,6 +50,46 @@ export class TraceRepository extends BaseRepository {
       ),
     ])
     return { series, operations }
+  }
+
+  /**
+   * How often each attribute value (span, resource, plus service and operation) appears among the selected
+   * spans and among the rest, over the latest `sample` matching spans. Values seen fewer than three times,
+   * such as ids, are left out.
+   */
+  async compare(project: string, q: CompareQuery, w: Window, sample: number) {
+    const params: Record<string, unknown> = { project, ...windowParams(w), slow: Math.round((q.slow_ms ?? 0) * 1e6), sample }
+    const where = [`project_id = {project:String}`, between('timestamp'), ...attributeFilters(q.where, params)]
+    if (q.service?.length) {
+      where.push('service IN {services:Array(String)}')
+      params.services = q.service
+    }
+    if (q.operation) {
+      where.push('name = {operation:String}')
+      params.operation = q.operation
+    }
+    const selected = q.by === 'errors' ? 'status_code = 2' : 'duration_ns >= {slow:UInt64}'
+    const latest = `SELECT ${selected} AS sel, attributes, resource, service, name FROM spans WHERE ${where.join(' AND ')} ORDER BY timestamp DESC LIMIT {sample:UInt32}`
+    const [values, [totals]] = await Promise.all([
+      this.rows<{ k: string; v: string; s: number; b: number }>(
+        `SELECT kv.1 AS k, kv.2 AS v, countIf(sel) AS s, countIf(NOT sel) AS b
+         FROM (
+           SELECT sel, arrayConcat(
+                    arrayMap((k, v) -> (toString(k), v), mapKeys(attributes), mapValues(attributes)),
+                    arrayMap((k, v) -> (toString(k), v), mapKeys(resource), mapValues(resource)),
+                    [('service', toString(service)), ('operation', toString(name))]) AS kvs
+           FROM (${latest})
+         )
+         ARRAY JOIN kvs AS kv
+         -- The service under other names says nothing the service itself does not.
+         WHERE length(kv.2) BETWEEN 1 AND 200 AND kv.1 NOT IN ('service.name', 'otel.scope.name', 'otel.scope.version')
+         GROUP BY k, v HAVING s + b >= 3
+         ORDER BY s DESC LIMIT 5000`,
+        params,
+      ),
+      this.rows<{ s: number; b: number }>(`SELECT countIf(sel) AS s, countIf(NOT sel) AS b FROM (${latest})`, params),
+    ])
+    return { values, selected: totals?.s ?? 0, rest: totals?.b ?? 0 }
   }
 
   /**
