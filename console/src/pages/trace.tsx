@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, ScrollText, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, Route, ScrollText, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Empty, ErrorBox, Loading, ServiceName, serviceColor } from '@/components/kit'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
 import { clock, duration } from '@/lib/format'
+import { criticalPath, selfTimes, timeByService } from '@/lib/trace-analysis'
 import { cn } from '@/lib/utils'
 
 type Row = { span: TraceSpan; depth: number; children: number }
@@ -38,6 +39,8 @@ export function TracePage() {
   const navigate = useNavigate({ from: '/traces/$traceId' })
   const { data, error, isLoading } = useApi<Trace>(`/v1/traces/${traceId}`)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [onlyPath, setOnlyPath] = useState(false)
+  const analysis = useMemo(() => (data ? { self: selfTimes(data.spans), path: criticalPath(data.spans), services: timeByService(data.spans) } : null), [data])
   const rows = useMemo(() => (data ? flatten(data.spans, collapsed) : []), [data, collapsed])
   const selected = data?.spans.find((s) => s.span_id === selectedId) ?? null
   const select = (id: string | undefined) => navigate({ search: { span: id }, replace: true })
@@ -93,12 +96,17 @@ export function TracePage() {
               <Meta label="Duration" value={duration(data.duration_ms)} />
               <Meta label="Spans" value={String(data.spans.length)} />
               <Meta label="Errors" value={String(errors)} tone={errors ? 'error' : undefined} />
-              <span className="flex flex-wrap items-center gap-3">
-                {data.services.map((s) => (
-                  <ServiceName key={s} name={s} className="text-muted-foreground" />
-                ))}
-              </span>
+              <button
+                type="button"
+                aria-pressed={onlyPath}
+                onClick={() => setOnlyPath(!onlyPath)}
+                title="The spans the trace's end waited on: speeding up anything else does not make it faster"
+                className={cn('ml-auto inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11.5px] hover:bg-secondary', onlyPath && 'border-primary/50 bg-primary/10 text-primary')}
+              >
+                <Route className="size-3.5" /> Critical path
+              </button>
             </div>
+            {analysis && <TimeByService services={analysis.services} total={analysis.services.reduce((n, s) => n + s.ms, 0)} />}
 
             <div role="tree" aria-label="Spans" className="min-w-0 flex-1">
               <div className="sticky top-12 z-10 grid h-7 grid-cols-[minmax(260px,36%)_1fr] border-b bg-background text-[11px] text-faint">
@@ -113,6 +121,7 @@ export function TracePage() {
               </div>
               {rows.map(({ span: s, depth, children }) => {
                 const isSelected = s.span_id === selectedId
+                const onPath = analysis?.path.has(s.span_id) ?? false
                 const failed = s.status_code === 2
                 const left = (s.offset_ms / total) * 100
                 const width = Math.max((s.duration_ms / total) * 100, 0.15)
@@ -148,7 +157,7 @@ export function TracePage() {
                       )}
                       <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ background: serviceColor(s.service) }} />
                       <span className="truncate text-muted-foreground">{s.service}</span>
-                      <span className="num truncate text-foreground">{s.name}</span>
+                      <span className={cn('num truncate text-foreground', onlyPath && !onPath && 'text-faint')}>{s.name}</span>
                       {failed && <AlertTriangle className="size-3 shrink-0 text-error" />}
                       {children > 0 && collapsed.has(s.span_id) && <span className="num shrink-0 text-[10.5px] text-faint">+{children}</span>}
                     </div>
@@ -157,7 +166,7 @@ export function TracePage() {
                         <span key={t} className="absolute inset-y-0 w-px bg-grid" style={{ left: `${t * 100}%` }} />
                       ))}
                       <span
-                        className={cn('absolute top-[8px] h-[10px] rounded-[2px]', failed && 'ring-1 ring-error')}
+                        className={cn('absolute top-[8px] h-[10px] rounded-[2px] transition-opacity', failed && 'ring-1 ring-error', onlyPath && !onPath && 'opacity-20', onlyPath && onPath && 'ring-1 ring-foreground/70')}
                         style={{ left: `${left}%`, width: `${width}%`, minWidth: 2, background: failed ? 'var(--error)' : serviceColor(s.service) }}
                       />
                       <span
@@ -172,7 +181,7 @@ export function TracePage() {
               })}
             </div>
           </div>
-          {selected && <SpanPanel span={selected} onClose={() => select(undefined)} />}
+          {selected && <SpanPanel span={selected} self={analysis?.self.get(selected.span_id) ?? 0} onPath={analysis?.path.has(selected.span_id) ?? false} onClose={() => select(undefined)} />}
         </div>
       )}
     </>
@@ -188,7 +197,31 @@ function Meta({ label, value, tone }: { label: string; value: string; tone?: 'er
   )
 }
 
-function SpanPanel({ span, onClose }: { span: TraceSpan; onClose: () => void }) {
+/** Self time per service as one bar: where the trace's time was actually spent, not just waited. */
+function TimeByService({ services, total }: { services: { service: string; ms: number }[]; total: number }) {
+  if (!total) return null
+  return (
+    <div className="grid gap-1.5 border-b px-4 py-2.5">
+      <div className="flex h-2 overflow-hidden rounded-full bg-secondary" role="img" aria-label="Time spent by service">
+        {services.map((s) => (
+          <span key={s.service} className="h-full" style={{ width: `${(s.ms / total) * 100}%`, background: serviceColor(s.service) }} title={`${s.service}: ${duration(s.ms)}`} />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
+        <span className="text-faint">Time spent</span>
+        {services.map((s) => (
+          <span key={s.service} className="flex items-baseline gap-1.5">
+            <ServiceName name={s.service} className="text-muted-foreground" />
+            <span className="num">{Math.round((s.ms / total) * 100)}%</span>
+            <span className="num text-faint">{duration(s.ms)}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SpanPanel({ span, self, onPath, onClose }: { span: TraceSpan; self: number; onPath: boolean; onClose: () => void }) {
   const [filter, setFilter] = useState('')
   const match = ([k, v]: [string, string]) => !filter || k.toLowerCase().includes(filter.toLowerCase()) || v.toLowerCase().includes(filter.toLowerCase())
   const attributes = Object.entries(span.attributes).sort(([a], [b]) => a.localeCompare(b)).filter(match)
@@ -209,6 +242,12 @@ function SpanPanel({ span, onClose }: { span: TraceSpan; onClose: () => void }) 
       <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 border-b p-3 text-[12px]">
         <dt className="text-faint">Duration</dt>
         <dd className="num">{duration(span.duration_ms)}</dd>
+        <dt className="text-faint">Self time</dt>
+        <dd className="num">
+          {duration(self)}
+          <span className="ml-1.5 text-faint">{span.duration_ms ? `${Math.round((self / span.duration_ms) * 100)}% of the span` : ''}</span>
+          {onPath && <span className="ml-1.5 rounded-[3px] bg-primary/15 px-1 text-[10.5px] text-primary">critical path</span>}
+        </dd>
         <dt className="text-faint">Starts at</dt>
         <dd className="num">+{duration(span.offset_ms)}</dd>
         <dt className="text-faint">Kind</dt>
