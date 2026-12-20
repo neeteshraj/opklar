@@ -49,7 +49,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 - its **versions** side by side (`service.version`), so a canary can be held against the release taking most traffic;
 - its logs and exceptions.
 
-**Traces.** Search requests by service, operation, status, duration and any attribute, with a latency distribution you can click to filter. Each listed request shows its trace's size. Each trace opens as a waterfall with every span's attributes, events and exceptions. It also shows **time spent by service** (self time) and the **critical path**: the spans the request actually waited on.
+**Traces.** Search requests by service, operation, status, duration and any attribute, with a latency distribution you can click to filter. Each listed request shows its trace's size. Each trace opens as a waterfall with every span's attributes, events and exceptions. It also shows **time spent by service** (self time) and the **critical path**: the spans the request actually waited on. **What's different** takes the failed requests, or the slow ones, and finds the attribute values far commoner among them than among the rest, such as one payment provider or one region.
 
 **Logs.** Search by text, level, service, attribute or trace, with live tail. **Patterns** group thousands of lines into the few kinds of message they are: ids, numbers and quoted values are masked, and each pattern shows its share, level and services. Any line can show the lines around it from the same service.
 
