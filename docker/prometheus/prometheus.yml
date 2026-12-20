@@ -1,0 +1,9 @@
+global: { scrape_interval: 5s, evaluation_interval: 5s }
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: splitstream
+    honor_labels: true # keep the service name the collector puts in "job"
+    static_configs: [{ targets: ["otel-collector:8889"] }]
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    static_configs: [{ targets: ["redpanda:9644"] }]

@@ -1,0 +1,39 @@
+{
+  "name": "splitstream",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"services/**/*.test.ts\"",
+    "e2e": "node --test tests/e2e.test.ts",
+    "lint": "biome lint --error-on-warnings"
+  },
+  "dependencies": {
+    "@clickhouse/client": "^1.26.0",
+    "@confluentinc/kafka-javascript": "^1.11.1",
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "@confluentinc/kafka-javascript@1.11.1": true,
+    "protobufjs@7.6.6": true
+  },
+  "description": "Self-hosted event pipeline for any application, with optional A/B testing"
+}

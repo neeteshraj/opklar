@@ -1,0 +1,168 @@
+name: splitstream
+
+# Local development and evaluation only: single nodes, default credentials, no TLS.
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_METRIC_EXPORT_INTERVAL: 5000
+  OTEL_LOGS_EXPORTER: none
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: ${TRACE_SAMPLE_RATIO:-0.1}
+
+x-service: &service
+  build: { context: ., dockerfile: docker/Dockerfile }
+  image: splitstream
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 20s
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda start
+      - --mode=dev-container
+      - --smp=2
+      - --memory=1G
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: [redpanda:/var/lib/redpanda/data]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  redpanda-init:
+    image: redpandadata/redpanda:v26.3.2
+    depends_on: { redpanda: { condition: service_healthy } }
+    entrypoint: ["bash", "-euc"]
+    environment: { RPK_BROKERS: "redpanda:9092", RPK_ADMIN_HOSTS: "redpanda:9644" }
+    command:
+      - |
+        rpk topic create --if-not-exists -p 6 -c retention.ms=604800000 telemetry.events.raw telemetry.events.retry
+        rpk topic create --if-not-exists -p 1 -c retention.ms=2592000000 telemetry.events.dlq
+        rpk cluster config set enable_consumer_group_metrics '["group","partition","consumer_lag"]'
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.11
+    environment:
+      CLICKHOUSE_USER: splitstream
+      CLICKHOUSE_PASSWORD: splitstream
+    ports: ["127.0.0.1:8123:8123"]
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ulimits: { nofile: 262144 }
+    mem_limit: 2500m
+    healthcheck:
+      # Not /ping: it already answers while init.sql is still running.
+      test: ["CMD-SHELL", "clickhouse-client --user splitstream --password splitstream -q 'SELECT 1 FROM splitstream.experiment_conversion_rollups_mv LIMIT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # volatile-ttl: under memory pressure the 10-minute dedupe keys go first, then attribution; API keys never.
+    command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy volatile-ttl
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redis:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+    restart: unless-stopped
+
+  redis-init:
+    image: redis:8-alpine
+    depends_on: { redis: { condition: service_healthy } }
+    volumes: ["./docker/add-api-key.sh:/add-api-key.sh:ro"]
+    environment: { REDIS_HOST: redis }
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        sh /add-api-key.sh ingest dev-ingest-key demo
+        sh /add-api-key.sh query dev-query-key demo
+
+  ingestion-api:
+    <<: *service
+    command: node services/ingestion-api/main.ts
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: ingestion-api
+      KAFKA_BROKERS: redpanda:9092
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_EVENTS_PER_SEC: ${RATE_LIMIT_EVENTS_PER_SEC:-20000}
+    ports: ["8080:8080", "50051:50051"]
+    depends_on:
+      redpanda-init: { condition: service_completed_successfully }
+      redis-init: { condition: service_completed_successfully }
+    healthcheck: &http-health
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      retries: 6
+      start_period: 10s
+
+  stream-worker:
+    <<: *service
+    command: node services/stream-worker/main.ts
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: stream-worker
+      KAFKA_BROKERS: redpanda:9092
+      REDIS_URL: redis://redis:6379
+      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+    depends_on:
+      redpanda-init: { condition: service_completed_successfully }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  query-api:
+    <<: *service
+    command: node services/query-api/main.ts
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: query-api
+      REDIS_URL: redis://redis:6379
+      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+    ports: ["8081:8081"]
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      redis-init: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    volumes: ["./docker/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:16686:16686"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes: ["./docker/prometheus:/etc/prometheus:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/splitstream.json
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  redpanda:
+  clickhouse:
+  redis:
