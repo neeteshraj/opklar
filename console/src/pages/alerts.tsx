@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BellOff, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
@@ -95,7 +95,16 @@ export function AlertsPage() {
               }
               columns={[
                 { key: 'state', header: 'State', cell: (r) => <StatePill state={stateOf(r)} />, sort: (r) => ['firing', 'nodata', 'ok', 'disabled'].indexOf(stateOf(r)) },
-                { key: 'name', header: 'Rule', cell: (r) => <span className="font-medium">{r.name}</span>, sort: (r) => r.name.toLowerCase() },
+                {
+                  key: 'name',
+                  header: 'Rule',
+                  cell: (r) => (
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      {r.name}
+                      {r.silenced_until && <BellOff className="size-3.5 text-faint" aria-label={`silenced until ${clock(r.silenced_until)}`} />}
+                    </span>
+                  ),
+                  sort: (r) => r.name.toLowerCase() },
                 { key: 'query', header: 'Watches', cell: (r) => <span className="num text-muted-foreground">{describeQuery(r.query)}</span> },
                 { key: 'condition', header: 'Condition', cell: (r) => <span className="text-muted-foreground">{conditionText(r.condition)}</span> },
                 { key: 'since', header: 'Since', align: 'right', cell: (r) => <span className="text-muted-foreground">{r.enabled && r.state ? ago(r.state.since) : '–'}</span>, sort: (r) => r.state?.since ?? '' },
@@ -131,7 +140,9 @@ export function AlertPage() {
     queryClient.invalidateQueries({ queryKey: [path] })
     queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })
   }
-  const { id: _, state: __, ...spec } = r
+  const { id: _, state: __, silenced_until: ___, ...spec } = r
+  const silence = (minutes: number | null) =>
+    api(`${path}/silence`, {}, minutes === null ? { method: 'DELETE' } : { method: 'PUT', body: { minutes } }).then(refresh, (e: Error) => toast.error(e.message))
   const toggle = () =>
     api(path, {}, { method: 'PUT', body: { ...spec, events: undefined, enabled: !r.enabled } }).then(refresh, (e: Error) => toast.error(e.message))
   const sendTest = async () => {
@@ -160,6 +171,35 @@ export function AlertPage() {
           </span>
         }
       >
+        {r.silenced_until ? (
+          <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => silence(null)} title="Notify again from now on">
+            <BellOff className="size-3.5" /> Silenced until {clock(r.silenced_until)} · Unmute
+          </Button>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]">
+                <BellOff className="size-3.5" /> Silence
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {(
+                [
+                  [60, '1 hour'],
+                  [240, '4 hours'],
+                  [1440, '1 day'],
+                  [10_080, '1 week'],
+                ] as const
+              ).map(([m, label]) => (
+                <DropdownMenuItem key={m} className="text-[12.5px]" onSelect={() => silence(m)}>
+                  For {label}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <div className="px-2 py-1 text-[11px] text-faint">Still evaluated and recorded; notifies when the silence ends if it is still firing.</div>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(true)}>
           <Pencil className="size-3.5" /> Edit
         </Button>
@@ -184,6 +224,7 @@ export function AlertPage() {
           {r.enabled && r.state && <Fact label="Since">{`${clock(r.state.since)} (${ago(r.state.since)}), checked ${ago(r.state.evaluated_at)}`}</Fact>}
           <Fact label="Query"><span className="num">{describeQuery(q)}{[q.group_by ?? []].flat().length ? ` by ${[q.group_by].flat().join(', ')}` : ''}{'where' in q && q.where?.length ? ` where ${q.where.join(', ')}` : ''}</span></Fact>
           <Fact label="Condition">{conditionText(r.condition, (v) => format(v))}</Fact>
+          {r.silenced_until && <Fact label="Silenced">{`until ${clock(r.silenced_until)} (notifications held back; evaluation goes on)`}</Fact>}
           <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => (c.type === 'email' ? `Email ${c.to.join(', ')}` : `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`)).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
         {r.state?.state === 'firing' && (

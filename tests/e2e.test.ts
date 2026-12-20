@@ -718,6 +718,19 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
   await eventually(async () => assert.equal((await mail()).at(-1)!.subject, `[Test] Queue backlog ${run}`))
   await eventually(async () => assert.equal(mine().at(-1).test, true))
 
+  // Silenced: the rule fires again and is recorded, but nobody is told until the silence ends.
+  const sent = mine().length
+  assert.equal((await call('PUT', `/v1/alerts/${id}/silence`, { minutes: 0 })).status, 400)
+  assert.equal((await call('PUT', `/v1/alerts/${crypto.randomUUID()}/silence`, { minutes: 60 })).status, 404)
+  assert.equal((await call('PUT', `/v1/alerts/${id}/silence`, { minutes: 60 })).status, 200)
+  assert.ok((await call('GET', '/v1/alerts')).body.rules.find((r: any) => r.id === id).silenced_until)
+  await sendPoints([[Date.now(), 60]])
+  await eventually(async () => assert.equal((await call('GET', `/v1/alerts/${id}`)).body.state.state, 'firing'), 40_000)
+  assert.equal(mine().length, sent)
+  assert.equal((await call('DELETE', `/v1/alerts/${id}/silence`)).status, 204)
+  assert.equal((await call('GET', `/v1/alerts/${id}`)).body.silenced_until, null)
+  await eventually(async () => assert.deepEqual(mine().slice(sent).map((r) => r.state), ['firing']), 40_000)
+
   assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'webhook', url: 'ftp://example.com' }] })).status, 400)
   assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'email', to: ['not an address'] }] })).status, 400)
   assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'email', to: [] }] })).status, 400)

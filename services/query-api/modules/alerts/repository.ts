@@ -74,6 +74,19 @@ export class AlertRepository extends BaseRepository {
     await this.redis.hdel(STATE_KEY, `${project}:${id}`)
   }
 
+  // ---------- silences: a key per rule that expires when the silence ends ----------
+
+  async silences(project: string, ids: string[]): Promise<(string | null)[]> {
+    if (!ids.length) return []
+    return this.redis.mget(...ids.map((id) => `alerts:silence:${project}:${id}`))
+  }
+
+  async silence(project: string, id: string, until: Date | null) {
+    const key = `alerts:silence:${project}:${id}`
+    if (!until) await this.redis.del(key)
+    else await this.redis.set(key, until.toISOString(), 'PX', Math.max(1, until.getTime() - Date.now()))
+  }
+
   /** True for the one replica that may evaluate in this interval. */
   async lock(seconds: number) {
     return (await this.redis.set(LOCK_KEY, String(process.pid), 'EX', Math.max(1, seconds), 'NX')) === 'OK'

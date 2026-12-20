@@ -241,7 +241,7 @@ export type AlertChannel = { type: 'webhook' | 'slack'; url: string } | { type: 
 export type AlertSpec = { name: string; description: string; enabled: boolean; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
 export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
 export type AlertState = AlertResult & { since: string; evaluated_at: string }
-export type AlertRule = AlertSpec & { id: string; state: AlertState | null }
+export type AlertRule = AlertSpec & { id: string; state: AlertState | null; silenced_until: string | null }
 export type AlertEvent = { rule_id?: string; at: string; state: AlertResult['state']; value: number | null; message: string }
 
 export type ExceptionStatus = 'unresolved' | 'regressed' | 'resolved' | 'ignored'

@@ -138,23 +138,22 @@ export class AlertService extends BaseService<AlertRepository> {
   async evaluateAll() {
     for (const rule of await this.repo.all()) {
       if (!rule.enabled) continue
-      const [prev] = await this.repo.states(rule.project, [rule.id])
+      const [[prev], [silence]] = await Promise.all([this.repo.states(rule.project, [rule.id]), this.repo.silences(rule.project, [rule.id])])
+      const silenced = !!silence
       const result = await this.evaluate(rule.project, rule).catch((err: Error): Result => ({ state: 'nodata', value: null, breaches: [], message: `Could not evaluate: ${err.message}` }))
       const now = new Date().toISOString()
       const changed = (prev?.state ?? 'ok') !== result.state
       const state: State = { ...result, since: changed || !prev ? now : prev.since, evaluated_at: now }
-      await this.repo.setState(rule, state)
       // Still firing, but something new joined (another series, another new exception): say so too.
       const known = new Set((prev?.breaches ?? []).map((b) => JSON.stringify(b.labels)))
       const grew = !changed && result.state === 'firing' && result.breaches.some((b) => !known.has(JSON.stringify(b.labels)))
-      if (grew) {
-        await this.repo.record(rule, state)
-        await this.notifier.send(rule, state)
-        continue
-      }
-      if (!changed) continue
-      await this.repo.record(rule, state)
-      if (result.state === 'firing' || prev?.state === 'firing') await this.notifier.send(rule, state)
+      if (grew || changed) await this.repo.record(rule, state)
+      // A firing held back by a silence is sent when the silence ends, if the rule is still firing.
+      const held = !!prev?.unsent && result.state === 'firing'
+      const due = grew || (changed && (result.state === 'firing' || prev?.state === 'firing')) || (held && !silenced)
+      if (silenced) state.unsent = (due || held) && result.state === 'firing'
+      else if (due) await this.notifier.send(rule, state)
+      await this.repo.setState(rule, state)
     }
   }
 
@@ -180,16 +179,17 @@ export class AlertService extends BaseService<AlertRepository> {
   /** Rules with their current state, firing first. */
   async list(project: string) {
     const rules = await this.repo.list(project)
-    const states = await this.repo.states(project, rules.map((r) => r.id))
+    const ids = rules.map((r) => r.id)
+    const [states, silences] = await Promise.all([this.repo.states(project, ids), this.repo.silences(project, ids)])
     return rules
-      .map((r, i) => this.view(r, states[i] ?? null))
+      .map((r, i) => this.view(r, states[i] ?? null, silences[i] ?? null))
       .sort((a, b) => RANK[a.state?.state ?? 'ok'] - RANK[b.state?.state ?? 'ok'] || a.name.localeCompare(b.name))
   }
 
   async get(project: string, id: string) {
     const rule = await this.find(project, id)
-    const [[state], events] = await Promise.all([this.repo.states(project, [id]), this.repo.ruleEvents(project, id)])
-    return { ...this.view(rule, state ?? null), events }
+    const [[state], [silence], events] = await Promise.all([this.repo.states(project, [id]), this.repo.silences(project, [id]), this.repo.ruleEvents(project, id)])
+    return { ...this.view(rule, state ?? null, silence ?? null), events }
   }
 
   async create(project: string, spec: RuleSpec) {
@@ -212,6 +212,7 @@ export class AlertService extends BaseService<AlertRepository> {
     const { id: _, project: __, ...spec } = await this.find(project, id)
     await this.repo.save(project, id, spec, true)
     await this.repo.clearState(project, id)
+    await this.repo.silence(project, id, null)
   }
 
   events(project: string, limit: number) {
@@ -242,7 +243,15 @@ export class AlertService extends BaseService<AlertRepository> {
   }
 
   /** A turned-off rule has no state to show. */
-  private view({ project: _, ...rule }: Rule, state: State | null) {
-    return { ...rule, state: rule.enabled ? state : null }
+  private view({ project: _, ...rule }: Rule, state: State | null, silenced_until: string | null) {
+    return { ...rule, state: rule.enabled ? state : null, silenced_until }
+  }
+
+  /** Mutes the rule's notifications for `minutes`, or (null) ends a silence early. */
+  async silence(project: string, id: string, minutes: number | null) {
+    await this.find(project, id)
+    const until = minutes === null ? null : new Date(Date.now() + minutes * 60_000)
+    await this.repo.silence(project, id, until)
+    return { silenced_until: until?.toISOString() ?? null }
   }
 }

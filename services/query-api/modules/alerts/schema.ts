@@ -46,4 +46,6 @@ export type Breach = { labels: Record<string, string>; value: number; expected?:
 /** What an evaluation found. */
 export type Result = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: Breach[]; message: string }
 /** A rule's current state: the last result, since when it has held, and when it was checked. */
-export type State = Result & { since: string; evaluated_at: string }
+export type State = Result & { since: string; evaluated_at: string; unsent?: boolean }
+/** Mutes a rule's notifications for a while; it is still evaluated and its history kept. */
+export const silenceSchema = z.object({ minutes: z.number().int().min(1).max(30 * 24 * 60) })
