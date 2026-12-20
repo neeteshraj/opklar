@@ -39,15 +39,37 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 ## What you get
 
-**Services.** For every service, request rate, error rate and p50/p90/p95/p99 latency, measured on the requests it receives. Per service: those signals over time, every operation, the **external calls** it makes (other services and third-party APIs, by host) and its **database calls** (by system, operation and table).
+**Overview.** One page for the whole project: requests, error rate, p95 latency, exceptions and error logs, each with its trend and its change since the period before. Below them: service health, what needs attention (new and regressed exceptions, firing alerts), the slowest and most failing operations, and the latest errors.
 
-**Traces.** Search requests by service, operation, status, duration and any attribute. Filtering by a downstream service finds the requests that passed through it. Each trace opens as a waterfall, with every span's attributes, resource and events, and exception stack traces.
+**Services.** For every service: request rate, error rate and p50/p90/p95/p99 latency, measured on the requests it receives, with traffic and latency sparklines. Each service has tabs for:
+
+- its signals over time and every operation;
+- runtime metrics and database connection pools;
+- the **external calls** it makes (other services and third-party APIs, by host) and its **database calls** (by system, operation and table);
+- its **versions** side by side (`service.version`), so a canary can be held against the release taking most traffic;
+- its logs and exceptions.
+
+**Traces.** Search requests by service, operation, status, duration and any attribute, with a latency distribution you can click to filter. Each listed request shows its trace's size. Each trace opens as a waterfall with every span's attributes, events and exceptions. It also shows **time spent by service** (self time) and the **critical path**: the spans the request actually waited on.
+
+**Logs.** Search by text, level, service, attribute or trace, with live tail. **Patterns** group thousands of lines into the few kinds of message they are: ids, numbers and quoted values are masked, and each pattern shows its share, level and services.
+
+**Metrics.** Every OpenTelemetry metric (gauges, counters, histograms with quantiles), by any attribute.
+
+**Exceptions.** Grouped by cause across messages and deploys, with the service where each failure started, stack traces, affected users and releases, and status (resolve, ignore, and regressions when a resolved one comes back).
+
+**Dashboards.** Panels over metrics, traces, logs and exceptions, as lines, single numbers or tables. Start from a template: service health, logs and exceptions, or runtime. A service filter narrows every panel at once.
+
+**Alerts.** On any of those four signals: thresholds, anomalies against the hours before, and new or regressed exceptions. Notifications go by email, Slack or webhook, and again when more series start breaching. A rule can be **silenced** for a while: it is still evaluated, and if it is still firing when the silence ends, it notifies then.
+
+**SLOs.** Promise that a share of a service's requests succeed, or finish within a threshold, over 1 to 30 days. Each SLO shows the error budget left, the burn rate over the last hour and six hours, and when it is burning fast.
 
 **Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge, databases included.
 
-**Product analytics.** Count or measure any event over time and split it by any property; funnels with drop-off at each step; retention cohorts. People are followed from anonymous visits to logged-in sessions.
+**Product analytics.** Count or measure any event over time and split it by any property. Funnels show drop-off at each step, and retention is shown in cohorts. People are followed from anonymous visits to logged-in sessions.
 
 **Pipeline.** A live tail of what is arriving, and the data that could never be stored, with its error and original payload.
+
+**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: every account can open the `oriel-self` project with its own services' traces and metrics.
 
 Every view's state lives in the URL, so any view can be bookmarked or shared.
 
