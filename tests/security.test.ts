@@ -264,6 +264,15 @@ test('invitations: for one address, used once, only by a member; a removed membe
   assert.equal(invited.status, 201)
   const secret = invited.body.invite as string
   assert.match(secret, /^[A-Za-z0-9_-]{43}$/)
+  // Emailed from the configured address, with the same link.
+  assert.equal(invited.body.emailed, true)
+  let mailed = ''
+  for (let i = 0; i < 50 && !mailed; i++) {
+    const found = ((await (await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${friendEmail}`)}`)).json()) as any).messages
+    if (found.length) mailed = ((await (await fetch(`http://localhost:8025/api/v1/message/${found[0].ID}`)).json()) as any).Text
+    else await sleep(200)
+  }
+  assert.ok(mailed.includes(`http://localhost:8081/console/#invite=${secret}`), mailed)
   // Stored only as a hash, and listed without its secret.
   assert.equal(redis('EXISTS', `invite:${secret}`), '0')
   const listed = (await call('GET', `/v1/projects/${project}/invites`, { cookie: owner.cookie })).body.invites

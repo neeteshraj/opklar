@@ -36,7 +36,7 @@ The console signed in with a query API key pasted into the browser, and keys cam
   - Revoked keys stop working within 10 seconds, the services' key cache.
 - **Sign-up:** `SIGNUP=first` by default (the chart's), which lets only the first person sign up. Also `open` and `closed`.
 - **Invitations:**
-  - A member invites by email address. The invitation is 32 random bytes, shown once as a link; only its SHA-256 is stored, and it expires after 7 days.
+  - A member invites by email address. The invitation is 32 random bytes, emailed (where the server can send mail) and shown once as a link to copy. Only its SHA-256 is stored, and it expires after 7 days.
   - It works once, and only for an account with that address, signed in or signing up. It opens sign-up for that address even when sign-up is closed.
   - The secret travels in the link's fragment (`#invite=`), which browsers never send to a server. It stays out of access logs and Referer headers, and the console removes it from the address bar at once.
   - An unknown, used, expired or someone else's invitation gets the same 404.
@@ -55,4 +55,4 @@ The console signed in with a query API key pasted into the browser, and keys cam
 - A fresh install shows only your own data: an empty project until you send telemetry with its key. The `demo` project and its fixed keys exist only for `make demo` and development.
 - Every service caches valid keys for 10 seconds, to keep ingesting through a Redis blip. That is also how long a revoked key can still be used.
 - Every member of a project has the same rights. Roles (viewer, admin) come when teams need them.
-- Not yet: emailing invitations, email verification, and SSO.
+- Not yet: email verification and SSO.

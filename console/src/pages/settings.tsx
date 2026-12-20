@@ -240,7 +240,7 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
   const members = useApi<{ members: Member[] }>(`/v1/projects/${projectId}/members`)
   const invites = useApi<{ invites: Invite[] }>(`/v1/projects/${projectId}/invites`)
   const [email, setEmail] = useState('')
-  const [link, setLink] = useState<{ email: string; url: string } | null>(null)
+  const [link, setLink] = useState<{ email: string; url: string; emailed: boolean } | null>(null)
   const [removing, setRemoving] = useState<Member | null>(null)
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/members`] })
@@ -248,12 +248,12 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
   }
   const invite = async (e: React.FormEvent) => {
     e.preventDefault()
-    const created = await api<Invite & { invite: string }>(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email } }).catch((err: Error) => {
+    const created = await api<Invite & { invite: string; emailed: boolean }>(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email } }).catch((err: Error) => {
       toast.error(err.message)
       return null
     })
     if (!created) return
-    setLink({ email: created.email, url: `${location.origin}/console/#invite=${created.invite}` })
+    setLink({ email: created.email, url: `${location.origin}/console/#invite=${created.invite}`, emailed: created.emailed })
     setEmail('')
     refresh()
   }
@@ -310,8 +310,11 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
       <Dialog open={!!link} onOpenChange={(open) => !open && setLink(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Send this link to {link?.email}</DialogTitle>
-            <DialogDescription>It works once, for that address only, for 7 days. It is shown this once; only its hash is stored.</DialogDescription>
+            <DialogTitle>{link?.emailed ? `Invitation emailed to ${link.email}` : `Send this link to ${link?.email}`}</DialogTitle>
+            <DialogDescription>
+              {link?.emailed ? 'If it does not arrive, send them this link instead. ' : ''}It works once, for that address only, for 7 days. It is shown this once; only its hash is
+              stored.
+            </DialogDescription>
           </DialogHeader>
           {link && <Secret label="Invitation link" value={link.url} />}
           <DialogFooter>

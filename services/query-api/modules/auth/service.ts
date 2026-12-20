@@ -260,7 +260,21 @@ export class AuthService {
     const secret = randomBytes(32).toString('base64url')
     const invite = { project: projectId, email, invited_by: userId, created_at: new Date().toISOString() }
     await this.repo.createInvite(sha256(secret), invite, INVITE_TTL)
-    return { id: sha256(secret).slice(0, 12), email, created_at: invite.created_at, expires_at: new Date(Date.now() + INVITE_TTL * 1000).toISOString(), invite: secret }
+    // Emailed too where the server can, from its configured address only; the link is also shown to copy.
+    const link = this.mailer.link(`/console/#invite=${secret}`)
+    const emailed = !!link && this.mailer.email
+    if (emailed) void this.sendInvite(email, userId, projectId, link).catch((err: Error) => log.warn({ err: err.message }, 'invitation email failed'))
+    return { id: sha256(secret).slice(0, 12), email, created_at: invite.created_at, expires_at: new Date(Date.now() + INVITE_TTL * 1000).toISOString(), invite: secret, emailed }
+  }
+
+  private async sendInvite(email: string, userId: string, projectId: string, link: string) {
+    const [inviter, project] = await Promise.all([this.repo.user(userId), this.repo.projectsOf(userId).then((ps) => ps.find((p) => p.id === projectId))])
+    const who = inviter ? `${inviter.name} (${inviter.email})` : 'Someone'
+    const what = project?.name ?? 'a project'
+    const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+    const text = `${who} invited you to ${what} on Oriel.\n\nOpen this link within 7 days to join, signing in or creating an account with this address:\n${link}`
+    const html = `<p>${esc(who)} invited you to <b>${esc(what)}</b> on Oriel.</p><p><a href="${link}">Join ${esc(what)}</a> within 7 days, signing in or creating an account with this address.</p>`
+    await this.mailer.mail(email, `${inviter?.name ?? 'Someone'} invited you to ${what} on Oriel`, { text, html })
   }
 
   async invites(userId: string, projectId: string) {
