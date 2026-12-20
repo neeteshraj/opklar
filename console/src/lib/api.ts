@@ -19,8 +19,13 @@ export function apiUrl(path: string, params: Params = {}) {
   return u.pathname + u.search
 }
 
-export async function api<T>(path: string, params: Params = {}): Promise<T> {
-  const res = await fetch(apiUrl(path, params), { headers: { 'x-api-key': getKey() ?? '' } })
+/** A request to the query API; pass init to send a body (as JSON) with another method. */
+export async function api<T>(path: string, params: Params = {}, init?: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<T> {
+  const res = await fetch(apiUrl(path, params), {
+    method: init?.method,
+    headers: { 'x-api-key': getKey() ?? '', ...(init?.body !== undefined && { 'content-type': 'application/json' }) },
+    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+  })
   const body = await res.json().catch(() => ({}))
   if (res.status === 401) {
     setKey(null)
@@ -170,3 +175,10 @@ export type MetricResult = {
   truncated: boolean
   series: { labels: Record<string, string>; points: [number, number | null][] }[]
 }
+
+export type PanelQuery = { source: 'metrics'; metric: string; agg?: string; group_by?: string[]; where?: string[] }
+export type PanelView = 'line' | 'stat' | 'table'
+export type PanelWidth = 3 | 4 | 6 | 8 | 12
+export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }
+export type Dashboard = { id: string; title: string; description: string; panels: DashboardPanel[]; updated_at: string }
+export type DashboardSummary = Omit<Dashboard, 'panels'> & { panels: number }

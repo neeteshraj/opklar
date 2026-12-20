@@ -9,6 +9,7 @@ import { registerAnalysis } from './analysis.ts'
 import { registerTraces } from './traces.ts'
 import { registerLogs } from './logs.ts'
 import { registerMetrics } from './metrics.ts'
+import { registerDashboards } from './dashboards.ts'
 import { registerCatalog } from './catalog.ts'
 import { registerEventStats } from './events.ts'
 import fastifyStatic from '@fastify/static'
@@ -99,7 +100,7 @@ if (process.env.CORS_ORIGIN) {
     if (req.headers.origin !== origin) return
     reply.header('access-control-allow-origin', origin).header('vary', 'origin')
     if (req.method === 'OPTIONS') {
-      return reply.header('access-control-allow-headers', 'x-api-key, content-type').header('access-control-allow-methods', 'GET').code(204).send()
+      return reply.header('access-control-allow-headers', 'x-api-key, content-type').header('access-control-allow-methods', 'GET, POST, PUT, DELETE').code(204).send()
     }
   })
 }
@@ -120,6 +121,7 @@ app.register(async (api) => {
   registerTraces(api, clickhouse)
   registerLogs(api, clickhouse)
   registerMetrics(api, clickhouse)
+  registerDashboards(api, clickhouse)
 
   api.get('/v1/experiments', async (req) => {
     const rows = await clickhouse.query({

@@ -224,3 +224,18 @@ SELECT project_id, metric, any(type) AS type, any(temporality) AS temporality, a
        any(unit) AS unit, any(description) AS description, max(timestamp) AS last_seen
 FROM oriel.metric_points
 GROUP BY project_id, metric;
+
+-- Saved dashboards. Each save inserts the whole dashboard; the latest version wins, and deleting
+-- inserts a tombstone. Panels are JSON, validated by the query API.
+CREATE TABLE IF NOT EXISTS oriel.dashboards
+(
+    project_id  LowCardinality(String),
+    id          String,
+    title       String,
+    description String,
+    panels      String,
+    updated_at  DateTime64(3, 'UTC'),
+    deleted     Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);

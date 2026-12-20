@@ -11,7 +11,7 @@ const isolated: uPlot.Series.Points.Filter = (u, seriesIdx) => {
   const d = u.data[seriesIdx]!
   const out: number[] = []
   for (let i = 0; i < d.length; i++) if (d[i] != null && d[i - 1] == null && d[i + 1] == null) out.push(i)
-  return out.length ? out : null
+  return out // null would mean every point
 }
 
 /**
@@ -102,16 +102,21 @@ export function TimeSeries({
     plot.current?.setData(data)
   }, [data])
 
+  // Away from the cursor, each series shows its latest value: the newest bucket is often still empty.
+  const latest = (v: (number | null)[]) => v.findLast((x) => x != null) ?? null
   const at = cursor ?? times.length - 1
   return (
     <div className="min-w-0">
       <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 px-1 pb-1.5 text-[11.5px]">
-        <span className="num text-faint">{times[at] ? new Date(times[at]! * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>
+        <span className="num text-faint">{cursor == null ? 'Latest' : times[at] ? new Date(times[at]! * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>
         {series.map((s) => (
           <span key={s.label} className="inline-flex items-center gap-1.5 text-muted-foreground">
             <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color, opacity: s.dashed ? 0.6 : 1 }} />
             {s.label}
-            <span className="num text-foreground">{s.values[at] == null ? '–' : format(s.values[at]!)}</span>
+            <span className="num text-foreground">{(() => {
+              const v = cursor == null ? latest(s.values) : s.values[cursor]
+              return v == null ? '–' : format(v)
+            })()}</span>
           </span>
         ))}
       </div>

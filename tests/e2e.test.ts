@@ -3,6 +3,7 @@ import { credentials, loadPackageDefinition, Metadata } from '@grpc/grpc-js'
 import { loadSync } from '@grpc/proto-loader'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
@@ -560,4 +561,42 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
     const all = (await read(`/v1/metrics/${sdk}/query?agg=rate&group_by=service`)).body.series ?? []
     assert.deepEqual(all.map((s: any) => s.labels.service).sort(), ['json', 'protobuf', 'grpc'].map((e) => `${svc}-${e}`).sort())
   })
+})
+
+test('dashboards: create, list, update, validate, delete; kept per project', async () => {
+  const call = async (method: string, path: string, body?: unknown, key = 'dev-query-key') => {
+    const res = await fetch(`http://localhost:8081${path}`, {
+      method,
+      headers: { 'x-api-key': key, ...(body !== undefined && { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const panel = { id: 'p1', title: 'Memory', view: 'line', width: 6, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'avg', group_by: ['service'] } }
+  const created = await call('POST', '/v1/dashboards', { title: `Ops ${run}`, panels: [panel] })
+  assert.equal(created.status, 201)
+  const id = created.body.id
+  assert.deepEqual((await call('GET', `/v1/dashboards/${id}`)).body.panels, [panel])
+  const listed = (await call('GET', '/v1/dashboards')).body.dashboards.find((d: any) => d.id === id)
+  assert.deepEqual([listed.title, listed.panels], [`Ops ${run}`, 1])
+
+  const stat = { ...panel, id: 'p2', view: 'stat', width: 3 }
+  assert.equal((await call('PUT', `/v1/dashboards/${id}`, { title: `Ops ${run} renamed`, panels: [stat, panel] })).status, 200)
+  const updated = (await call('GET', `/v1/dashboards/${id}`)).body
+  assert.deepEqual([updated.title, updated.panels.map((p: any) => p.id)], [`Ops ${run} renamed`, ['p2', 'p1']])
+
+  assert.equal((await call('PUT', `/v1/dashboards/${id}`, { title: '', panels: [] })).status, 400)
+  assert.equal((await call('POST', '/v1/dashboards', { title: 'x', panels: [{ ...panel, width: 5 }] })).status, 400)
+  assert.equal((await call('PUT', `/v1/dashboards/${crypto.randomUUID()}`, { title: 'x', panels: [] })).status, 404)
+  // Another project's key sees none of it.
+  const otherKey = `other-${run}`
+  const digest = createHash('sha256').update(otherKey).digest('hex')
+  execFileSync('docker', ['compose', 'exec', '-T', 'redis', 'redis-cli', 'HSET', 'apikeys:query', digest, `other_${run}`])
+  assert.equal((await call('GET', `/v1/dashboards/${id}`, undefined, otherKey)).status, 404)
+  assert.equal((await call('DELETE', `/v1/dashboards/${id}`, undefined, otherKey)).status, 404)
+  assert.deepEqual((await call('GET', '/v1/dashboards', undefined, otherKey)).body.dashboards, [])
+
+  assert.equal((await call('DELETE', `/v1/dashboards/${id}`)).status, 204)
+  assert.equal((await call('GET', `/v1/dashboards/${id}`)).status, 404)
+  assert.equal((await call('GET', '/v1/dashboards')).body.dashboards.some((d: any) => d.id === id), false)
 })

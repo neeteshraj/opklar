@@ -138,6 +138,13 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
 
     // TanStack Router writes arrays in the URL as JSON.
     const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
+    const panel = (id: string, view: string, width: number) => ({ id, title: `${view} ${run}`, view, width, query: { source: 'metrics', metric: 'process.memory.usage', where: [`service:api_${run}`] } })
+    const dashRes = await fetch('http://localhost:8081/v1/dashboards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+      body: JSON.stringify({ title: `Console ${run}`, panels: [panel('a', 'line', 6), panel('b', 'stat', 3), panel('c', 'table', 3)] }),
+    })
+    const dashboardId = ((await dashRes.json()) as any).id
     const pages: [string, string][] = [
       ['/services', 'table tbody tr'],
       [`/services/api_${run}`, '.uplot'],
@@ -146,6 +153,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/traces/${traceId}`, '[role=treeitem]'],
       [`/services/api_${run}?tab=runtime`, '.uplot'],
       [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
+      ['/dashboards', 'table tbody tr'],
+      [`/dashboards/${dashboardId}`, 'section .uplot'],
       [`/logs?trace_id=${traceId}`, '[role=listitem]'],
       [`/logs?q=${encodeURIComponent(`lookup failed ${run}`)}&range=1h`, '[role=listitem]'],
       ['/service-map', '.react-flow__node'],
@@ -181,6 +190,20 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`document.querySelectorAll('[role=treeitem]').length === 2`, 'both spans in the waterfall')
     await evaluate(`document.querySelectorAll('[role=treeitem]')[1].click()`)
     await until(`document.querySelector('aside[aria-label="Span details"]')?.textContent.includes('GET /items')`, 'the span details')
+
+    // A dashboard shows all three views, and a panel added in the editor is saved.
+    await send('Page.navigate', { url: `${BASE}/dashboards/${dashboardId}` })
+    await until(`document.querySelectorAll('section[style*="--w"]').length === 3 && document.body.textContent.includes('200 MB')`, 'the dashboard panels')
+    await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
+    await until(`!!document.querySelector('[role=dialog] .uplot, [role=dialog] table')`, 'the panel editor preview')
+    await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
+    await until(`document.querySelectorAll('section[style*="--w"]').length === 4`, 'the new panel')
+    for (let i = 0; i < 50; i++) {
+      const saved = (await (await fetch(`http://localhost:8081/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': 'dev-query-key' } })).json()) as any
+      if (saved.panels.length === 4) break
+      assert.ok(i < 49, 'the new panel was not saved')
+      await sleep(100)
+    }
 
     assert.deepEqual(errors, [])
     ws.close()
