@@ -120,9 +120,10 @@ export const experimentRoute = createRoute({
 })
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: page(() => import('@/pages/live'), 'LivePage'), validateSearch: z.object({ event: str }) })
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: page(() => import('@/pages/settings'), 'SettingsPage'), validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined) }) })
+const usage = createRoute({ getParentRoute: () => root, path: '/usage', component: page(() => import('@/pages/usage'), 'UsagePage') })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, usage, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

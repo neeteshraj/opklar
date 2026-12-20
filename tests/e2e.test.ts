@@ -391,6 +391,21 @@ test("what's different: the attribute value behind the failures and the slow req
   assert.equal((await read(`/v1/traces/compare?service=${svc}&by=slow`)).status, 400)
 })
 
+test('usage: what the project received per day and per service', async () => {
+  const today = (await read('/v1/usage?days=1')).body
+  assert.equal(today.days.length, 1)
+  assert.equal(today.days[0].day, new Date().toISOString().slice(0, 10))
+  // Earlier tests in this run sent logs and spans to the e2e project today.
+  assert.ok(today.days[0].logs > 0 && today.days[0].spans > 0, JSON.stringify(today.days[0]))
+  // The busiest services, at most twenty, busiest first.
+  const counts = today.services.logs.map((s: any) => s.count)
+  assert.ok(counts.length > 0 && counts.length <= 20)
+  assert.deepEqual(counts, [...counts].sort((a: number, b: number) => b - a))
+  assert.deepEqual(today.retention_days, { spans: 15, logs: 15, metric_points: 30, events: null })
+  assert.equal((await read('/v1/usage?days=14')).body.days.length, 14)
+  assert.equal((await read('/v1/usage?days=0')).status, 400)
+})
+
 test('saved views: per page, validated, deleted', async () => {
   const call = async (method: string, path: string, payload?: unknown) => {
     const res = await fetch(`http://localhost:8081${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(payload !== undefined && { 'content-type': 'application/json' }) }, body: payload === undefined ? undefined : JSON.stringify(payload) })

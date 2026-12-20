@@ -374,4 +374,6 @@ test('one address cannot try sign-ins without limit, and a forged X-Forwarded-Fo
     if (res.status === 429) limited++
   }
   assert.ok(limited >= 9, `only ${limited} of 70 attempts were limited`)
+  // Lift the block this test put on the machine running it, so the next run's browser test can sign in.
+  for (const key of redis('--scan', '--pattern', 'limit:signin:ip:*').split('\n').filter(Boolean)) redis('DEL', key)
 })
