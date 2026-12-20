@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis'
-import type { StoredEvent } from '../shared/event.ts'
+import type { StoredEvent } from '../../../shared/event.ts'
 
 const TTL_SECONDS = 90 * 86_400
 

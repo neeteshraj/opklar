@@ -738,7 +738,12 @@ test('exceptions: grouped by cause across messages and deploys, origin found thr
 
   const services = ['gw', 'co', 'pay', 'jobs'].map((s) => `service=${svc(s)}`).join('&')
   const list = async (extra = '') => (await read(`/v1/exceptions?${services}&${extra}`)).body.groups as any[]
-  await eventually(async () => assert.equal((await list()).length, 3))
+  // Both traces stored: three groups, the payment one with two events.
+  await eventually(async () => {
+    const g = await list()
+    assert.equal(g.length, 3)
+    assert.equal(g.find((x) => x.services[0] === svc('pay'))?.events, 2)
+  })
   const groups = await list()
   const pay = groups.find((g) => g.services[0] === svc('pay'))
   assert.deepEqual([pay.type, pay.events, pay.culprit, pay.origin_share, pay.status], ['CardDeclinedError', 2, 'at charge (src/payment.ts)', 1, 'unresolved'])

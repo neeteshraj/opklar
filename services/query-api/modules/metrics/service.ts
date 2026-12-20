@@ -1,6 +1,6 @@
 import { histogramQuantile } from '../../../shared/metric.ts'
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { type Labels, MetricRepository, type PointRow } from './repository.ts'
 import { AGGS, kindOf, type MetricQuery } from './schema.ts'

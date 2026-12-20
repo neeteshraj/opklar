@@ -2,7 +2,7 @@
 import { significant as num, withUnit } from '../../../shared/metric.ts'
 import { log } from '../../../shared/runtime.ts'
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
 import { MetricService } from '../metrics/service.ts'
 import { Notifier } from './notifier.ts'

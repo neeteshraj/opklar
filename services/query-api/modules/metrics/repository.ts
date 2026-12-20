@@ -1,7 +1,7 @@
 // Metric points: the catalog, the keys points carry, and per-bucket values for each kind of metric.
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
 import type { Kind, Meta, MetricQuery } from './schema.ts'
 

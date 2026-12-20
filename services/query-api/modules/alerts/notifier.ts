@@ -1,7 +1,7 @@
 // Delivers alert notifications: email over SMTP, Slack incoming webhooks, and plain JSON webhooks.
 import { createTransport, type Transporter } from 'nodemailer'
 import { log } from '../../../shared/runtime.ts'
-import { Service, Token } from '../../lib/di.ts'
+import { Service, Token } from '../../../shared/di.ts'
 import type { Channel, Rule, State } from './schema.ts'
 
 export type NotifierConfig = {

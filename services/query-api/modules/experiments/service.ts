@@ -1,5 +1,5 @@
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
 import { ExperimentRepository } from './repository.ts'
 import { compare, sampleRatio } from './stats.ts'

@@ -1,0 +1,34 @@
+import { Service } from '../../../shared/di.ts'
+import { TOPICS } from '../../../shared/event.ts'
+import { type ExportLogsRequest, type LogRow, toLogRows } from '../../../shared/log.ts'
+import { meter } from '../../../shared/runtime.ts'
+import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
+import type { Transport } from '../../lib/gatekeeper.ts'
+import { SignalPublisher } from '../../lib/signals.ts'
+import { EventIngestService } from '../events/service.ts'
+import { exportLogs, type ExportLogsRequest as EventLogsRequest } from './otlp.ts'
+
+const logsTotal = meter.createCounter('oriel.ingest.logs', { description: 'Log records received' })
+
+/** OTLP logs: every record is stored as a log; records with an event name also become product events. */
+@Service(SignalPublisher, EventIngestService, INGEST_CONFIG)
+export class LogIngestService {
+  private readonly signals: SignalPublisher
+  private readonly events: EventIngestService
+  private readonly config: IngestConfig
+
+  constructor(signals: SignalPublisher, events: EventIngestService, config: IngestConfig) {
+    this.signals = signals
+    this.events = events
+    this.config = config
+  }
+
+  async ingest(project: string, request: unknown, transport: Transport) {
+    const rows = toLogRows(project, request as ExportLogsRequest)
+    // Keyed by trace, so a trace's logs stay together; a log outside any trace by its own id.
+    await this.signals.publish<LogRow>(project, rows, { topic: TOPICS.logs, limit: this.config.limits.logs, unit: 'logs', key: (r) => r.trace_id || r.id })
+    logsTotal.add(rows.length, { transport })
+    await exportLogs(request as EventLogsRequest, (body) => this.events.ingest(project, body, transport))
+    return {}
+  }
+}

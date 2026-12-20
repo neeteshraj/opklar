@@ -2,7 +2,7 @@
 import type { Redis } from 'ioredis'
 import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import type { Rule, RuleSpec, State } from './schema.ts'
 
 const STATE_KEY = 'alerts:state'

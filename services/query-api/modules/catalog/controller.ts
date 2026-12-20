@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get } from '../../lib/di.ts'
+import { Controller, Get } from '../../../shared/di.ts'
 import { CatalogService } from './service.ts'
 
 const name = z.string().min(1).max(128)

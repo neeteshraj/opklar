@@ -1,7 +1,7 @@
 // Exception occurrences and the status people gave each group.
 import { chTime, type Db, iso } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
 import type { Decision, ListQuery, Status } from './schema.ts'
 

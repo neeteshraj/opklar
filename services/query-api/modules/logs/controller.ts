@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get } from '../../lib/di.ts'
+import { Controller, Get } from '../../../shared/di.ts'
 import { filters, listQuery } from './schema.ts'
 import { LogService } from './service.ts'
 

@@ -1,7 +1,7 @@
 // Saved dashboards. Each save inserts the whole dashboard; the latest wins, and a delete is a tombstone.
 import { chTime } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import type { DashboardSpec, Panel } from './schema.ts'
 
 type Row = { id: string; title: string; description: string; panels: string; updated_at: string }

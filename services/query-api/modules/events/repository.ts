@@ -1,7 +1,7 @@
 // Product events aggregated: counts, uniques and numeric properties, over time and by a property.
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
 import { INTERVALS, MEASURES, type StatsQuery } from './schema.ts'
 

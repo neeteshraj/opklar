@@ -1,5 +1,5 @@
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { AnalysisRepository } from './repository.ts'
 import { type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
 

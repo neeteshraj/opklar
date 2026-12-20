@@ -1,5 +1,5 @@
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { LogRepository } from './repository.ts'
 import type { Filters, ListQuery } from './schema.ts'
 

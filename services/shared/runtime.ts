@@ -1,9 +1,9 @@
 // Import this first in every main.ts: OpenTelemetry has to patch node:http before anything loads it.
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http'
 import { NodeSDK } from '@opentelemetry/sdk-node'
-import { metrics, trace } from '@opentelemetry/api'
-import { pino } from 'pino'
+import { metrics } from '@opentelemetry/api'
 import type { KafkaJS } from '@confluentinc/kafka-javascript'
+import { log } from './logger.ts'
 
 // Exporter, endpoint, sampling and service name all come from the standard OTEL_* env vars.
 const sdk = new NodeSDK({
@@ -11,14 +11,9 @@ const sdk = new NodeSDK({
 })
 sdk.start()
 
-export const log = pino({
-  level: process.env.LOG_LEVEL ?? 'info',
-  base: { service: process.env.OTEL_SERVICE_NAME },
-  mixin: () => {
-    const span = trace.getActiveSpan()?.spanContext()
-    return span ? { trace_id: span.traceId, span_id: span.spanId } : {}
-  },
-})
+export { log } from './logger.ts'
+/** Taken after the SDK started, so its instruments record. */
+export const meter = metrics.getMeter('oriel')
 
 /** Routes the Kafka client's own logging through pino, so every log line is JSON. */
 export const kafkaLogger: KafkaJS.Logger = {
@@ -29,8 +24,6 @@ export const kafkaLogger: KafkaJS.Logger = {
   namespace: () => kafkaLogger,
   setLogLevel: () => {},
 }
-
-export const meter = metrics.getMeter('oriel')
 
 export function env(name: string): string {
   const value = process.env[name]

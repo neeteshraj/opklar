@@ -1,7 +1,7 @@
 // Funnels and retention, counting people: anonymous visitors are followed into their user ids.
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import { type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
 
 // Each event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.

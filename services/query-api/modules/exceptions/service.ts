@@ -1,6 +1,6 @@
 // Exceptions grouped by cause: what is failing, since when, how often, for how many people, and where.
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { ExceptionRepository } from './repository.ts'
 import type { Decision, ListQuery } from './schema.ts'

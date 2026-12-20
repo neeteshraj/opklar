@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get, Put } from '../../lib/di.ts'
+import { Controller, Get, Put } from '../../../shared/di.ts'
 import { exceptionWindow, fingerprint, listQuery, statusBody } from './schema.ts'
 import { ExceptionService } from './service.ts'
 

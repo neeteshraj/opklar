@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Delete, Get, Post, Put } from '../../lib/di.ts'
+import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { ruleSchema } from './schema.ts'
 import { AlertService } from './service.ts'
 

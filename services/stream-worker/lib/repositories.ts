@@ -1,0 +1,60 @@
+// Where the worker writes: ClickHouse tables, and Kafka for retries and dead letters.
+import type { ClickHouseClient } from '@clickhouse/client'
+import type { KafkaJS } from '@confluentinc/kafka-javascript'
+import { metrics } from '@opentelemetry/api'
+import { Repository } from '../../shared/di.ts'
+import { DB, PRODUCER } from '../../shared/tokens.ts'
+import type { DeadLetterRow, Outgoing } from './processor.ts'
+
+const insertDuration = metrics.getMeter('oriel').createHistogram('oriel.worker.clickhouse_insert.duration', {
+  unit: 's',
+  advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30] },
+})
+
+/** Batched inserts into ClickHouse, timed per table. */
+@Repository(DB)
+export class TelemetryRepository {
+  private readonly db: ClickHouseClient
+
+  constructor(db: ClickHouseClient) {
+    this.db = db
+  }
+
+  async insert(table: string, rows: object[]) {
+    if (rows.length === 0) return
+    const start = performance.now()
+    try {
+      await this.db.insert({ table, values: rows, format: 'JSONEachRow' })
+    } finally {
+      insertDuration.record((performance.now() - start) / 1000, { table })
+    }
+  }
+}
+
+/** Dead letters, copied to ClickHouse for the console. Best effort: the Kafka DLQ is the record. */
+@Repository(DB)
+export class DeadLetterRepository {
+  private readonly db: ClickHouseClient
+
+  constructor(db: ClickHouseClient) {
+    this.db = db
+  }
+
+  async record(row: DeadLetterRow) {
+    await this.db.insert({ table: 'dead_letters', values: [row], format: 'JSONEachRow' })
+  }
+}
+
+/** Kafka writes: retries and dead letters. */
+@Repository(PRODUCER)
+export class MessageQueue {
+  private readonly producer: KafkaJS.Producer
+
+  constructor(producer: KafkaJS.Producer) {
+    this.producer = producer
+  }
+
+  produce(topic: string, messages: Outgoing[]) {
+    return this.producer.send({ topic, messages })
+  }
+}

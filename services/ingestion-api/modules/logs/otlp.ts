@@ -1,7 +1,7 @@
-import { fromRoot } from '../shared/paths.ts'
+import { fromRoot } from '../../../shared/paths.ts'
 import { loadSync } from '@grpc/proto-loader'
 import { createHash } from 'node:crypto'
-import { MAX_BATCH, type IngestResult } from './ingest.ts'
+import { type IngestResult, MAX_BATCH } from '../events/service.ts'
 
 // One definition for OTLP/gRPC and OTLP/HTTP protobuf. camelCase fields and string int64s, like OTLP/JSON,
 // so all three encodings reach toEvents() in the same shape.

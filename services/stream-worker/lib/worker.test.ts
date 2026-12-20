@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TOPICS } from '../shared/event.ts'
+import { issues, storedEventSchema, TOPICS } from '../../shared/event.ts'
 import { createBatcher } from './batcher.ts'
-import { backoffMs, createProcessor, type DeadLetterRow, type Incoming, type Outgoing, schemaError } from './processor.ts'
-import { issues, storedEventSchema } from '../shared/event.ts'
+import { backoffMs, type DeadLetterRow, type Incoming, type Outgoing, SignalProcessor, schemaError } from './processor.ts'
 
 type Row = { event_name: string }
 
@@ -19,25 +18,26 @@ function setup(insertError: (rows: Row[]) => unknown) {
   const stored: string[] = []
   const sent: { topic: string; m: Outgoing }[] = []
   const recorded: DeadLetterRow[] = []
-  const process = createProcessor({
-    parse: (payload: unknown) => {
+  // A processor like the real ones, with Kafka and ClickHouse replaced by arrays.
+  class TestProcessor extends SignalProcessor<Row, Row> {
+    protected readonly signal = 'events'
+    protected readonly retryTopic = TOPICS.retry
+    protected parse(payload: unknown) {
       const parsed = storedEventSchema.safeParse(payload)
       if (!parsed.success) throw schemaError(issues(parsed.error).join('; '))
-      return parsed.data
-    },
-    prepare: async (events) => events as Row[],
-    retryTopic: TOPICS.retry,
-    insert: async (rows) => {
+      return parsed.data as Row
+    }
+    protected async insert(rows: Row[]) {
       const err = insertError(rows)
       if (err) throw err
       stored.push(...rows.map((r) => r.event_name))
-    },
-    produce: async (topic, messages) => sent.push(...messages.map((m) => ({ topic, m }))),
-    onOutcome: () => {},
-    recordDeadLetter: async (row) => {
-      recorded.push(row)
-    },
-  })
+    }
+  }
+  const processor = new TestProcessor(
+    { produce: async (topic, messages) => sent.push(...messages.map((m) => ({ topic, m }))) },
+    { record: async (row) => void recorded.push(row) },
+  )
+  const process = (messages: Incoming[]) => processor.process(messages)
   return { process, stored, sent, recorded }
 }
 

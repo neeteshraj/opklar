@@ -1,6 +1,6 @@
 // Experiments (optional module): visitors and conversions per variant, from the hourly rollups.
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 
 @Repository(DB)
 export class ExperimentRepository extends BaseRepository {

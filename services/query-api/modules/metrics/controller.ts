@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get } from '../../lib/di.ts'
+import { Controller, Get } from '../../../shared/di.ts'
 import { metricQuery, metricWindow } from './schema.ts'
 import { MetricService } from './service.ts'
 

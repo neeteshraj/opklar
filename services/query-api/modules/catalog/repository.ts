@@ -1,7 +1,7 @@
 // What exists, what just arrived, what failed: the menus and feeds behind the console.
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 
 @Repository(DB)
 export class CatalogRepository extends BaseRepository {

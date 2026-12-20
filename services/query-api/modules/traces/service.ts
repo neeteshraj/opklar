@@ -1,5 +1,5 @@
 import { BaseService } from '../../lib/core.ts'
-import { Service } from '../../lib/di.ts'
+import { Service } from '../../../shared/di.ts'
 import { fail, HOUR, type Window } from '../../lib/http.ts'
 import { TraceRepository } from './repository.ts'
 import type { SearchQuery } from './schema.ts'

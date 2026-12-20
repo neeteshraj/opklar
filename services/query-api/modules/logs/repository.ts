@@ -1,7 +1,7 @@
 // Logs: search with paging and live tail, a histogram by level, and facet counts.
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
-import { Repository } from '../../lib/di.ts'
+import { Repository } from '../../../shared/di.ts'
 import type { Filters, ListQuery } from './schema.ts'
 
 const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]

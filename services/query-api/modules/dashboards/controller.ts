@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Delete, Get, Post, Put } from '../../lib/di.ts'
+import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { dashboardSchema } from './schema.ts'
 import { DashboardService } from './service.ts'
 

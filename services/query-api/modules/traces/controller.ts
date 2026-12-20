@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get } from '../../lib/di.ts'
+import { Controller, Get } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
 import { searchQuery, windowOf } from './schema.ts'
 import { TraceService } from './service.ts'
