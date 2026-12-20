@@ -21,6 +21,12 @@ export class LogController extends BaseController<LogService> {
     return this.service.facets(req.project, this.parse(filters, req.query))
   }
 
+  /** Similar lines grouped into patterns. */
+  @Get('/patterns')
+  patterns(req: FastifyRequest) {
+    return this.service.patterns(req.project, this.parse(filters, req.query))
+  }
+
   /** Log counts over time, for dashboard panels. */
   @Get('/series')
   series(req: FastifyRequest) {

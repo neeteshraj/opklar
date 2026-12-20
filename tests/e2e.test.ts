@@ -305,6 +305,30 @@ test('logs: every record stored, searchable by text, level, service, attribute a
   assert.equal((await read('/v1/logs?from=2020-01-01T00:00:00Z')).status, 400)
 })
 
+test('log patterns: lines differing only in ids, numbers and quoted values group together', async () => {
+  const svc = `patterns_${run}`
+  const now = BigInt(Date.now()) * 1_000_000n
+  const bodies = [
+    'user 4f9a2b1c7d logged in after 120ms',
+    'user 8e7d6c5b4a logged in after 9ms',
+    'job 0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3 sent "weekly digest" to ana@example.com',
+    'job 9d8c7b6a-5f4e-4d3c-2b1a-0f9e8d7c6b5a sent "invoice" to li@example.org',
+    'disk full',
+  ]
+  const logRecords = bodies.map((b, i) => ({ timeUnixNano: String(now + BigInt(i)), severityNumber: i === 4 ? 17 : 9, body: { stringValue: b } }))
+  const body = JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: svc } }] }, scopeLogs: [{ logRecords }] }] })
+  assert.equal((await fetch('http://localhost:8080/v1/logs', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
+  await eventually(async () => assert.equal((await read(`/v1/logs/patterns?service=${svc}`)).body.sampled, 5))
+  const { patterns } = (await read(`/v1/logs/patterns?service=${svc}`)).body
+  assert.deepEqual(patterns.map((p: any) => [p.pattern, p.count, p.level]).sort(), [
+    ['disk full', 1, 'error'],
+    ['job <uuid> sent "<str>" to <email>', 2, 'info'],
+    ['user <hex> logged in after <n>ms', 2, 'info'],
+  ])
+  assert.equal(patterns.at(-1).pattern, 'disk full') // commonest first
+  assert.equal(patterns[0].share, 0.4)
+})
+
 test('console endpoints: whoami, event list, properties, recent events, dead letters, and the console itself', async () => {
   assert.deepEqual((await read('/v1/whoami')).body, { project_id: 'e2e' })
   const name = `catalog_${run}`

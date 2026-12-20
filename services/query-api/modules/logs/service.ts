@@ -1,6 +1,6 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
-import { LogRepository } from './repository.ts'
+import { LogRepository, PATTERN_SAMPLE } from './repository.ts'
 
 const STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
 const MAX_SERIES = 30
@@ -18,6 +18,17 @@ export class LogService extends BaseService<LogRepository> {
 
   facets(project: string, f: Filters) {
     return this.repo.facets(project, f)
+  }
+
+  /** Lines grouped by what they say once ids and numbers are masked; each with its share of the sample. */
+  async patterns(project: string, f: Filters) {
+    const rows = await this.repo.patterns(project, f)
+    const total = rows[0]?.total ?? 0
+    return {
+      sampled: total,
+      truncated: total >= PATTERN_SAMPLE,
+      patterns: rows.map(({ total: _, n, ...r }) => ({ ...r, count: n, share: total ? n / total : 0 })),
+    }
   }
 
   /** A log panel: counts (or counts per second) over time, in the shape metric queries answer with. */

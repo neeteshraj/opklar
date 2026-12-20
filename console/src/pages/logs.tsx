@@ -1,13 +1,13 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ChevronRight, Pause, Play, ScrollText, Search, Waypoints, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Empty, ErrorBox, Loading, ServiceName, WhereChips } from '@/components/kit'
+import { Empty, ErrorBox, Loading, Segmented, ServiceName, WhereChips } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { api, type LogFacets, type LogHistogram, type LogLine, type LogPage, useApi } from '@/lib/api'
+import { api, type LogFacets, type LogHistogram, type LogLine, type LogPage, type Params, useApi } from '@/lib/api'
 import { clock, compact, LEVEL_COLOR } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -31,7 +31,8 @@ export function LogsPage() {
   }
   const facets = useApi<LogFacets>('/v1/logs/facets', filters)
   const histogram = useApi<LogHistogram>(search.trace_id ? null : '/v1/logs/histogram', filters)
-  const first = useApi<LogPage>('/v1/logs', { ...filters, limit: 200 })
+  const patterns = search.view === 'patterns'
+  const first = useApi<LogPage>(patterns ? null : '/v1/logs', { ...filters, limit: 200 })
 
   // Older pages are appended below; live tail prepends what arrived after the newest line.
   const [older, setOlder] = useState<LogLine[]>([])
@@ -125,6 +126,15 @@ export function LogsPage() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+            <Segmented
+              label="Show"
+              value={patterns ? 'patterns' : 'lines'}
+              onChange={(v) => set({ view: v === 'patterns' ? 'patterns' : undefined, live: undefined })}
+              options={[
+                { value: 'lines', label: 'Lines' },
+                { value: 'patterns', label: 'Patterns' },
+              ]}
+            />
             <SearchBox value={search.q} onCommit={(q) => set({ q })} />
             <WhereChips where={search.where ?? []} onChange={(w) => set({ where: w.length ? w : undefined })} />
           </div>
@@ -135,7 +145,9 @@ export function LogsPage() {
               <Histogram data={histogram.data} from={range.from} to={range.to} />
             </div>
           )}
-          {first.isLoading ? (
+          {patterns ? (
+            <Patterns filters={filters} onOpen={(q) => set({ view: undefined, q })} />
+          ) : first.isLoading ? (
             <Loading rows={14} />
           ) : lines.length === 0 ? (
             <Empty icon={<ScrollText className="size-5" />} title="No logs match">
@@ -161,6 +173,67 @@ export function LogsPage() {
       </div>
     </>
   )
+}
+
+type Pattern = { pattern: string; count: number; share: number; level: string; services: string[]; sample: string; first: string; last: string }
+
+/** The longest stretch of a pattern with nothing masked: what to search for to find its lines. */
+const literal = (pattern: string) =>
+  pattern
+    .split(/<(?:n|hex|uuid|email)>|"<str>"/)
+    .map((p) => p.trim())
+    .reduce((a, b) => (b.length > a.length ? b : a), '')
+
+/** Similar lines grouped, commonest first: thousands of lines read as a few dozen kinds of message. */
+function Patterns({ filters, onOpen }: { filters: Params; onOpen: (q: string) => void }) {
+  const { data, error, isLoading } = useApi<{ sampled: number; truncated: boolean; patterns: Pattern[] }>('/v1/logs/patterns', filters)
+  if (isLoading) return <Loading rows={14} />
+  if (error) return <ErrorBox error={error} />
+  if (!data?.patterns.length) return <Empty icon={<ScrollText className="size-5" />} title="No logs match">Widen the time range or remove a filter.</Empty>
+  return (
+    <div>
+      <div className="border-b px-4 py-2 text-[11.5px] text-faint">
+        {data.patterns.length} patterns in {data.truncated ? `the latest ${compact(data.sampled)}` : compact(data.sampled)} lines. Masked parts (
+        <Mask>{'<n>'}</Mask> numbers, <Mask>{'<hex>'}</Mask> ids) vary between lines; click a pattern to see its lines.
+      </div>
+      <div role="list" aria-label="Log patterns" className="text-[12px]">
+        {data.patterns.map((p) => (
+          <button
+            type="button"
+            role="listitem"
+            key={p.pattern}
+            onClick={() => onOpen(literal(p.pattern))}
+            title={`Example: ${p.sample}`}
+            className="grid w-full grid-cols-[64px_88px_52px_1fr_auto] items-center gap-3 border-b border-border/50 px-4 py-[6px] text-left hover:bg-row-hover"
+          >
+            <span className="num text-right">{compact(p.count)}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+                <span className="block h-full" style={{ width: `${Math.max(p.share * 100, 1)}%`, background: LEVEL_COLOR[p.level] }} />
+              </span>
+              <span className="num w-9 text-right text-[11px] text-faint">{p.share >= 0.001 ? `${(p.share * 100).toFixed(p.share < 0.1 ? 1 : 0)}%` : '<0.1%'}</span>
+            </span>
+            <span className="text-[11px] font-medium uppercase" style={{ color: LEVEL_COLOR[p.level] }}>
+              {p.level}
+            </span>
+            <span className="num min-w-0 truncate">
+              {p.pattern.split(/(<(?:n|hex|uuid|email)>|"<str>")/).map((part, i) => (i % 2 ? <Mask key={i}>{part}</Mask> : part))}
+            </span>
+            <span className="flex shrink-0 gap-2.5 text-[11.5px]">
+              {p.services.slice(0, 3).map((s) => (
+                <ServiceName key={s} name={s} className="text-muted-foreground" />
+              ))}
+              {p.services.length > 3 && <span className="text-faint">+{p.services.length - 3}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Mask({ children }: { children: string }) {
+  return <span className="mx-px rounded-[3px] bg-primary/12 px-0.5 text-primary">{children}</span>
 }
 
 function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {

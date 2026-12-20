@@ -5,6 +5,19 @@ import { Repository } from '../../../shared/di.ts'
 import type { Filters, ListQuery, SeriesQuery } from './schema.ts'
 
 const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]
+/** How many of the latest matching lines patterns are drawn from: enough to be representative, quick to group. */
+export const PATTERN_SAMPLE = 50_000
+/**
+ * A log line with what varies between occurrences masked: ids, hex, addresses, quoted values and numbers.
+ * Lines that differ only there share a pattern.
+ */
+const PATTERN = [
+  ['[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', '<uuid>'],
+  [String.raw`[\w.+-]+@[\w-]+\.[\w.-]+`, '<email>'],
+  [String.raw`\b(0x)?[0-9a-fA-F]*[0-9][0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\b|\b[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*[0-9][0-9a-fA-F]*\b`, '<hex>'],
+  ['"[^"]*"', '"<str>"'],
+  [String.raw`\d+(\.\d+)?`, '<n>'],
+].reduce((sql, [re, mask]) => `replaceRegexpAll(${sql}, '${re!.replaceAll('\\', '\\\\')}', '${mask}')`, 'body')
 
 /** WHERE clause and parameters. `skip` leaves out one dimension, so a facet counts every value of itself. */
 function whereOf(project: string, f: Filters, skip?: 'service' | 'level') {
@@ -98,6 +111,19 @@ export class LogRepository extends BaseRepository {
     ])
     const shape = (r: { value: string; n: number }) => ({ value: r.value, count: r.n })
     return { services: services.map(shape), levels: levels.map(shape) }
+  }
+
+  /** The commonest patterns among the latest matching lines, with an example of each. */
+  patterns(project: string, f: Filters) {
+    const { where, params } = whereOf(project, f)
+    return this.rows<{ pattern: string; n: number; level: string; services: string[]; sample: string; first: string; last: string; total: number }>(
+      `SELECT ${PATTERN} AS pattern, count() AS n, topK(1)(level)[1] AS level, groupUniqArray(5)(service) AS services, any(body) AS sample,
+              formatDateTime(min(timestamp), '%FT%TZ', 'UTC') AS first, formatDateTime(max(timestamp), '%FT%TZ', 'UTC') AS last,
+              sum(n) OVER () AS total
+       FROM (SELECT body, level, service, timestamp FROM logs WHERE ${where} ORDER BY timestamp DESC LIMIT ${PATTERN_SAMPLE})
+       GROUP BY pattern ORDER BY n DESC LIMIT 200`,
+      params,
+    )
   }
 
   /** Matching logs per bucket of `step` seconds, per level or service. */

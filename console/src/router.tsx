@@ -61,6 +61,7 @@ export const logsRoute = createRoute({
     trace_id: str,
     span_id: str,
     live: z.boolean().optional().catch(undefined),
+    view: z.enum(['patterns']).optional().catch(undefined),
   }),
 })
 export const metricsRoute = createRoute({
