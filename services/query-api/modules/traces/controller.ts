@@ -14,6 +14,12 @@ export class TraceController extends BaseController<TraceService> {
     return { services: await this.service.services(req.project, this.parse(windowOf(24 * 30), req.query)) }
   }
 
+  /** Operations across all services, for the overview. */
+  @Get('/operations')
+  async operations(req: FastifyRequest) {
+    return { operations: await this.service.operations(req.project, this.parse(windowOf(24 * 30), req.query)) }
+  }
+
   @Get('/services/:service')
   serviceDetail(req: ServiceRequest) {
     return this.service.service(req.project, req.params.service, this.parse(windowOf(24 * 30), req.query))

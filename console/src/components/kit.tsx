@@ -218,3 +218,46 @@ export function WhereChips({ where, onChange }: { where: string[]; onChange: (w:
     </div>
   )
 }
+
+/** A small trend line: area and line, scaled to its own range, stretched to the width it is given. */
+export function Sparkline({ values, color = 'var(--s1)', height = 28, className }: { values: (number | null)[]; color?: string; height?: number; className?: string }) {
+  const points = values.map((v, i) => [i, v] as const).filter((p): p is readonly [number, number] => p[1] !== null && Number.isFinite(p[1]))
+  if (points.length < 2) return <div className={className} style={{ height }} />
+  const max = Math.max(...points.map(([, v]) => v))
+  const min = Math.min(0, ...points.map(([, v]) => v))
+  const span = max - min || 1
+  const w = values.length - 1
+  const xy = points.map(([i, v]) => `${((i / w) * 100).toFixed(2)},${(100 - ((v - min) / span) * 92 - 4).toFixed(2)}`)
+  const id = `spark-${color.replace(/[^a-z0-9]/gi, '')}`
+  return (
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={className} style={{ height, width: '100%' }} aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`${xy[0]!.split(',')[0]},100 ${xy.join(' ')} ${xy.at(-1)!.split(',')[0]},100`} fill={`url(#${id})`} />
+      <polyline points={xy.join(' ')} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/**
+ * The change from the previous period, coloured by whether it is good news: `better` says which
+ * direction is better for this figure (more requests: up; more errors: down).
+ */
+export function Delta({ now, before, better }: { now: number | null; before: number | null; better: 'up' | 'down' }) {
+  if (now === null || before === null) return null
+  if (before === 0 && now === 0) return <span className="text-[11px] text-faint">no change</span>
+  if (before === 0) return <span className="text-[11px] text-faint">new</span>
+  const change = (now - before) / Math.abs(before)
+  if (Math.abs(change) < 0.005) return <span className="text-[11px] text-faint">no change</span>
+  const good = (change > 0) === (better === 'up')
+  return (
+    <span className={cn('num inline-flex items-center gap-0.5 text-[11px] font-medium', good ? 'text-ok' : 'text-error')}>
+      {change > 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
+      {Math.abs(change) >= 10 ? `${Math.round(change)}×` : `${Math.round(Math.abs(change) * 100)}%`}
+    </span>
+  )
+}

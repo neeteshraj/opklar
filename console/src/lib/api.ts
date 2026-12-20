@@ -197,6 +197,8 @@ export type TracePanelQuery = {
   group_by?: 'service' | 'operation'
   kind?: 'entry' | 'all'
   where?: string[]
+  /** Bucket size in seconds; one bucket as wide as the range gives a figure for the whole of it. */
+  step?: number
 }
 export type LogPanelQuery = {
   source: 'logs'

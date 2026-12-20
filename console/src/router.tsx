@@ -13,6 +13,7 @@ import { FunnelsPage } from '@/pages/funnels'
 import { LivePage } from '@/pages/live'
 import { LogsPage } from '@/pages/logs'
 import { MetricsPage } from '@/pages/metrics'
+import { OverviewPage } from '@/pages/overview'
 import { RetentionPage } from '@/pages/retention'
 import { ServicePage } from '@/pages/service'
 import { SettingsPage } from '@/pages/settings'
@@ -25,7 +26,8 @@ const str = z.string().optional().catch(undefined)
 const list = z.array(z.string()).optional().catch(undefined)
 
 const root = createRootRoute({ component: Shell })
-const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/services' }) })
+const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/overview' }) })
+const overview = createRoute({ getParentRoute: () => root, path: '/overview', component: OverviewPage, validateSearch: timeSearch })
 const services = createRoute({ getParentRoute: () => root, path: '/services', component: ServicesPage, validateSearch: timeSearch.extend({ q: str }) })
 export const serviceRoute = createRoute({
   getParentRoute: () => root,
@@ -131,7 +133,7 @@ export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live'
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage, validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined) }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, exceptionsRoute, exception, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

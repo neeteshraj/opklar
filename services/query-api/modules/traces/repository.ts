@@ -203,4 +203,15 @@ export class TraceRepository extends BaseRepository {
       params,
     )
   }
+
+  /** Operations across every service: requests received, errors and quantiles, for the overview's lists. */
+  operations(project: string, w: Window, limit: number) {
+    return this.rows<{ service: string; name: string; n: number; failed: number; q: number[] }>(
+      `SELECT service, name, sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q
+       FROM span_metrics_1m
+       WHERE project_id = {project:String} AND ${ENTRY} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})
+       GROUP BY service, name ORDER BY n DESC LIMIT {limit:UInt32}`,
+      { project, limit, ...windowParams(w) },
+    )
+  }
 }

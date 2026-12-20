@@ -168,4 +168,20 @@ export class TraceService extends BaseService<TraceRepository> {
       series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
     }
   }
+
+  /** Requests received per operation, across services: the busiest 500, for ranking by load, latency or errors. */
+  async operations(project: string, w: Window) {
+    const seconds = (w.to - w.from) / 1000
+    return (await this.repo.operations(project, w, 500)).map((r) => ({
+      service: r.service,
+      name: r.name,
+      calls: r.n,
+      errors: r.failed,
+      error_rate: rate(r.n, r.failed),
+      rate_per_second: r.n / seconds,
+      p50_ms: ms(r.q[0]),
+      p95_ms: ms(r.q[2]),
+      p99_ms: ms(r.q[3]),
+    }))
+  }
 }

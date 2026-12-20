@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -14,6 +14,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
   {
     label: 'Observe',
     items: [
+      { to: '/overview', label: 'Overview', icon: LayoutGrid },
       { to: '/services', label: 'Services', icon: Server },
       { to: '/traces', label: 'Traces', icon: Waypoints },
       { to: '/logs', label: 'Logs', icon: ScrollText },
@@ -73,7 +74,7 @@ function SignedIn({ account }: { account: Account }) {
   return (
     <div className="flex h-svh overflow-hidden">
       <nav aria-label="Main" className="flex w-[212px] shrink-0 flex-col border-r bg-sidebar">
-        <Link to="/services" className="flex h-12 items-center gap-2.5 border-b px-4 outline-none focus-visible:bg-sidebar-accent">
+        <Link to="/overview" className="flex h-12 items-center gap-2.5 border-b px-4 outline-none focus-visible:bg-sidebar-accent">
           <Logo />
           <span className="text-[14px] font-semibold tracking-[-0.01em]">Oriel</span>
         </Link>

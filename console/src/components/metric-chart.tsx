@@ -16,7 +16,7 @@ const isMetric = (q: AnyQuery): q is MetricQuery | MetricPanelQuery => !('source
 /** The endpoint and parameters that answer a query; every source answers with the same series shape. */
 function requestOf(q: AnyQuery): { path: string; params: Params } {
   if (isMetric(q)) return { path: `/v1/metrics/${encodeURIComponent(q.metric)}/query`, params: { agg: q.agg, group_by: q.group_by, where: q.where, service: 'service' in q ? q.service : undefined } }
-  if (q.source === 'traces') return { path: '/v1/traces/series', params: { measure: q.measure, service: q.service, operation: q.operation, group_by: q.group_by, kind: q.kind, where: q.where } }
+  if (q.source === 'traces') return { path: '/v1/traces/series', params: { measure: q.measure, service: q.service, operation: q.operation, group_by: q.group_by, kind: q.kind, where: q.where, step: q.step } }
   if (q.source === 'logs') return { path: '/v1/logs/series', params: { measure: q.measure, service: q.service, level: q.level, q: q.q, group_by: q.group_by, where: q.where } }
   return { path: '/v1/exceptions/series', params: { measure: q.measure, service: q.service, type: q.type, fingerprint: q.fingerprint, origin: q.origin, group_by: q.group_by } }
 }
