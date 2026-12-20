@@ -604,7 +604,7 @@ test('dashboards: create, list, update, validate, delete; kept per project', asy
   assert.equal((await call('GET', '/v1/dashboards')).body.dashboards.some((d: any) => d.id === id), false)
 })
 
-test('alerts: a threshold rule fires and resolves with webhook notifications; anomaly preview; test sends; validation', async () => {
+test('alerts: a threshold rule fires and resolves with webhook and email notifications; anomaly preview; test sends; validation', async () => {
   // A webhook receiver on this machine; the query API reaches it through host.docker.internal.
   const received: any[] = []
   const server = createServer((req, res) => {
@@ -653,7 +653,13 @@ test('alerts: a threshold rule fires and resolves with webhook notifications; an
   assert.deepEqual(spike.breaches.map((b: any) => [b.labels.queue, b.value, Math.round(b.expected)]), [['orders', 50, 10]])
   assert.equal((await call('POST', '/v1/alerts/preview', anomaly('below'))).body.state, 'ok')
 
-  const rule = { name: `Queue backlog ${run}`, query, condition: threshold, channels: [{ type: 'webhook', url: hook }] }
+  const inbox = `oncall-${run}@example.com`
+  const rule = { name: `Queue backlog ${run}`, query, condition: threshold, channels: [{ type: 'webhook', url: hook }, { type: 'email', to: [inbox] }] }
+  // The dev stack sends email to Mailpit; its API lists what arrived for an address.
+  const mail = async () => {
+    const res = await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${inbox}`)}`)
+    return ((await res.json()) as any).messages.map((m: any) => ({ id: m.ID, subject: m.Subject })).reverse() as { id: string; subject: string }[]
+  }
   const created = await call('POST', '/v1/alerts', rule)
   assert.equal(created.status, 201)
   const id = created.body.id
@@ -668,19 +674,28 @@ test('alerts: a threshold rule fires and resolves with webhook notifications; an
   assert.equal(detail.state.state, 'firing')
   assert.deepEqual(detail.events.map((e: any) => e.state), ['firing'])
   assert.equal((await call('GET', '/v1/alerts')).body.rules.find((r: any) => r.id === id).state.state, 'firing')
+  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing] Queue backlog ${run}`]))
+  const email = (await (await fetch(`http://localhost:8025/api/v1/message/${(await mail())[0]!.id}`)).json()) as any
+  assert.match(email.Text, /orders 50/)
+  assert.match(email.HTML, /queue=orders/)
+  assert.match(email.Text, /http:\/\/localhost:8081\/console\/alerts\//)
 
   // The value drops: the rule resolves and says so, once.
   await sendPoints([[Date.now(), 3]])
   await eventually(async () => assert.deepEqual(mine().map((r) => r.state), ['firing', 'ok']), 40_000)
+  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing] Queue backlog ${run}`, `[Resolved] Queue backlog ${run}`]))
   assert.deepEqual((await call('GET', `/v1/alerts/${id}`)).body.events.map((e: any) => e.state), ['ok', 'firing'])
   assert.ok((await call('GET', '/v1/alerts/events')).body.events.some((e: any) => e.rule_id === id && e.state === 'ok'))
 
   // A test notification goes out on demand and is marked as a test.
   const test = (await call('POST', `/v1/alerts/${id}/test`)).body
-  assert.deepEqual(test.channels.map((c: any) => [c.type, c.ok]), [['webhook', true]])
+  assert.deepEqual(test.channels.map((c: any) => [c.type, c.ok]), [['webhook', true], ['email', true]])
+  await eventually(async () => assert.equal((await mail()).at(-1)!.subject, `[Test] Queue backlog ${run}`))
   await eventually(async () => assert.equal(mine().at(-1).test, true))
 
   assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'webhook', url: 'ftp://example.com' }] })).status, 400)
+  assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'email', to: ['not an address'] }] })).status, 400)
+  assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'email', to: [] }] })).status, 400)
   assert.equal((await call('POST', '/v1/alerts', { ...rule, condition: { ...threshold, window_minutes: 0 } })).status, 400)
   assert.equal((await call('POST', '/v1/alerts', { ...rule, condition: { type: 'sometimes' } })).status, 400)
   assert.equal((await call('DELETE', `/v1/alerts/${id}`)).status, 204)

@@ -2,6 +2,7 @@
 import type { ClickHouseClient } from '@clickhouse/client'
 import type { FastifyInstance } from 'fastify'
 import type { Redis } from 'ioredis'
+import { createTransport } from 'nodemailer'
 import { z } from 'zod'
 import { log } from '../shared/runtime.ts'
 import { chTime, panelQuerySchema } from './dashboards.ts'
@@ -24,7 +25,11 @@ const conditionSchema = z.discriminatedUnion('type', [
   }),
 ])
 const url = z.url({ protocol: /^https?$/ }).max(2048)
-const channelSchema = z.discriminatedUnion('type', [z.object({ type: z.literal('webhook'), url }), z.object({ type: z.literal('slack'), url })])
+const channelSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('webhook'), url }),
+  z.object({ type: z.literal('slack'), url }),
+  z.object({ type: z.literal('email'), to: z.array(z.email().max(254)).min(1).max(20) }),
+])
 export const ruleSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).default(''),
@@ -42,6 +47,25 @@ const MINUTE = 60_000
 const labelText = (l: Record<string, string>) => Object.values(l).join(' · ') || 'all'
 const reduceOf = (kind: z.infer<typeof reduce>, v: number[]) =>
   kind === 'last' ? v.at(-1)! : kind === 'max' ? Math.max(...v) : kind === 'min' ? Math.min(...v) : v.reduce((a, b) => a + b, 0) / v.length
+
+// Email goes through any SMTP server, e.g. smtp://user:password@smtp.example.com:587 (STARTTLS) or smtps://... :465.
+const mailer = process.env.SMTP_URL ? createTransport({ url: process.env.SMTP_URL, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10_000 }) : null
+const MAIL_FROM = process.env.ALERT_EMAIL_FROM || 'Oriel alerts <alerts@oriel.localhost>'
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+/** A plain-text email, and the same as simple HTML that mail clients render without remote content. */
+export function emailBody(headline: string, state: Pick<State, 'state' | 'message' | 'breaches' | 'evaluated_at'>, link?: string) {
+  const rows = state.breaches.slice(0, 20).map((b) => [Object.entries(b.labels).map(([k, v]) => `${k}=${v}`).join(', ') || 'all', String(b.value)])
+  const text = [headline, '', state.message, ...(rows.length ? ['', ...rows.map(([l, v]) => `  ${l}: ${v}`)] : []), '', `Checked at ${state.evaluated_at}`, ...(link ? [link] : [])].join('\n')
+  const color = state.state === 'firing' ? '#d03a52' : '#1f9d63'
+  const html = `<div style="font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#1c1d21;max-width:560px">
+<p style="margin:0 0 4px;font-weight:600;color:${color}">${esc(headline)}</p>
+<p style="margin:0 0 12px">${esc(state.message)}</p>
+${rows.length ? `<table style="border-collapse:collapse;font:13px ui-monospace,Menlo,monospace">${rows.map(([l, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#5b5f6b">${esc(l!)}</td><td style="padding:2px 0">${esc(v!)}</td></tr>`).join('')}</table>` : ''}
+<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Oriel</a>` : ''}</p>
+</div>`
+  return { text, html }
+}
 
 export function registerAlerts(api: FastifyInstance, clickhouse: ClickHouseClient, redis: Redis) {
   const { rows, query } = createMetricQuery(clickhouse)
@@ -95,27 +119,38 @@ export function registerAlerts(api: FastifyInstance, clickhouse: ClickHouseClien
 
   // ponytail: webhooks go wherever a query-key holder points them, inside the network too. Redirects are not
   // followed and responses are never shown; put an egress proxy in front if that is not acceptable.
-  const notify = async (rule: Rule, state: State, test = false) =>
-    Promise.all(
+  const notify = async (rule: Rule, state: State, test = false) => {
+    const link = process.env.ORIEL_PUBLIC_URL ? `${process.env.ORIEL_PUBLIC_URL}/console/alerts/${rule.id}` : undefined
+    const headline = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} is firing` : `${rule.name} resolved`
+    const send = async (ch: z.infer<typeof channelSchema>): Promise<{ ok: boolean; status?: number }> => {
+      if (ch.type === 'email') {
+        if (!mailer) throw new Error('email is not set up on this server (SMTP_URL)')
+        const tag = test ? 'Test' : state.state === 'firing' ? 'Firing' : 'Resolved'
+        await mailer.sendMail({ from: MAIL_FROM, to: ch.to, subject: `[${tag}] ${rule.name}`, ...emailBody(headline, state, link) })
+        return { ok: true }
+      }
+      const icon = test ? ':test_tube:' : state.state === 'firing' ? ':red_circle:' : ':large_green_circle:'
+      const body =
+        ch.type === 'slack'
+          ? { text: `${icon} *${headline}*\n${state.message}${link ? `\n<${link}|Open in Oriel>` : ''}` }
+          : { rule: { id: rule.id, name: rule.name }, project: rule.project, state: state.state, test, value: state.value, breaches: state.breaches, message: state.message, at: state.evaluated_at, link }
+      const res = await fetch(ch.url, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'oriel-alerts' }, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(5000) })
+      await res.body?.cancel()
+      return { ok: res.ok, status: res.status }
+    }
+    return Promise.all(
       rule.channels.map(async (ch) => {
-        const link = process.env.ORIEL_PUBLIC_URL ? `${process.env.ORIEL_PUBLIC_URL}/console/alerts/${rule.id}` : undefined
-        const icon = test ? ':test_tube:' : state.state === 'firing' ? ':red_circle:' : ':large_green_circle:'
-        const headline = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} is firing` : `${rule.name} resolved`
-        const body =
-          ch.type === 'slack'
-            ? { text: `${icon} *${headline}*\n${state.message}${link ? `\n<${link}|Open in Oriel>` : ''}` }
-            : { rule: { id: rule.id, name: rule.name }, project: rule.project, state: state.state, test, value: state.value, breaches: state.breaches, message: state.message, at: state.evaluated_at, link }
         try {
-          const res = await fetch(ch.url, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'oriel-alerts' }, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(5000) })
-          await res.body?.cancel()
-          if (!res.ok) log.warn({ rule: rule.id, channel: ch.type, status: res.status }, 'alert notification refused')
-          return { type: ch.type, ok: res.ok, status: res.status }
+          const result = await send(ch)
+          if (!result.ok) log.warn({ rule: rule.id, channel: ch.type, status: result.status }, 'alert notification refused')
+          return { type: ch.type, ...result }
         } catch (err) {
           log.warn({ rule: rule.id, channel: ch.type, err: (err as Error).message }, 'alert notification failed')
           return { type: ch.type, ok: false, error: (err as Error).message }
         }
       }),
     )
+  }
 
   const record = (rule: Rule, s: State) =>
     clickhouse.insert({
@@ -159,6 +194,7 @@ export function registerAlerts(api: FastifyInstance, clickhouse: ClickHouseClien
   const parse = (input: unknown) => {
     const result = ruleSchema.safeParse(input)
     if (!result.success) throw fail(400, problems(result.error))
+    if (!mailer && result.data.channels.some((c) => c.type === 'email')) throw fail(400, 'channels: email is not set up on this server (set SMTP_URL)')
     return result.data
   }
   const find = async (project: string, id: string): Promise<Rule> => {
@@ -179,7 +215,7 @@ export function registerAlerts(api: FastifyInstance, clickhouse: ClickHouseClien
     const states = await stateOf(req.project, list.map((r) => r.id))
     const rules = list.map((r, i) => view({ ...JSON.parse(r.spec), id: r.id, project: req.project }, states[i]!))
     const rank = { firing: 0, nodata: 1, ok: 2 } as const
-    return { rules: rules.sort((a, b) => (rank[a.state?.state ?? 'ok'] - rank[b.state?.state ?? 'ok']) || a.name.localeCompare(b.name)) }
+    return { email: !!mailer, rules: rules.sort((a, b) => (rank[a.state?.state ?? 'ok'] - rank[b.state?.state ?? 'ok']) || a.name.localeCompare(b.name)) }
   })
   api.get<{ Querystring: { limit?: string } }>('/v1/alerts/events', async (req) => {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100))

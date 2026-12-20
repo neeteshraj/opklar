@@ -66,8 +66,8 @@ Oriel aims to cover everything an observability platform should, then go further
 
 | | |
 |---|---|
-| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards, alerts (thresholds and anomalies, to webhooks and Slack), exceptions grouped by cause with the service where each failure started, product events, funnels, retention, experiments |
-| **Next** | Email alerts and alerts on exceptions; trace and log panels on dashboards; source maps for minified stacks |
+| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards, alerts (thresholds and anomalies, to email, Slack and webhooks), exceptions grouped by cause with the service where each failure started, product events, funnels, retention, experiments |
+| **Next** | Alerts on exceptions; trace and log panels on dashboards; source maps for minified stacks |
 | **Beyond** | One user's or device's timeline across events, requests, logs and errors; funnel drop-off linked to the errors and slow requests behind it; the users and actions an incident affected |
 
 ## Reliability

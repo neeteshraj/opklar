@@ -187,7 +187,7 @@ type Reduce = 'avg' | 'max' | 'min' | 'last'
 export type AlertCondition =
   | { type: 'threshold'; reduce: Reduce; window_minutes: number; op: 'above' | 'below'; threshold: number }
   | { type: 'anomaly'; reduce: Reduce; window_minutes: number; direction: 'above' | 'below' | 'both'; sensitivity: number; baseline_hours: number }
-export type AlertChannel = { type: 'webhook' | 'slack'; url: string }
+export type AlertChannel = { type: 'webhook' | 'slack'; url: string } | { type: 'email'; to: string[] }
 export type AlertSpec = { name: string; description: string; enabled: boolean; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
 export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
 export type AlertState = AlertResult & { since: string; evaluated_at: string }

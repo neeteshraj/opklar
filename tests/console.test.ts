@@ -112,8 +112,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
         ws.send(JSON.stringify({ id: i, method, params, sessionId }))
       })
     const evaluate = async (expression: string) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value
-    const until = async (expression: string, what: string) => {
-      for (let i = 0; i < 80; i++) {
+    const until = async (expression: string, what: string, ms = 10_000) => {
+      for (let i = 0; i < ms / 125; i++) {
         if (await evaluate(expression)) return
         await sleep(125)
       }
@@ -212,7 +212,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
 
     // The rule starts firing on the evaluator's next pass, and the nav counts it.
     await send('Page.navigate', { url: `${BASE}/alerts/${alertId}` })
-    await until(`!!document.querySelector('nav [aria-label$="firing"]') && document.body.textContent.includes('Breaching now')`, 'the firing rule')
+    await until(`!!document.querySelector('nav [aria-label$="firing"]') && document.body.textContent.includes('Breaching now')`, 'the firing rule', 45_000) // one 10s evaluation, then the nav's 30s refresh
 
     // A dashboard shows all three views, and a panel added in the editor is saved.
     await send('Page.navigate', { url: `${BASE}/dashboards/${dashboardId}` })

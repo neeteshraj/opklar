@@ -11,7 +11,7 @@ kafka:
   replicationFactor: 3
 
 # Credentials go into a Secret. Set existingSecret to manage it yourself, with the keys
-# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS.
+# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS and SMTP_URL.
 existingSecret: ""
 clickhouse:
   url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/oriel
@@ -19,6 +19,8 @@ redis:
   url: "" # required unless existingSecret, e.g. redis://:password@redis-master:6379
 # Created or updated on every start, never removed: "ingest:<key>:<project>,query:<key>:<project>"
 apiKeys: ""
+# For alert emails: smtp://user:password@smtp.example.com:587 (STARTTLS) or smtps://...:465. Empty: no email channel.
+smtpUrl: ""
 
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:
@@ -51,6 +53,8 @@ queryApi:
   publicUrl: ""
   # How often alert rules are evaluated. Replicas share the work through a Redis lock.
   alertEvalSeconds: 60
+  # The sender of alert emails.
+  alertEmailFrom: "Oriel alerts <alerts@example.com>"
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }

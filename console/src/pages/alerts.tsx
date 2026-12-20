@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
+  type AlertChannel,
   type AlertCondition,
   type AlertEvent,
   type AlertResult,
@@ -120,7 +121,7 @@ export function AlertPage() {
   const toggle = () =>
     api(path, {}, { method: 'PUT', body: { ...spec, events: undefined, enabled: !r.enabled } }).then(refresh, (e: Error) => toast.error(e.message))
   const sendTest = async () => {
-    if (!r.channels.length) return toast.error('Add a webhook or Slack channel first')
+    if (!r.channels.length) return toast.error('Add a channel first: email, Slack or a webhook')
     const { channels } = await api<{ channels: { type: string; ok: boolean; status?: number; error?: string }[] }>(`${path}/test`, {}, { method: 'POST' })
     for (const c of channels) c.ok ? toast.success(`Test sent to ${c.type}`) : toast.error(`${c.type}: ${c.error ?? `refused with ${c.status}`}`)
   }
@@ -169,7 +170,7 @@ export function AlertPage() {
           {r.enabled && r.state && <Fact label="Since">{`${clock(r.state.since)} (${ago(r.state.since)}), checked ${ago(r.state.evaluated_at)}`}</Fact>}
           <Fact label="Query"><span className="num">{r.query.agg ? `${r.query.agg}(${r.query.metric})` : r.query.metric}{r.query.group_by?.length ? ` by ${r.query.group_by.join(', ')}` : ''}{r.query.where?.length ? ` where ${r.query.where.join(', ')}` : ''}</span></Fact>
           <Fact label="Condition">{conditionText(r.condition, (v) => format(v))}</Fact>
-          <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
+          <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => (c.type === 'email' ? `Email ${c.to.join(', ')}` : `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`)).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
         {r.state?.state === 'firing' && (
           <Panel title="Breaching now" bodyClassName="p-1">
@@ -246,6 +247,8 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
   const [d, setD] = useState<Draft>(initial)
   const range = useTimeRange('6h')
   const catalog = useApi<{ metrics: MetricInfo[] }>('/v1/metrics')
+  // Says whether this server can send email.
+  const rules = useApi<{ email: boolean }>('/v1/alerts')
   const info = catalog.data?.metrics.find((m) => m.metric === d.query.metric)
   const agg = info && d.query.agg && info.aggregations.includes(d.query.agg) ? d.query.agg : info?.aggregations[0]
   const keys = useApi<MetricKeys>(d.query.metric ? `/v1/metrics/${encodeURIComponent(d.query.metric)}/attributes` : null, { from: iso(range.from), to: iso(range.to) })
@@ -356,22 +359,17 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
           <Field label="Notify">
             <div className="grid gap-2">
               {d.channels.map((ch, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <Segmented label="Channel type" value={ch.type} onChange={(type) => setD({ ...d, channels: d.channels.map((x, j) => (j === i ? { ...x, type } : x)) })} options={[{ value: 'webhook', label: 'Webhook' }, { value: 'slack', label: 'Slack' }]} />
-                  <Input
-                    value={ch.url}
-                    onChange={(e) => setD({ ...d, channels: d.channels.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })}
-                    placeholder={ch.type === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://example.com/oriel-alerts'}
-                    aria-label={`${ch.type} URL`}
-                    className="num h-8 flex-1 rounded-md text-[12px]"
-                  />
-                  <Button variant="ghost" size="icon" className="size-8 rounded-md" aria-label="Remove channel" onClick={() => setD({ ...d, channels: d.channels.filter((_, j) => j !== i) })}>
-                    <X className="size-3.5" />
-                  </Button>
-                </div>
+                <ChannelRow
+                  key={i}
+                  channel={ch}
+                  email={!!rules.data?.email}
+                  onChange={(c) => setD({ ...d, channels: d.channels.map((x, j) => (j === i ? c : x)) })}
+                  onRemove={() => setD({ ...d, channels: d.channels.filter((_, j) => j !== i) })}
+                />
               ))}
+              {rules.data && !rules.data.email && <p className="text-[11.5px] text-faint">Email needs a mail server: set SMTP_URL on the query API.</p>}
               <div>
-                <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setD({ ...d, channels: [...d.channels, { type: 'webhook', url: '' }] })}>
+                <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setD({ ...d, channels: [...d.channels, rules.data?.email ? { type: 'email', to: [] } : { type: 'webhook', url: '' }] })}>
                   <Plus className="size-3.5" /> Add channel
                 </Button>
               </div>
@@ -384,6 +382,45 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** One notification channel. Email addresses are typed as text and kept as a list. */
+function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel: AlertChannel; email: boolean; onChange: (c: AlertChannel) => void; onRemove: () => void }) {
+  const [addresses, setAddresses] = useState(ch.type === 'email' ? ch.to.join(', ') : '')
+  const types = [
+    { value: 'email' as const, label: 'Email' },
+    { value: 'slack' as const, label: 'Slack' },
+    { value: 'webhook' as const, label: 'Webhook' },
+  ].filter((t) => t.value !== 'email' || email || ch.type === 'email')
+  const setType = (type: AlertChannel['type']) => onChange(type === 'email' ? { type, to: [] } : { type, url: ch.type === 'email' ? '' : ch.url })
+  return (
+    <div className="flex items-center gap-2">
+      <Segmented label="Channel type" value={ch.type} onChange={setType} options={types} />
+      {ch.type === 'email' ? (
+        <Input
+          value={addresses}
+          onChange={(e) => {
+            setAddresses(e.target.value)
+            onChange({ type: 'email', to: e.target.value.split(/[\s,;]+/).filter(Boolean) })
+          }}
+          placeholder="oncall@example.com, team@example.com"
+          aria-label="Email addresses"
+          className="num h-8 flex-1 rounded-md text-[12px]"
+        />
+      ) : (
+        <Input
+          value={ch.url}
+          onChange={(e) => onChange({ type: ch.type, url: e.target.value })}
+          placeholder={ch.type === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://example.com/oriel-alerts'}
+          aria-label={`${ch.type} URL`}
+          className="num h-8 flex-1 rounded-md text-[12px]"
+        />
+      )}
+      <Button variant="ghost" size="icon" className="size-8 rounded-md" aria-label="Remove channel" onClick={onRemove}>
+        <X className="size-3.5" />
+      </Button>
+    </div>
   )
 }
 

@@ -131,14 +131,23 @@ services:
       # Alert rules are evaluated this often (60 by default); quick here, for local use and the tests.
       ALERT_EVAL_SECONDS: ${ALERT_EVAL_SECONDS:-10}
       ORIEL_PUBLIC_URL: http://localhost:8081
+      # Alert emails go to Mailpit, which keeps them for reading at http://localhost:8025.
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      ALERT_EMAIL_FROM: Oriel alerts <alerts@oriel.localhost>
     # Lets alert webhooks reach a receiver on the host (the tests run one); built in on Docker Desktop.
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["8081:8081"]
     depends_on:
       setup: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
     healthcheck:
       <<: *http-health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  # Catches alert emails locally: nothing leaves the machine. Read them at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["8025:8025"]
 
   otel-collector:
     profiles: [observability]
