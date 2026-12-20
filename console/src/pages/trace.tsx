@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, Route, ScrollText, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Empty, ErrorBox, Loading, ServiceName, serviceColor } from '@/components/kit'
+import { Empty, ErrorBox, Loading, Segmented, ServiceName, serviceColor } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,6 +40,8 @@ export function TracePage() {
   const { data, error, isLoading } = useApi<Trace>(`/v1/traces/${traceId}`)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [onlyPath, setOnlyPath] = useState(false)
+  const [view, setView] = useState<'waterfall' | 'flame'>('waterfall')
+  const everything = useMemo(() => (data ? flatten(data.spans, new Set()) : []), [data])
   const analysis = useMemo(() => (data ? { self: selfTimes(data.spans), path: criticalPath(data.spans), services: timeByService(data.spans) } : null), [data])
   const rows = useMemo(() => (data ? flatten(data.spans, collapsed) : []), [data, collapsed])
   const selected = data?.spans.find((s) => s.span_id === selectedId) ?? null
@@ -96,18 +98,32 @@ export function TracePage() {
               <Meta label="Duration" value={duration(data.duration_ms)} />
               <Meta label="Spans" value={String(data.spans.length)} />
               <Meta label="Errors" value={String(errors)} tone={errors ? 'error' : undefined} />
+              <span className="ml-auto">
+                <Segmented
+                  label="View"
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    { value: 'waterfall', label: 'Waterfall' },
+                    { value: 'flame', label: 'Flame graph' },
+                  ]}
+                />
+              </span>
               <button
                 type="button"
                 aria-pressed={onlyPath}
                 onClick={() => setOnlyPath(!onlyPath)}
                 title="The spans the trace's end waited on: speeding up anything else does not make it faster"
-                className={cn('ml-auto inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11.5px] hover:bg-secondary', onlyPath && 'border-primary/50 bg-primary/10 text-primary')}
+                className={cn('inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11.5px] hover:bg-secondary', onlyPath && 'border-primary/50 bg-primary/10 text-primary')}
               >
                 <Route className="size-3.5" /> Critical path
               </button>
             </div>
             {analysis && <TimeByService services={analysis.services} total={analysis.services.reduce((n, s) => n + s.ms, 0)} />}
 
+            {view === 'flame' ? (
+              <Flame rows={everything} total={total} selectedId={selectedId} path={onlyPath ? analysis?.path : undefined} onSelect={select} />
+            ) : (
             <div role="tree" aria-label="Spans" className="min-w-0 flex-1">
               <div className="sticky top-12 z-10 grid h-7 grid-cols-[minmax(260px,36%)_1fr] border-b bg-background text-[11px] text-faint">
                 <div className="flex items-center px-3">Span</div>
@@ -180,11 +196,50 @@ export function TracePage() {
                 )
               })}
             </div>
+            )}
           </div>
           {selected && <SpanPanel span={selected} self={analysis?.self.get(selected.span_id) ?? 0} onPath={analysis?.path.has(selected.span_id) ?? false} onClose={() => select(undefined)} />}
         </div>
       )}
     </>
+  )
+}
+
+/**
+ * The trace as a flame graph: each span a bar under its parent, as wide as it ran, so the shape of the
+ * whole request shows at once. Colour is the service; failed spans are red.
+ */
+function Flame({ rows, total, selectedId, path, onSelect }: { rows: Row[]; total: number; selectedId?: string; path?: Set<string>; onSelect: (id: string | undefined) => void }) {
+  const depth = Math.max(0, ...rows.map((r) => r.depth)) + 1
+  return (
+    <div className="relative mx-4 my-3 rounded-md border bg-panel" style={{ height: depth * 22 + 8 }} role="list" aria-label="Spans as a flame graph">
+      {rows.map(({ span: s, depth: d }) => {
+        const left = (s.offset_ms / total) * 100
+        const width = Math.max((s.duration_ms / total) * 100, 0.2)
+        const failed = s.status_code === 2
+        return (
+          <button
+            type="button"
+            role="listitem"
+            key={s.span_id}
+            onClick={() => onSelect(s.span_id === selectedId ? undefined : s.span_id)}
+            title={`${s.service} ${s.name}: ${duration(s.duration_ms)}`}
+            className={cn(
+              'absolute flex h-5 items-center overflow-hidden rounded-[2px] px-1 text-left text-[11px] whitespace-nowrap text-white/90 hover:brightness-125',
+              s.span_id === selectedId && 'ring-2 ring-foreground',
+              path && !path.has(s.span_id) && 'opacity-25',
+            )}
+            style={{ top: 4 + d * 22, left: `${left}%`, width: `${width}%`, background: failed ? 'var(--error)' : serviceColor(s.service) }}
+          >
+            {width > 6 && (
+              <span className="num truncate">
+                {s.name} <span className="opacity-70">{duration(s.duration_ms)}</span>
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
