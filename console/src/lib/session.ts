@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { ApiError, api } from './api'
 
 export type User = { id: string; email: string; name: string; created_at: string }
-export type Project = { id: string; name: string; created_at: string }
+export type Project = { id: string; name: string; created_at: string; kind?: 'self' }
 export type Account = { user: User; projects: Project[] }
 export type FreshKey = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; key: string }
 

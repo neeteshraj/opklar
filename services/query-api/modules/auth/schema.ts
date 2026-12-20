@@ -11,6 +11,8 @@ export type AuthConfig = {
   grpcUrl: string
   /** Origins allowed to make cookie-authenticated changes, besides this server's own. */
   trustedOrigins: string[]
+  /** The project Oriel's own telemetry goes to, and who sees it: the first account, or every account. */
+  selfProject?: { id: string; access: 'first' | 'all' }
   /** Per client address: sign-ups an hour, sign-in attempts a minute. */
   limits: { signupsPerHour: number; signinsPerMinute: number }
 }
@@ -33,5 +35,6 @@ export const keyBody = z.strictObject({ name: name, scope: z.enum(['ingest', 'qu
 export const projectBody = z.strictObject({ name })
 
 export type User = { id: string; email: string; name: string; created_at: string }
-export type Project = { id: string; name: string; created_at: string }
+/** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
+export type Project = { id: string; name: string; created_at: string; kind?: 'self' }
 export type KeyInfo = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; created_by: string }

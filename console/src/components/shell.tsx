@@ -148,6 +148,7 @@ function AccountMenu({ account }: { account: Account }) {
           <DropdownMenuItem key={p.id} className="text-[12.5px]" onSelect={() => switchTo(p.id)}>
             <FolderKanban />
             <span className="flex-1 truncate">{p.name}</span>
+            {p.kind === 'self' && <span className="rounded-[3px] bg-ok/15 px-1 text-[10px] font-medium text-ok">live</span>}
             {current?.id === p.id && <Check className="text-primary" />}
           </DropdownMenuItem>
         ))}

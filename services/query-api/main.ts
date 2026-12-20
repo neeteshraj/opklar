@@ -27,6 +27,7 @@ const app = await createApp({
       ingestUrl: process.env.ORIEL_INGEST_URL ?? 'http://localhost:8080',
       grpcUrl: process.env.ORIEL_GRPC_URL ?? 'localhost:50051',
       trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
+      selfProject: process.env.SELF_PROJECT ? { id: process.env.SELF_PROJECT, access: process.env.SELF_PROJECT_ACCESS === 'all' ? 'all' : 'first' } : undefined,
       limits: { signupsPerHour: Number(process.env.SIGNUPS_PER_HOUR ?? 10), signinsPerMinute: Number(process.env.SIGNINS_PER_MINUTE ?? 20) },
     },
   },

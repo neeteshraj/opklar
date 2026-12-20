@@ -76,6 +76,7 @@ export class AuthService {
     if (!(await this.settings()).signup) throw fail(403, 'sign-up is closed on this server; ask an owner for access')
     if ((await this.repo.hit(`signup:ip:${ip}`, 3600)) > this.config.limits.signupsPerHour) throw fail(429, 'too many sign-ups from this address; try again later')
     this.checkStrength(input.password, input.email)
+    const first = (await this.repo.userCount()) === 0
     const id = randomUUID()
     if (!(await this.repo.claimEmail(input.email, id))) throw fail(409, 'an account with this email already exists; sign in instead')
     try {
@@ -84,6 +85,9 @@ export class AuthService {
       const project = await this.createProject(id, input.project ?? `${input.name}'s project`)
       // The first keys a project needs: one to send telemetry, one to read it programmatically.
       const keys = [await this.createKey(project.id, id, 'Default ingest key', 'ingest'), await this.createKey(project.id, id, 'Default query key', 'query')]
+      // Oriel's own telemetry, live from the start: for the instance's owner (or everyone, where configured).
+      const self = this.config.selfProject
+      if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id)
       return { user, project, keys, token: await this.startSession(id) }
     } catch (err) {
       await this.repo.releaseEmail(input.email)
@@ -147,7 +151,7 @@ export class AuthService {
   }
 
   async renameProject(userId: string, projectId: string, name: string) {
-    await this.assertMember(projectId, userId)
+    await this.assertManageable(projectId, userId)
     await this.repo.renameProject(projectId, name)
   }
 
@@ -158,7 +162,7 @@ export class AuthService {
 
   /** A new key; its secret is in this answer only. */
   async createKey(projectId: string, userId: string, name: string, scope: 'ingest' | 'query') {
-    await this.assertMember(projectId, userId)
+    await this.assertManageable(projectId, userId)
     if ((await this.repo.keys(projectId)).length >= MAX_KEYS) throw fail(400, `at most ${MAX_KEYS} keys per project`)
     const secret = `oriel_${scope}_${randomBytes(24).toString('base64url')}`
     const digest = sha256(secret)
@@ -169,10 +173,16 @@ export class AuthService {
 
   /** Revokes a key. Services that cached it stop accepting it within 10 seconds. */
   async revokeKey(userId: string, projectId: string, keyId: string) {
-    await this.assertMember(projectId, userId)
+    await this.assertManageable(projectId, userId)
     const key = (await this.repo.keys(projectId)).find((k) => k.id === keyId)
     if (!key) throw fail(404, 'no such key in this project')
     await this.repo.deleteKey(projectId, key.digest, key.scope)
+  }
+
+  /** For changes (renaming, keys): a member, and not the server's own project, which is read-only. */
+  async assertManageable(projectId: string, userId: string) {
+    await this.assertMember(projectId, userId)
+    if ((await this.repo.projectKind(projectId)) === 'self') throw fail(403, "the server's own project is read-only")
   }
 
   /** 404, not 403: whether a project you cannot see exists is not yours to know. */

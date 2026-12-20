@@ -60,7 +60,14 @@ test('sign-up: an account, its project and keys, a hardened session cookie; the 
   // The same address, in any case, cannot sign up twice.
   assert.equal((await call('POST', '/v1/auth/signup', { body: { name: 'G', email: `GRACE-${run}@example.com`, password: PASSWORD } })).status, 409)
   const me = await call('GET', '/v1/auth/me', { cookie: cookieOf(res) })
-  assert.deepEqual([me.status, me.body.user.name, me.body.projects.length], [200, 'Grace', 1])
+  // Its own project; locally also the server's own telemetry (kind "self"), which is not its to manage.
+  assert.deepEqual([me.status, me.body.user.name, me.body.projects.filter((p: any) => p.kind !== 'self').length], [200, 'Grace', 1])
+  const self = me.body.projects.find((p: any) => p.kind === 'self')
+  if (self) {
+    // Seen, not managed: no keys, no renaming.
+    assert.equal((await call('POST', `/v1/projects/${self.id}/keys`, { cookie: cookieOf(res), body: { name: 'x', scope: 'query' } })).status, 403)
+    assert.equal((await call('PUT', `/v1/projects/${self.id}`, { cookie: cookieOf(res), body: { name: 'mine' } })).status, 403)
+  }
 })
 
 test('sign-up refuses weak passwords, bad input and extra fields (mass assignment)', async () => {

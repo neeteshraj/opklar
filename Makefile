@@ -3,7 +3,7 @@ COMPOSE := docker compose --profile observability
 CORE := ingestion-api stream-worker query-api
 # make up OBSERVABILITY=1 adds Grafana, Prometheus, Jaeger and the OpenTelemetry Collector.
 ifdef OBSERVABILITY
-UP := COMPOSE_PROFILES=observability OTEL_EXPORTER=otlp docker compose up -d --build --wait --remove-orphans $(CORE) otel-collector jaeger prometheus grafana
+UP := COMPOSE_PROFILES=observability OTEL_ENDPOINT=http://otel-collector:4318 docker compose up -d --build --wait --remove-orphans $(CORE) otel-collector jaeger prometheus grafana
 else
 UP := docker compose up -d --build --wait --remove-orphans $(CORE)
 endif

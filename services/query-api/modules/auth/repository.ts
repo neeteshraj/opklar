@@ -68,10 +68,23 @@ export class AccountRepository {
   async createProject(project: Project, ownerId: string) {
     await this.redis.multi().hset(`project:${project.id}`, project).sadd(`project:${project.id}:members`, ownerId).sadd(`user:${ownerId}:projects`, project.id).exec()
   }
+  /** Adds a user to a project, creating the project if it does not exist yet. */
+  async joinProject(project: Project, userId: string) {
+    await this.redis.hsetnx(`project:${project.id}`, 'id', project.id)
+    await this.redis.multi().hsetnx(`project:${project.id}`, 'name', project.name).hsetnx(`project:${project.id}`, 'created_at', project.created_at).hsetnx(`project:${project.id}`, 'kind', project.kind ?? '').sadd(`project:${project.id}:members`, userId).sadd(`user:${userId}:projects`, project.id).exec()
+  }
+
   async projectsOf(userId: string): Promise<Project[]> {
     const ids = await this.redis.smembers(`user:${userId}:projects`)
     const all = await Promise.all(ids.map((id) => this.redis.hgetall(`project:${id}`)))
-    return all.filter((p) => p.id).map((p) => p as Project).sort((a, b) => a.created_at.localeCompare(b.created_at))
+    // Your own projects first, oldest first; the server's own telemetry last.
+    return all
+      .filter((p) => p.id)
+      .map((p) => ({ ...p, kind: p.kind || undefined }) as Project)
+      .sort((a, b) => Number(a.kind === 'self') - Number(b.kind === 'self') || a.created_at.localeCompare(b.created_at))
+  }
+  async projectKind(projectId: string) {
+    return (await this.redis.hget(`project:${projectId}`, 'kind')) || undefined
   }
   async isMember(projectId: string, userId: string) {
     return (await this.redis.sismember(`project:${projectId}:members`, userId)) === 1

@@ -2,10 +2,14 @@ name: oriel
 
 # Local development and evaluation only: single nodes, default credentials, no TLS.
 # Telemetry export is off unless observability is on: make up OBSERVABILITY=1.
+# Oriel monitors itself: its services send their own traces and metrics to its own ingestion API, into
+# the "Oriel (this server)" project. OBSERVABILITY=1 sends them to the Collector (Grafana, Jaeger) instead.
 x-otel: &otel
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-  OTEL_TRACES_EXPORTER: ${OTEL_EXPORTER:-none}
-  OTEL_METRICS_EXPORTER: ${OTEL_EXPORTER:-none}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT:-http://ingestion-api:8080}
+  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=oriel-self-ingest-key
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_EXPORTER: ${OTEL_EXPORTER:-otlp}
+  OTEL_METRICS_EXPORTER: ${OTEL_EXPORTER:-otlp}
   OTEL_METRIC_EXPORT_INTERVAL: 5000
   OTEL_LOGS_EXPORTER: none
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
@@ -82,7 +86,7 @@ services:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
-      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo,ingest:test-ingest-key:e2e,query:test-query-key:e2e,ingest:load-ingest-key:load,query:load-query-key:load
+      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo,ingest:test-ingest-key:e2e,query:test-query-key:e2e,ingest:load-ingest-key:load,query:load-query-key:load,ingest:oriel-self-ingest-key:oriel-self
     depends_on:
       redpanda: { condition: service_healthy }
       clickhouse: { condition: service_healthy }
@@ -133,6 +137,9 @@ services:
       ORIEL_PUBLIC_URL: http://localhost:8081
       # Accounts: anyone may sign up locally; plain HTTP, so the session cookie cannot be Secure here.
       SIGNUP: open
+      # Every local account sees Oriel's own telemetry; a production chart gives it to the first account only.
+      SELF_PROJECT: oriel-self
+      SELF_PROJECT_ACCESS: all
       COOKIE_SECURE: "false"
       # Every test run signs up accounts from this one machine; production keeps the defaults (10 and 20).
       SIGNUPS_PER_HOUR: "500"
