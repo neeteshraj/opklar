@@ -1,17 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, WhereChips } from '@/components/kit'
-import { GroupBy, MetricView } from '@/components/metric-chart'
+import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
+import { MetricView, queryLabel } from '@/components/metric-chart'
+import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   type AlertChannel,
   type AlertCondition,
@@ -22,11 +22,10 @@ import {
   type AlertState,
   api,
   type MetricInfo,
-  type MetricKeys,
+  type PanelQuery,
   useApi,
 } from '@/lib/api'
 import { ago, clock, metricFormat } from '@/lib/format'
-import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 const STATE: Record<AlertResult['state'] | 'disabled', { label: string; className: string }> = {
@@ -41,8 +40,23 @@ function StatePill({ state }: { state: keyof typeof STATE }) {
 }
 const stateOf = (r: AlertRule): keyof typeof STATE => (!r.enabled ? 'disabled' : (r.state?.state ?? 'ok'))
 
+/** What a rule watches, in a line: "p95(http.server.request.duration)", "p95 latency · checkout". */
+const describeQuery = (q: PanelQuery) => (q.source === 'metrics' ? (q.agg ? `${q.agg}(${q.metric})` : q.metric) : queryLabel(q))
+
+/** Units of trace and log measures, as their series endpoints report them. */
+const TRACE_UNITS: Record<string, string> = { rate: '{request}/s', errors: '{error}/s', error_rate: '1' }
+/** How to print a rule's values (thresholds, breaches), from its query and, for a metric, its unit. */
+function formatOf(q: PanelQuery, metricUnit?: string) {
+  if (q.source === 'metrics') return metricFormat(metricUnit ?? '', q.agg ?? '')
+  if (q.source === 'traces') return metricFormat(TRACE_UNITS[q.measure] ?? 'ms', q.measure)
+  if (q.source === 'exceptions') return metricFormat(q.measure === 'rate' ? '{exception}/s' : '{exception}', q.measure)
+  return metricFormat(q.measure === 'rate' ? '{log}/s' : '{log}', q.measure)
+}
+
 /** "above 0.5 · last over 5m", in words a person would use. */
 export function conditionText(c: AlertCondition, format: (v: number) => string = String) {
+  if (c.type === 'new') return `a new exception · within ${c.window_minutes}m`
+  if (c.type === 'regression') return `a resolved exception again · within ${c.window_minutes}m`
   return c.type === 'threshold'
     ? `${c.op} ${format(c.threshold)} · ${c.reduce} over ${c.window_minutes}m`
     : `${c.direction === 'both' ? 'unusual' : `unusually ${c.direction === 'above' ? 'high' : 'low'}`} (${c.sensitivity}σ vs ${c.baseline_hours}h) · ${c.reduce} over ${c.window_minutes}m`
@@ -82,7 +96,7 @@ export function AlertsPage() {
               columns={[
                 { key: 'state', header: 'State', cell: (r) => <StatePill state={stateOf(r)} />, sort: (r) => ['firing', 'nodata', 'ok', 'disabled'].indexOf(stateOf(r)) },
                 { key: 'name', header: 'Rule', cell: (r) => <span className="font-medium">{r.name}</span>, sort: (r) => r.name.toLowerCase() },
-                { key: 'metric', header: 'Metric', cell: (r) => <span className="num text-muted-foreground">{r.query.agg ? `${r.query.agg}(${r.query.metric})` : r.query.metric}</span> },
+                { key: 'query', header: 'Watches', cell: (r) => <span className="num text-muted-foreground">{describeQuery(r.query)}</span> },
                 { key: 'condition', header: 'Condition', cell: (r) => <span className="text-muted-foreground">{conditionText(r.condition)}</span> },
                 { key: 'since', header: 'Since', align: 'right', cell: (r) => <span className="text-muted-foreground">{r.enabled && r.state ? ago(r.state.since) : '–'}</span>, sort: (r) => r.state?.since ?? '' },
               ]}
@@ -111,8 +125,8 @@ export function AlertPage() {
   const r = rule.data
   if (!r) return rule.error ? <div className="p-4"><ErrorBox error={rule.error} /></div> : <Loading />
 
-  const info = catalog.data?.metrics.find((m) => m.metric === r.query.metric)
-  const format = metricFormat(info?.unit ?? '', r.query.agg ?? '')
+  const q = r.query
+  const format = formatOf(q, q.source === 'metrics' ? catalog.data?.metrics.find((m) => m.metric === q.metric)?.unit : undefined)
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: [path] })
     queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })
@@ -168,7 +182,7 @@ export function AlertPage() {
         <Panel bodyClassName="grid gap-2 p-3 text-[12.5px] sm:grid-cols-[120px_1fr]">
           <Fact label="Now">{r.enabled ? (r.state?.message ?? 'Waiting for the first evaluation') : 'Turned off: not evaluated, never notifies'}</Fact>
           {r.enabled && r.state && <Fact label="Since">{`${clock(r.state.since)} (${ago(r.state.since)}), checked ${ago(r.state.evaluated_at)}`}</Fact>}
-          <Fact label="Query"><span className="num">{r.query.agg ? `${r.query.agg}(${r.query.metric})` : r.query.metric}{r.query.group_by?.length ? ` by ${r.query.group_by.join(', ')}` : ''}{r.query.where?.length ? ` where ${r.query.where.join(', ')}` : ''}</span></Fact>
+          <Fact label="Query"><span className="num">{describeQuery(q)}{[q.group_by ?? []].flat().length ? ` by ${[q.group_by].flat().join(', ')}` : ''}{'where' in q && q.where?.length ? ` where ${q.where.join(', ')}` : ''}</span></Fact>
           <Fact label="Condition">{conditionText(r.condition, (v) => format(v))}</Fact>
           <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => (c.type === 'email' ? `Email ${c.to.join(', ')}` : `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`)).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
@@ -237,10 +251,37 @@ function EventList({ events, names }: { events: AlertEvent[]; names?: Map<string
 }
 
 type Draft = Omit<AlertSpec, 'description'> & { description?: string }
-const THRESHOLD: AlertCondition = { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 0 }
-const ANOMALY: AlertCondition = { type: 'anomaly', reduce: 'avg', window_minutes: 10, direction: 'both', sensitivity: 3, baseline_hours: 6 }
-function draftFrom(s: { metric?: string; agg?: string; group_by?: string[]; where?: string[] }): Draft {
-  return { name: s.metric ? `${s.metric} alert` : '', enabled: true, query: { source: 'metrics', metric: s.metric ?? '', agg: s.agg, group_by: s.group_by, where: s.where }, condition: THRESHOLD, channels: [] }
+const THRESHOLD: Extract<AlertCondition, { type: 'threshold' }> = { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 0 }
+const ANOMALY: Extract<AlertCondition, { type: 'anomaly' }> = { type: 'anomaly', reduce: 'avg', window_minutes: 10, direction: 'both', sensitivity: 3, baseline_hours: 6 }
+/** What switching an alert's source starts from: the common case for each. */
+const ALERT_START: Record<PanelQuery['source'], PanelQuery> = {
+  ...START,
+  traces: { source: 'traces', measure: 'p95', group_by: 'service' },
+  logs: { source: 'logs', measure: 'count', level: ['error'] },
+  exceptions: { source: 'exceptions', measure: 'count', origin: true },
+}
+function draftFrom(s: { query?: PanelQuery; name?: string; metric?: string; agg?: string; group_by?: string[]; where?: string[] }): Draft {
+  const query: PanelQuery = s.query ?? { source: 'metrics', metric: s.metric ?? '', agg: s.agg, group_by: s.group_by, where: s.where }
+  // Counting logs: the total in the window is what people mean by "more than 10 errors".
+  const condition = startCondition(query)
+  return { name: s.name ?? (query.source === 'metrics' && query.metric ? `${query.metric} alert` : ''), enabled: true, query, condition, channels: [] }
+}
+
+/** The condition a source starts with: a new exception for exceptions, else a threshold, summed for counts. */
+function startCondition(q: PanelQuery, window_minutes = 5): AlertCondition {
+  // One group: whenever it happens. Otherwise: whenever a new kind of exception appears.
+  if (q.source === 'exceptions') return q.fingerprint ? { ...THRESHOLD, window_minutes, reduce: 'sum', threshold: 0 } : { type: 'new', window_minutes }
+  return { ...THRESHOLD, window_minutes, reduce: q.source === 'logs' && q.measure === 'count' ? 'sum' : 'avg' }
+}
+
+/** What the threshold is measured in, for its label. */
+function thresholdUnit(q: PanelQuery, metricUnit: string | undefined, reduce?: string) {
+  // UCUM annotations name what is counted: {connection} -> connections.
+  if (q.source === 'metrics') return metricUnit?.replace(/^\{(.+)\}$/, '$1s')
+  if (q.source === 'traces') return q.measure === 'error_rate' ? 'a fraction: 0.05 is 5%' : q.measure.startsWith('p') ? 'ms' : 'per second'
+  if (q.measure === 'rate') return 'per second'
+  const what = q.source === 'logs' ? 'logs' : 'exceptions'
+  return reduce === 'sum' ? `${what} in the window` : `${what} per bucket`
 }
 
 function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: string; onClose: () => void; onSaved: (r: AlertRule) => void }) {
@@ -249,29 +290,31 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
   const catalog = useApi<{ metrics: MetricInfo[] }>('/v1/metrics')
   // Says whether this server can send email.
   const rules = useApi<{ email: boolean }>('/v1/alerts')
-  const info = catalog.data?.metrics.find((m) => m.metric === d.query.metric)
-  const agg = info && d.query.agg && info.aggregations.includes(d.query.agg) ? d.query.agg : info?.aggregations[0]
-  const keys = useApi<MetricKeys>(d.query.metric ? `/v1/metrics/${encodeURIComponent(d.query.metric)}/attributes` : null, { from: iso(range.from), to: iso(range.to) })
-  const spec = { ...d, name: d.name || 'preview', query: { ...d.query, agg } }
+  const q = d.query
+  const metricUnit = q.source === 'metrics' ? catalog.data?.metrics.find((m) => m.metric === q.metric)?.unit : undefined
+  const ready = isReady(q)
+  const spec = { ...d, name: d.name || 'preview' }
   // What the rule would say right now, refreshed as it is edited.
   const preview = useQuery({
     queryKey: ['alert-preview', spec],
     queryFn: () => api<AlertResult>('/v1/alerts/preview', {}, { method: 'POST', body: spec }),
-    enabled: !!d.query.metric,
+    enabled: ready,
     retry: false,
   })
   const [saving, setSaving] = useState(false)
-  const setQuery = (q: Partial<Draft['query']>) => setD((x) => ({ ...x, query: { ...x.query, ...q } }))
-  const setCond = (c: Partial<AlertCondition>) => setD((x) => ({ ...x, condition: { ...x.condition, ...c } as AlertCondition }))
-  useEffect(() => {
-    if (!d.query.metric && catalog.data?.metrics[0]) setQuery({ metric: catalog.data.metrics[0].metric })
-  }, [catalog.data])
+  const setQuery = (query: PanelQuery) =>
+    setD((x) => ({
+      ...x,
+      query,
+      // A new source starts with the reduce that suits it.
+      condition: query.source === x.query.source ? x.condition : startCondition(query, x.condition.window_minutes),
+    }))
+  const setCond = (c: object) => setD((x) => ({ ...x, condition: { ...x.condition, ...c } as AlertCondition }))
   const c = d.condition
   const save = async () => {
     setSaving(true)
     try {
-      const body = { ...d, query: { ...d.query, agg } }
-      const saved = await api<AlertRule>(id ? `/v1/alerts/${id}` : '/v1/alerts', {}, { method: id ? 'PUT' : 'POST', body })
+      const saved = await api<AlertRule>(id ? `/v1/alerts/${id}` : '/v1/alerts', {}, { method: id ? 'PUT' : 'POST', body: d })
       toast.success(id ? 'Rule saved' : 'Rule created: checked every minute')
       onSaved(saved)
     } catch (err) {
@@ -285,65 +328,65 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
       <Input type="number" inputMode="decimal" value={Number.isFinite(value) ? value : ''} onChange={(e) => set(e.target.valueAsNumber)} className="num h-8 w-28 rounded-md text-[12.5px]" {...props} />
     </Field>
   )
+  const groups = [q.group_by ?? []].flat()
+  const unit = thresholdUnit(q, metricUnit, 'reduce' in c ? c.reduce : undefined)
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{id ? 'Edit alert rule' : 'New alert rule'}</DialogTitle>
-          <DialogDescription>Checked every minute. Notifications go out when the rule starts firing and when it resolves.</DialogDescription>
+          <DialogDescription>On a metric, requests and latency from traces, a count of logs, or exceptions. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name">
             <Input value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Checkout latency too high" className="h-8 rounded-md text-[12.5px]" maxLength={200} />
           </Field>
-          <Field label="Metric">
-            <Select value={d.query.metric} onValueChange={(metric) => setQuery({ metric, agg: undefined, group_by: undefined })}>
-              <SelectTrigger className="num h-8 w-full rounded-md text-[12.5px]" aria-label="Metric">
-                <SelectValue placeholder={catalog.isLoading ? 'Loading…' : 'No metrics yet'} />
-              </SelectTrigger>
-              <SelectContent>
-                {(catalog.data?.metrics ?? []).map((m) => (
-                  <SelectItem key={m.metric} value={m.metric} className="num text-[12.5px]">
-                    {m.metric}
-                    <span className="ml-2 font-sans text-[11px] text-faint">{m.kind}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {info && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Segmented label="Aggregation" value={agg ?? ''} onChange={(a) => setQuery({ agg: a })} options={info.aggregations.map((a) => ({ value: a, label: a }))} />
-              <GroupBy keys={keys.data?.keys ?? []} value={d.query.group_by ?? []} onChange={(g) => setQuery({ group_by: g.length ? g : undefined })} />
-              <WhereChips where={d.query.where ?? []} onChange={(w) => setQuery({ where: w.length ? w : undefined })} />
-            </div>
-          )}
-          {!!d.query.group_by?.length && <p className="-mt-2 text-[11.5px] text-faint">Each {d.query.group_by.join(' and ')} is judged on its own; the rule fires if any of them breaches.</p>}
+          <QueryEditor query={q} range={range} onChange={setQuery} start={ALERT_START} />
+          {groups.length > 0 && <p className="-mt-2 text-[11.5px] text-faint">Each {groups.join(' and ')} is judged on its own; the rule fires if any of them breaches.</p>}
 
           <div className="grid gap-3 rounded-md border p-3">
             <Segmented
               label="Condition"
               value={c.type}
-              onChange={(t) => setD({ ...d, condition: t === 'threshold' ? { ...THRESHOLD, reduce: c.reduce } : { ...ANOMALY, reduce: c.reduce } })}
+              onChange={(t) =>
+                setD({
+                  ...d,
+                  condition:
+                    t === 'threshold'
+                      ? { ...THRESHOLD, reduce: 'reduce' in c ? c.reduce : 'sum' }
+                      : t === 'anomaly'
+                        ? { ...ANOMALY, reduce: 'reduce' in c ? c.reduce : 'avg' }
+                        : { type: t, window_minutes: c.window_minutes },
+                })
+              }
               options={[
                 { value: 'threshold', label: 'Threshold' },
                 { value: 'anomaly', label: 'Anomaly' },
+                ...(q.source === 'exceptions'
+                  ? [
+                      { value: 'new' as const, label: 'New exception' },
+                      { value: 'regression' as const, label: 'Regression' },
+                    ]
+                  : []),
               ]}
             />
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="Take the">
-                <Segmented label="Reduce" value={c.reduce} onChange={(reduce) => setCond({ reduce })} options={(['avg', 'max', 'min', 'last'] as const).map((v) => ({ value: v, label: v }))} />
-              </Field>
-              {num('Over minutes', c.window_minutes, (window_minutes) => setCond({ window_minutes }), { min: 1, max: c.type === 'anomaly' ? 120 : 1440 })}
-              {c.type === 'threshold' ? (
+              {(c.type === 'threshold' || c.type === 'anomaly') && (
+                <Field label="Take the">
+                  <Segmented label="Reduce" value={c.reduce} onChange={(reduce) => setCond({ reduce })} options={(['avg', 'max', 'min', 'last', 'sum'] as const).map((v) => ({ value: v, label: v }))} />
+                </Field>
+              )}
+              {num(c.type === 'new' || c.type === 'regression' ? 'Within minutes' : 'Over minutes', c.window_minutes, (window_minutes) => setCond({ window_minutes }), { min: 1, max: c.type === 'anomaly' ? 120 : 1440 })}
+              {c.type === 'threshold' && (
                 <>
                   <Field label="Fire when">
                     <Segmented label="Direction" value={c.op} onChange={(op) => setCond({ op })} options={[{ value: 'above', label: 'above' }, { value: 'below', label: 'below' }]} />
                   </Field>
-                  {num(info?.unit ? `Threshold (${info.unit})` : 'Threshold', c.threshold, (threshold) => setCond({ threshold }), { step: 0.001 })}
+                  {num(unit ? `Threshold (${unit})` : 'Threshold', c.threshold, (threshold) => setCond({ threshold }), { step: 0.001 })}
                 </>
-              ) : (
+              )}
+              {c.type === 'anomaly' && (
                 <>
                   <Field label="Fire when">
                     <Segmented label="Direction" value={c.direction} onChange={(direction) => setCond({ direction })} options={[{ value: 'both', label: 'unusual' }, { value: 'above', label: 'high' }, { value: 'below', label: 'low' }]} />
@@ -352,6 +395,8 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
                   {num('Against hours', c.baseline_hours, (baseline_hours) => setCond({ baseline_hours }), { min: 1, max: 24 })}
                 </>
               )}
+              {c.type === 'new' && <p className="pb-2 text-[12px] text-muted-foreground">Fires when an exception group never seen before appears, and again for each further one.</p>}
+              {c.type === 'regression' && <p className="pb-2 text-[12px] text-muted-foreground">Fires when a group you marked resolved happens again.</p>}
             </div>
             <PreviewLine result={preview.data} error={preview.error} loading={preview.isFetching} />
           </div>
@@ -378,7 +423,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" disabled={saving || !d.name.trim() || !d.query.metric} onClick={save}>{id ? 'Save rule' : 'Create rule'}</Button>
+          <Button size="sm" disabled={saving || !d.name.trim() || !ready} onClick={save}>{id ? 'Save rule' : 'Create rule'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -435,14 +480,5 @@ function PreviewLine({ result, error, loading }: { result?: AlertResult; error: 
         {result.message}
       </span>
     </p>
-  )
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1">
-      <span className="text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{label}</span>
-      {children}
-    </div>
   )
 }

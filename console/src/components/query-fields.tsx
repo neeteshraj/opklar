@@ -1,0 +1,289 @@
+// The fields that define a query, for each source: a metric, a trace measure, or a count of logs. Used by
+// dashboard panels and alert rules, which hold the same queries.
+import { ChevronDown } from 'lucide-react'
+import { type ReactNode, useEffect, useState } from 'react'
+import { Segmented, WhereChips } from '@/components/kit'
+import { GroupBy } from '@/components/metric-chart'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  type ExceptionPanelQuery,
+  type LogFacets,
+  type LogPanelQuery,
+  type MetricInfo,
+  type MetricKeys,
+  type MetricPanelQuery,
+  type PanelQuery,
+  type ServiceSummary,
+  type TraceMeasure,
+  type TracePanelQuery,
+  useApi,
+} from '@/lib/api'
+import { iso } from '@/lib/time'
+
+export const SOURCES: { value: PanelQuery['source']; label: string }[] = [
+  { value: 'metrics', label: 'Metrics' },
+  { value: 'traces', label: 'Traces' },
+  { value: 'logs', label: 'Logs' },
+  { value: 'exceptions', label: 'Exceptions' },
+]
+/** What a panel starts with when its source is picked. */
+export const START: Record<PanelQuery['source'], PanelQuery> = {
+  metrics: { source: 'metrics', metric: '' },
+  traces: { source: 'traces', measure: 'p95', group_by: 'service' },
+  logs: { source: 'logs', measure: 'count', group_by: 'level' },
+  exceptions: { source: 'exceptions', measure: 'count', group_by: 'type' },
+}
+
+/** Whether a query is complete enough to run: a metric needs its name and aggregation. */
+export const isReady = (q: PanelQuery) => q.source !== 'metrics' || (!!q.metric && !!q.agg)
+
+/** The source switch and that source's fields. Switching source starts from `start`. */
+export function QueryEditor({
+  query,
+  range,
+  onChange,
+  start = START,
+}: { query: PanelQuery; range: { from: number; to: number }; onChange: (q: PanelQuery) => void; start?: Record<PanelQuery['source'], PanelQuery> }) {
+  return (
+    <>
+      <Field label="Source">
+        <Segmented label="Source" value={query.source} onChange={(source) => onChange(start[source])} options={SOURCES} />
+      </Field>
+      {query.source === 'metrics' && <MetricFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'traces' && <TraceFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'logs' && <LogFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'exceptions' && <ExceptionFields query={query} range={range} onChange={onChange} />}
+    </>
+  )
+}
+
+type FieldsProps<Q> = { query: Q; range: { from: number; to: number }; onChange: (q: Q) => void }
+// Segmented controls need a value for "none"; the query leaves the field out.
+const orNone = <T extends string>(v: T | '') => (v === '' ? undefined : v)
+
+function MetricFields({ query: q, range, onChange }: FieldsProps<MetricPanelQuery>) {
+  const catalog = useApi<{ metrics: MetricInfo[] }>('/v1/metrics')
+  const info = catalog.data?.metrics.find((m) => m.metric === q.metric)
+  const keys = useApi<MetricKeys>(q.metric ? `/v1/metrics/${encodeURIComponent(q.metric)}/attributes` : null, { from: iso(range.from), to: iso(range.to) })
+  // A new panel opens on the first metric, and a metric starts on its default aggregation, so the preview has something to show.
+  useEffect(() => {
+    if (!q.metric && catalog.data?.metrics[0]) onChange({ ...q, metric: catalog.data.metrics[0].metric })
+    else if (info && !(q.agg && info.aggregations.includes(q.agg))) onChange({ ...q, agg: info.aggregations[0] })
+  }, [catalog.data, info, q.metric, q.agg])
+  return (
+    <>
+      <Field label="Metric">
+        <Select value={q.metric} onValueChange={(metric) => onChange({ source: 'metrics', metric })}>
+          <SelectTrigger className="num h-8 w-full rounded-md text-[12.5px]" aria-label="Metric">
+            <SelectValue placeholder={catalog.isLoading ? 'Loading…' : 'No metrics yet'} />
+          </SelectTrigger>
+          <SelectContent>
+            {(catalog.data?.metrics ?? []).map((m) => (
+              <SelectItem key={m.metric} value={m.metric} className="num text-[12.5px]">
+                {m.metric}
+                <span className="ml-2 font-sans text-[11px] text-faint">{m.kind}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      {info && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented label="Aggregation" value={q.agg ?? ''} onChange={(agg) => onChange({ ...q, agg })} options={info.aggregations.map((a) => ({ value: a, label: a }))} />
+          <GroupBy keys={keys.data?.keys ?? []} value={q.group_by ?? []} onChange={(g) => onChange({ ...q, group_by: g.length ? g : undefined })} />
+          <WhereChips where={q.where ?? []} onChange={(w) => onChange({ ...q, where: w.length ? w : undefined })} />
+        </div>
+      )}
+    </>
+  )
+}
+
+const TRACE_MEASURES: { value: TraceMeasure; label: string }[] = [
+  { value: 'rate', label: 'Requests/s' },
+  { value: 'errors', label: 'Errors/s' },
+  { value: 'error_rate', label: 'Error rate' },
+  { value: 'p50', label: 'p50' },
+  { value: 'p95', label: 'p95' },
+  { value: 'p99', label: 'p99' },
+]
+
+function TraceFields({ query: q, range, onChange }: FieldsProps<TracePanelQuery>) {
+  const services = useApi<{ services: ServiceSummary[] }>('/v1/services', { from: iso(range.from), to: iso(range.to) })
+  return (
+    <>
+      <Field label="Measure">
+        <Segmented label="Measure" value={q.measure} onChange={(measure) => onChange({ ...q, measure })} options={TRACE_MEASURES} />
+      </Field>
+      <div className="flex flex-wrap items-end gap-2">
+        <MultiPick label="Services" all="all services" options={(services.data?.services ?? []).map((s) => s.service)} value={q.service ?? []} onChange={(service) => onChange({ ...q, service: service.length ? service : undefined })} />
+        <Input
+          value={q.operation ?? ''}
+          onChange={(e) => onChange({ ...q, operation: e.target.value || undefined })}
+          placeholder="Operation, e.g. POST /checkout"
+          aria-label="Operation"
+          className="num h-8 w-56 rounded-md text-[12px]"
+        />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'service', label: 'By service' },
+            { value: 'operation', label: 'By operation' },
+          ]}
+        />
+        <Segmented
+          label="Spans"
+          value={q.kind ?? 'entry'}
+          onChange={(kind) => onChange({ ...q, kind: kind === 'entry' ? undefined : kind })}
+          options={[
+            { value: 'entry', label: 'Requests received' },
+            { value: 'all', label: 'All spans' },
+          ]}
+        />
+      </div>
+      <WhereChips where={q.where ?? []} onChange={(w) => onChange({ ...q, where: w.length ? w : undefined })} />
+    </>
+  )
+}
+
+const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace']
+
+function LogFields({ query: q, range, onChange }: FieldsProps<LogPanelQuery>) {
+  const facets = useApi<LogFacets>('/v1/logs/facets', { from: iso(range.from), to: iso(range.to) })
+  const [text, setText] = useState(q.q ?? '')
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented
+          label="Measure"
+          value={q.measure}
+          onChange={(measure) => onChange({ ...q, measure })}
+          options={[
+            { value: 'count', label: 'Count' },
+            { value: 'rate', label: 'Per second' },
+          ]}
+        />
+        <MultiPick label="Levels" all="all levels" options={LEVELS} value={q.level ?? []} onChange={(level) => onChange({ ...q, level: level.length ? level : undefined })} />
+        <MultiPick label="Services" all="all services" options={(facets.data?.services ?? []).map((s) => s.value)} value={q.service ?? []} onChange={(service) => onChange({ ...q, service: service.length ? service : undefined })} />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'level', label: 'By level' },
+            { value: 'service', label: 'By service' },
+          ]}
+        />
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onChange({ ...q, q: text.trim() || undefined })
+        }}
+      >
+        <Input value={text} onChange={(e) => setText(e.target.value)} onBlur={() => onChange({ ...q, q: text.trim() || undefined })} placeholder="Only logs containing this text (Enter to apply)" aria-label="Log text" className="num h-8 rounded-md text-[12px]" />
+      </form>
+      <WhereChips where={q.where ?? []} onChange={(w) => onChange({ ...q, where: w.length ? w : undefined })} />
+    </>
+  )
+}
+
+function ExceptionFields({ query: q, range, onChange }: FieldsProps<ExceptionPanelQuery>) {
+  const services = useApi<{ services: ServiceSummary[] }>('/v1/services', { from: iso(range.from), to: iso(range.to) })
+  const [type, setType] = useState(q.type ?? '')
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented
+          label="Measure"
+          value={q.measure}
+          onChange={(measure) => onChange({ ...q, measure })}
+          options={[
+            { value: 'count', label: 'Count' },
+            { value: 'rate', label: 'Per second' },
+          ]}
+        />
+        <MultiPick label="Services" all="all services" options={(services.data?.services ?? []).map((s) => s.service)} value={q.service ?? []} onChange={(service) => onChange({ ...q, service: service.length ? service : undefined })} />
+        <Input
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+          onBlur={() => onChange({ ...q, type: type.trim() || undefined })}
+          onKeyDown={(e) => e.key === 'Enter' && onChange({ ...q, type: type.trim() || undefined })}
+          placeholder="Exception type, e.g. TimeoutError"
+          aria-label="Exception type"
+          className="num h-8 w-56 rounded-md text-[12px]"
+        />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'type', label: 'By type' },
+            { value: 'service', label: 'By service' },
+            { value: 'group', label: 'By group' },
+          ]}
+        />
+      </div>
+      <label className="flex w-fit cursor-pointer items-center gap-2 text-[12px]" title="Leave out the same failure recorded again by each caller it passed through">
+        <Checkbox checked={!!q.origin} onCheckedChange={(on) => onChange({ ...q, origin: on ? true : undefined })} />
+        Only where they started
+        {q.fingerprint && <span className="num text-faint">· one group ({q.fingerprint.slice(0, 8)}…)</span>}
+      </label>
+    </>
+  )
+}
+
+/** Pick any number of values; none picked means all. */
+function MultiPick({ label, all, options, value, onChange }: { label: string; all: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const shown = [...new Set([...value, ...options])]
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="h-8 max-w-72 gap-1.5 rounded-md text-[12px] font-normal">
+          <span className="text-muted-foreground">{label}</span>
+          <span className="num truncate">{value.length ? value.join(', ') : all}</span>
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 w-60 overflow-y-auto">
+        {shown.length === 0 && <div className="px-2 py-1.5 text-[12px] text-faint">Nothing in this time range</div>}
+        {shown.map((o) => (
+          <DropdownMenuCheckboxItem
+            key={o}
+            className="num text-[12px]"
+            checked={value.includes(o)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={(on) => onChange(on ? [...value, o] : value.filter((v) => v !== o))}
+          >
+            {o}
+          </DropdownMenuCheckboxItem>
+        ))}
+        {value.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-[12px]" onSelect={() => onChange([])}>
+              Clear: {all}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1">
+      <span className="text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{label}</span>
+      {children}
+    </div>
+  )
+}

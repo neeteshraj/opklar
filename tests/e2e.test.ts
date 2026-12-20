@@ -856,3 +856,145 @@ test('trace and log series for dashboard panels: rate, errors, latency, counts, 
   assert.equal((await save({ title: 'x', panels: [{ ...panels[0], query: { source: 'traces', measure: 'p42' } }] })).status, 400)
   assert.equal((await save({ title: 'x', panels: [{ ...panels[1], query: { source: 'logs', measure: 'count', level: ['loud'] } }] })).status, 400)
 })
+
+test('alerts on traces and logs: latency, error rate and log counts fire; a filling bucket does not', async () => {
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const svc = `alerting_${run}`
+  const ns = (ms: number) => String(BigInt(ms) * 1_000_000n)
+  // Requests two to three minutes ago, in complete minutes: 300 ms each, one in four failing.
+  const base = Math.floor((Date.now() - 3 * 60_000) / 60_000) * 60_000 + 5_000
+  const resourceSpans = Array.from({ length: 8 }, (_, i) => ({
+    resource: { attributes: [kv('service.name', svc)] },
+    scopeSpans: [{ spans: [{
+      traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'POST /pay', kind: 2,
+      startTimeUnixNano: ns(base + i * 1000), endTimeUnixNano: ns(base + i * 1000 + 300), status: { code: i % 4 === 0 ? 2 : 1 },
+    }] }],
+  }))
+  const resourceLogs = [{
+    resource: { attributes: [kv('service.name', svc)] },
+    scopeLogs: [{ logRecords: [17, 17, 17, 9].map((severityNumber, i) => ({ timeUnixNano: ns(base + i * 1000), severityNumber, body: { stringValue: `charge failed ${i}` } })) }],
+  }]
+  const post = (path: string, body: object) =>
+    fetch(`http://localhost:8080${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  assert.equal((await post('/v1/traces', { resourceSpans })).status, 200)
+  assert.equal((await post('/v1/logs', { resourceLogs })).status, 200)
+
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://localhost:8081${path}`, {
+      method,
+      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const threshold = (op: string, value: number, reduce = 'max', window_minutes = 10) => ({ type: 'threshold', reduce, window_minutes, op, threshold: value })
+  const preview = async (query: object, condition: object) => (await call('POST', '/v1/alerts/preview', { name: 'p', query, condition })).body
+  const latency = { source: 'traces', measure: 'p95', service: [svc] }
+
+  await eventually(async () => assert.equal((await preview(latency, threshold('above', 250))).state, 'firing'))
+  const slow = await preview(latency, threshold('above', 250))
+  assert.match(slow.message, new RegExp(`p95 latency of ${svc} above 250ms \\(max over 10m\\): all 30\\dms`))
+  assert.equal((await preview(latency, threshold('above', 400))).state, 'ok')
+  // The spans land in more than one batch: wait until all eight count.
+  await eventually(async () => {
+    const errorRate = await preview({ source: 'traces', measure: 'error_rate', service: [svc] }, threshold('above', 0.2))
+    assert.deepEqual([errorRate.state, errorRate.value], ['firing', 0.25])
+    assert.match(errorRate.message, /error rate of alerting_\w+ above 20%/)
+  })
+  // Requests/s below a floor: the minute still filling would read near zero; it is not judged, so no false alarm.
+  assert.equal((await preview({ source: 'traces', measure: 'rate', service: [svc] }, threshold('below', 0.001, 'min'))).state, 'ok')
+
+  const errorLogs = { source: 'logs', measure: 'count', level: ['error'], service: [svc] }
+  await eventually(async () => assert.equal((await preview(errorLogs, threshold('above', 2, 'sum'))).state, 'firing'))
+  const logs = await preview(errorLogs, threshold('above', 2, 'sum'))
+  assert.equal(logs.value, 3)
+  assert.match(logs.message, new RegExp(`error logs of ${svc} above 2 \\(sum over 10m\\): all 3`))
+  assert.equal((await preview(errorLogs, threshold('above', 3, 'sum'))).state, 'ok')
+  assert.equal((await preview({ ...errorLogs, q: 'charge failed 2' }, threshold('above', 0, 'sum'))).value, 1)
+  assert.equal((await preview({ source: 'logs', measure: 'count', service: [`nobody_${run}`] }, threshold('above', 0, 'sum'))).state, 'nodata')
+
+  // Saved, the evaluator fires it like any other rule.
+  const created = await call('POST', '/v1/alerts', { name: `Payment errors ${run}`, query: errorLogs, condition: threshold('above', 2, 'sum') })
+  assert.equal(created.status, 201)
+  await eventually(async () => assert.equal((await call('GET', `/v1/alerts/${created.body.id}`)).body.state?.state, 'firing'), 40_000)
+  assert.equal((await call('POST', '/v1/alerts', { name: 'x', query: { source: 'traces', measure: 'p42' }, condition: threshold('above', 1) })).status, 400)
+  assert.equal((await call('DELETE', `/v1/alerts/${created.body.id}`)).status, 204)
+})
+
+test('alerts on exceptions: counts over time, a new kind of exception, a regression after resolving', async () => {
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const svc = `exalert_${run}`
+  const type = `LedgerLockError${run}`
+  const ns = (ms: number) => String(BigInt(ms) * 1_000_000n)
+  const throwIt = (count: number, at: number) =>
+    fetch('http://localhost:8080/v1/traces', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+      body: JSON.stringify({ resourceSpans: Array.from({ length: count }, (_, i) => ({
+        resource: { attributes: [kv('service.name', svc)] },
+        scopeSpans: [{ spans: [{
+          traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'POST /ledger', kind: 2,
+          startTimeUnixNano: ns(at + i), endTimeUnixNano: ns(at + i + 5), status: { code: 2 },
+          events: [{ timeUnixNano: ns(at + i + 4), name: 'exception', attributes: [kv('exception.type', type), kv('exception.message', `lock ${i} held`), kv('exception.stacktrace', `${type}: lock held\n    at post (/srv/app/src/ledger.ts:${40 + i}:7)`)] }],
+        }] }],
+      })) }),
+    })
+  assert.equal((await throwIt(3, Date.now() - 90_000)).status, 200)
+
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://localhost:8081${path}`, {
+      method,
+      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const query = { source: 'exceptions', measure: 'count', service: [svc] }
+  const preview = async (condition: object, q: object = query) => (await call('POST', '/v1/alerts/preview', { name: 'p', query: q, condition })).body
+
+  // The series: three occurrences, one type.
+  await eventually(async () => {
+    const s = (await read(`/v1/exceptions/series?service=${svc}&group_by=type&from=${new Date(Date.now() - 600_000).toISOString()}`)).body
+    assert.deepEqual(s.series.map((x: any) => [x.labels.type, x.points.reduce((n: number, [, v]: [number, number]) => n + v, 0)]), [[type, 3]])
+    assert.equal(s.unit, '{exception}')
+  })
+  // Never seen before: a new exception.
+  const fresh = await preview({ type: 'new', window_minutes: 10 })
+  assert.equal(fresh.state, 'firing')
+  assert.match(fresh.message, new RegExp(`New exceptions of ${svc} in the last 10m: ${type} in ${svc} \\(3\\)`))
+  const fingerprint = fresh.breaches[0].labels.fingerprint
+  // Only where failures start: these spans have no failing children, so they count.
+  assert.equal((await preview({ type: 'new', window_minutes: 10 }, { ...query, origin: true })).state, 'firing')
+  // Older than the window: not new any more.
+  assert.equal((await preview({ type: 'new', window_minutes: 1 })).state, 'ok')
+  // More than two in five minutes, counted for this group alone.
+  const counted = await preview({ type: 'threshold', reduce: 'sum', window_minutes: 5, op: 'above', threshold: 2 }, { ...query, fingerprint })
+  assert.deepEqual([counted.state, counted.value], ['firing', 3])
+
+  // Resolved, then seen again: a regression.
+  assert.equal((await preview({ type: 'regression', window_minutes: 10 })).state, 'ok')
+  const status = await fetch(`http://localhost:8081/v1/exceptions/${fingerprint}/status`, { method: 'PUT', body: JSON.stringify({ status: 'resolved' }), headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' } })
+  assert.equal(status.status, 200)
+  await sleep(50)
+  assert.equal((await throwIt(1, Date.now())).status, 200)
+  await eventually(async () => {
+    const again = await preview({ type: 'regression', window_minutes: 10 })
+    assert.equal(again.state, 'firing')
+    assert.match(again.message, new RegExp(`Resolved exceptions happening again of ${svc} in the last 10m: ${type} in ${svc}`))
+  })
+
+  // New and regression conditions belong to exception queries only.
+  const rule = (q: object, condition: object) => call('POST', '/v1/alerts', { name: `x ${run}`, query: q, condition })
+  assert.equal((await rule({ source: 'logs', measure: 'count' }, { type: 'new', window_minutes: 5 })).status, 400)
+  const created = await rule(query, { type: 'new', window_minutes: 30 })
+  assert.equal(created.status, 201)
+  await eventually(async () => assert.equal((await call('GET', `/v1/alerts/${created.body.id}`)).body.state?.state, 'firing'), 40_000)
+  assert.equal((await call('DELETE', `/v1/alerts/${created.body.id}`)).status, 204)
+  // Dashboards take exception panels too.
+  const dash = await fetch('http://localhost:8081/v1/dashboards', {
+    method: 'POST',
+    body: JSON.stringify({ title: `Exceptions ${run}`, panels: [{ id: 'x', title: '', view: 'line', width: 6, query: { ...query, group_by: 'group', origin: true } }] }),
+    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+  })
+  assert.equal(dash.status, 201)
+})

@@ -33,7 +33,17 @@ const logQuerySchema = z.object({
   group_by: z.enum(['level', 'service']).optional(),
   where: filters,
 })
-export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema])
+/** How many exceptions happen; the same fields /v1/exceptions/series takes. */
+const exceptionQuerySchema = z.object({
+  source: z.literal('exceptions'),
+  measure: z.enum(['count', 'rate']),
+  service: services,
+  type: z.string().min(1).max(256).optional(),
+  fingerprint: z.string().regex(/^[0-9a-f]{16}$/).optional(),
+  origin: z.boolean().optional(),
+  group_by: z.enum(['service', 'type', 'group']).optional(),
+})
+export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema])
 export const panelSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   title: z.string().max(200),
@@ -50,3 +60,4 @@ export const dashboardSchema = z.object({
 })
 export type DashboardSpec = z.infer<typeof dashboardSchema>
 export type Panel = z.infer<typeof panelSchema>
+export type PanelQuery = z.infer<typeof panelQuerySchema>

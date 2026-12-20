@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { Shell } from '@/components/shell'
+import type { PanelQuery } from '@/lib/api'
 import { timeSearch } from '@/lib/time'
 import { AlertPage, AlertsPage } from '@/pages/alerts'
 import { DashboardPage, DashboardsPage } from '@/pages/dashboards'
@@ -72,7 +73,16 @@ export const alertsRoute = createRoute({
   path: '/alerts',
   component: AlertsPage,
   // create=true opens the rule editor, filled in from the rest (the Metrics explorer links here).
-  validateSearch: z.object({ create: z.boolean().optional().catch(undefined), metric: str, agg: str, group_by: list, where: list }),
+  validateSearch: z.object({
+    create: z.boolean().optional().catch(undefined),
+    // A whole query, from a dashboard panel; the metric fields below come from the Metrics explorer.
+    query: z.custom<PanelQuery>((v) => typeof v === 'object' && v !== null && ['metrics', 'traces', 'logs', 'exceptions'].includes((v as { source?: string }).source ?? '')).optional().catch(undefined),
+    name: str,
+    metric: str,
+    agg: str,
+    group_by: list,
+    where: list,
+  }),
 })
 const alert = createRoute({ getParentRoute: () => root, path: '/alerts/$id', component: AlertPage, validateSearch: timeSearch })
 export const exceptionsRoute = createRoute({

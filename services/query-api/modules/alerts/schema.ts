@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { metricQuerySchema } from '../dashboards/schema.ts'
+import { panelQuerySchema } from '../dashboards/schema.ts'
 
-const reduce = z.enum(['avg', 'max', 'min', 'last'])
+// sum: a total over the window, such as error logs in the last 5 minutes.
+const reduce = z.enum(['avg', 'max', 'min', 'last', 'sum'])
 export type Reduce = z.infer<typeof reduce>
 const window_minutes = z.number().int().min(1).max(1440)
 const conditionSchema = z.discriminatedUnion('type', [
@@ -15,6 +16,9 @@ const conditionSchema = z.discriminatedUnion('type', [
     sensitivity: z.number().min(1).max(10),
     baseline_hours: z.number().int().min(1).max(24),
   }),
+  // Exceptions only: a group never seen before appears, or a resolved group happens again.
+  z.object({ type: z.literal('new'), window_minutes }),
+  z.object({ type: z.literal('regression'), window_minutes }),
 ])
 const url = z.url({ protocol: /^https?$/ }).max(2048)
 export const channelSchema = z.discriminatedUnion('type', [
@@ -26,10 +30,13 @@ export const ruleSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).default(''),
   enabled: z.boolean().default(true),
-  // ponytail: metrics only; trace and log alerts would evaluate /v1/traces/series and /v1/logs/series the same way.
-  query: metricQuerySchema,
+  // A metric, trace or log query: the same ones dashboard panels hold.
+  query: panelQuerySchema,
   condition: conditionSchema,
   channels: z.array(channelSchema).max(10).default([]),
+}).refine((r) => !['new', 'regression'].includes(r.condition.type) || r.query.source === 'exceptions', {
+  path: ['condition', 'type'],
+  message: 'new and regression conditions need an exceptions query',
 })
 
 export type RuleSpec = z.infer<typeof ruleSchema>

@@ -3,7 +3,7 @@ import { chTime, type Db, iso } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
-import type { Decision, ListQuery, Status } from './schema.ts'
+import type { Decision, ExceptionFilters, ListQuery, SeriesQuery, Status } from './schema.ts'
 
 const STATES: Record<ListQuery['status'], Status[]> = {
   open: ['unresolved', 'regressed'],
@@ -154,5 +154,62 @@ export class ExceptionRepository extends BaseRepository {
 
   async setStatus(project: string, fp: string, status: Decision, at: number) {
     await this.insert('exception_status', [{ project_id: project, fingerprint: fp, status, updated_at: chTime(at) }])
+  }
+
+  /** Conditions and parameters for exception filters; `origin` needs the trace-wide origin flag, computed over the window. */
+  private filtered(project: string, w: Window, f: ExceptionFilters) {
+    const params: Record<string, unknown> = { project, from: w.from / 1000, to: w.to / 1000 }
+    const c = [SCOPE]
+    if (f.service?.length) {
+      c.push('service IN {services:Array(String)}')
+      params.services = f.service
+    }
+    if (f.type) {
+      c.push('type = {type:String}')
+      params.type = f.type
+    }
+    if (f.fingerprint) {
+      c.push('fingerprint = {fp:String}')
+      params.fp = f.fingerprint
+    }
+    if (f.origin) c.push('origin')
+    // Aliased: it is joined in newGroups, which ClickHouse only allows for a named subquery.
+    const source = f.origin ? `(SELECT *, ${ORIGIN} AS origin FROM exceptions WHERE ${SCOPE}) AS x` : 'exceptions AS x'
+    return { source, where: c.join(' AND '), params }
+  }
+
+  /** Occurrences per bucket of `step` seconds, per service, type or group. */
+  series(project: string, w: Window, q: SeriesQuery, step: number) {
+    const { source, where, params } = this.filtered(project, w, q)
+    const label = q.group_by === 'group' ? "concat(any(type), ' in ', any(service))" : q.group_by ?? "''"
+    const key = q.group_by === 'group' ? 'fingerprint' : q.group_by ?? "''"
+    return this.rows<{ bucket: number; key: string; label: string; n: number }>(
+      `SELECT ${bucketOf} AS bucket, ${key} AS key, ${label} AS label, count() AS n
+       FROM ${source} WHERE ${where} GROUP BY bucket, key ORDER BY bucket`,
+      { ...params, step },
+    )
+  }
+
+  /** Groups seen in the window whose first occurrence ever (across retention) falls in it. */
+  newGroups(project: string, w: Window, f: ExceptionFilters) {
+    const { source, where, params } = this.filtered(project, w, f)
+    // Aliases differ from column names: WHERE would otherwise read the aggregate.
+    return this.rows<{ fingerprint: string; g_type: string; g_service: string; last_message: string; events: number; first_seen: string }>(
+      `WITH firsts AS (
+         SELECT fingerprint, min(timestamp) AS first FROM exceptions
+         WHERE project_id = {project:String} AND fingerprint IN (SELECT fingerprint FROM ${source} WHERE ${where})
+         GROUP BY fingerprint HAVING first >= toDateTime64({from:Float64}, 9, 'UTC'))
+       SELECT fingerprint, any(type) AS g_type, any(service) AS g_service, argMax(message, timestamp) AS last_message, count() AS events,
+              ${iso('any(first)')} AS first_seen
+       FROM ${source} INNER JOIN firsts USING fingerprint
+       WHERE ${where} GROUP BY fingerprint ORDER BY events DESC LIMIT 50`,
+      params,
+    )
+  }
+
+  /** Resolved groups seen again in the window. */
+  async regressions(project: string, w: Window, f: ExceptionFilters) {
+    const groups = await this.groups(project, w, { status: 'open', service: f.service, origin: f.origin })
+    return groups.filter((g) => g.state === 'regressed' && (!f.type || g.last_type === f.type) && (!f.fingerprint || g.fingerprint === f.fingerprint))
   }
 }

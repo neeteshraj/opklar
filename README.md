@@ -66,8 +66,8 @@ Oriel aims to cover everything an observability platform should, then go further
 
 | | |
 |---|---|
-| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards, alerts (thresholds and anomalies, to email, Slack and webhooks), exceptions grouped by cause with the service where each failure started, product events, funnels, retention, experiments |
-| **Next** | Alerts on exceptions, traces and logs; source maps for minified stacks |
+| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards over metrics, traces, logs and exceptions, alerts on all four (thresholds, anomalies, new exceptions and regressions; to email, Slack and webhooks), exceptions grouped by cause with the service where each failure started, product events, funnels, retention, experiments |
+| **Next** | Source maps for minified stacks; dashboard variables; alert silencing and on-call routing |
 | **Beyond** | One user's or device's timeline across events, requests, logs and errors; funnel drop-off linked to the errors and slow requests behind it; the users and actions an incident affected |
 
 ## Reliability
@@ -121,10 +121,10 @@ Measured on an Apple M5 Pro (Docker: 15 CPUs, 7.7 GiB), with k6 on the same mach
 
 | Protocol | Events/s for 5 min | Accepted and stored | p50 | p95 | p99 | Max | Failed batches |
 |---|---|---|---|---|---|---|---|
-| REST | 10,000 | 3,000,050 | 6.7 ms | 8.1 ms | 9.8 ms | 50.9 ms | 0% |
-| gRPC | 10,000 | 3,000,050 | 8.0 ms | 11.0 ms | 13.0 ms | 77.0 ms | 0% |
+| REST | 10,000 | 3,000,000 | 2.8 ms | 4.6 ms | 7.1 ms | 42.6 ms | 0% |
+| gRPC | 10,000 | 3,000,000 | 4.0 ms | 7.0 ms | 10.0 ms | 83.0 ms | 0% |
 
-Latency is the time to acknowledge a batch of 50 events. After the load stops, storage catches up in 3 seconds. Draining a backlog, the worker stores about 50,000 events/s.
+Latency is the time to acknowledge a batch of 50 events. Every batch is written to all Kafka replicas before it is acknowledged. After the load stops, storage catches up in 4 seconds. Draining a backlog, the worker stores about 50,000 events/s.
 
 **Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic, and the three matching alerts fired.
 

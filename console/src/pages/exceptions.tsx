@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Bug, CheckCheck, EyeOff, RotateCcw, Search, Waypoints } from 'lucide-react'
+import { ArrowLeft, BellRing, Bug, CheckCheck, EyeOff, RotateCcw, Search, Waypoints } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
@@ -200,6 +200,11 @@ export function ExceptionPage() {
           </span>
         }
       >
+        <Button asChild variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]">
+          <Link to="/alerts" search={{ create: true, name: `${d.type} in ${d.service}`, query: { source: 'exceptions', measure: 'count', fingerprint: d.fingerprint } }}>
+            <BellRing className="size-3.5" /> Alert me
+          </Link>
+        </Button>
         {d.status === 'resolved' || d.status === 'ignored' ? (
           <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setStatus('unresolved')}>
             <RotateCcw className="size-3.5" /> Reopen

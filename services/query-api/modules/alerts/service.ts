@@ -4,26 +4,84 @@ import { log } from '../../../shared/runtime.ts'
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
+import { ExceptionService } from '../exceptions/service.ts'
+import { LogService } from '../logs/service.ts'
 import { MetricService } from '../metrics/service.ts'
+import { TraceService } from '../traces/service.ts'
+import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { AlertRepository } from './repository.ts'
 import type { Breach, Reduce, Result, Rule, RuleSpec, State } from './schema.ts'
 
 const MINUTE = 60_000
 const labelText = (l: Record<string, string>) => Object.values(l).join(' · ') || 'all'
+const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
 const reduceOf = (kind: Reduce, v: number[]) =>
-  kind === 'last' ? v.at(-1)! : kind === 'max' ? Math.max(...v) : kind === 'min' ? Math.min(...v) : v.reduce((a, b) => a + b, 0) / v.length
+  kind === 'last' ? v.at(-1)! : kind === 'max' ? Math.max(...v) : kind === 'min' ? Math.min(...v) : kind === 'sum' ? sum(v) : sum(v) / v.length
+/** Measures that add up within a bucket: a bucket still filling reads low, so it is left out. */
+const COUNTED = new Set(['rate', 'increase', 'count', 'errors', 'error_rate'])
+const TRACE_WHAT = { rate: 'requests/s', errors: 'errors/s', error_rate: 'error rate', p50: 'p50 latency', p90: 'p90 latency', p95: 'p95 latency', p99: 'p99 latency' }
+
+/** Which exceptions a rule watches, in words: " CardDeclinedError of payment". */
+function describeScope(q: PanelQuery) {
+  if (q.source !== 'exceptions') return ''
+  return `${q.type ? ` ${q.type}` : ''}${q.fingerprint ? ` (group ${q.fingerprint})` : ''}${q.service?.length ? ` of ${q.service.join(', ')}` : ''}${q.origin ? ' where they started' : ''}`
+}
+
+/** How a rule's query reads in a notification: "p95 latency of checkout", "error logs of payment". */
+function describe(q: PanelQuery, agg: string) {
+  const of = (services?: string[]) => (services?.length ? ` of ${services.join(', ')}` : '')
+  if (q.source === 'metrics') return `${q.agg ?? agg} of ${q.metric}`
+  if (q.source === 'traces') return `${TRACE_WHAT[q.measure]}${of(q.service)}${q.operation ? ` ${q.operation}` : ''}`
+  if (q.source === 'exceptions') return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${describeScope(q)}`
+  const levels = q.level?.length ? `${q.level.join('/')} ` : ''
+  return `${levels}${q.measure === 'rate' ? 'logs/s' : 'logs'}${of(q.service)}${q.q ? ` containing "${q.q}"` : ''}`
+}
 const RANK = { firing: 0, nodata: 1, ok: 2 } as const
 
-@Service(AlertRepository, MetricService, Notifier)
+@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier)
 export class AlertService extends BaseService<AlertRepository> {
   private readonly metrics: MetricService
+  private readonly traces: TraceService
+  private readonly logs: LogService
+  private readonly exceptions: ExceptionService
   private readonly notifier: Notifier
 
-  constructor(repo: AlertRepository, metrics: MetricService, notifier: Notifier) {
+  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier) {
     super(repo)
     this.metrics = metrics
+    this.traces = traces
+    this.logs = logs
+    this.exceptions = exceptions
     this.notifier = notifier
+  }
+
+  /** The rule's query as series over [from, to], whatever its source: each answers in the same shape. */
+  private series(project: string, q: PanelQuery, from: number, to: number, step: number) {
+    const window = { from, to }
+    if (q.source === 'metrics') return this.metrics.query(project, q.metric, { agg: q.agg, group_by: q.group_by, where: q.where, step }, window)
+    // Traces come from the per-minute rollup: a minute is their finest step.
+    if (q.source === 'traces') return this.traces.series(project, { ...q, kind: q.kind ?? 'entry', step: Math.max(60, step) }, window)
+    if (q.source === 'logs') return this.logs.series(project, { ...q, from, to, step })
+    return this.exceptions.series(project, { ...q, step }, window)
+  }
+
+  /** New groups, or regressions, in the window: each one a breach, labelled with what failed where. */
+  private async exceptionEvents(project: string, r: RuleSpec, now: number): Promise<Result> {
+    const c = r.condition
+    const q = r.query
+    if (q.source !== 'exceptions' || (c.type !== 'new' && c.type !== 'regression')) throw new Error('not an exception event rule')
+    const w = { from: now - c.window_minutes * MINUTE, to: now }
+    const filters = { service: q.service, type: q.type, fingerprint: q.fingerprint, origin: q.origin }
+    const groups =
+      c.type === 'new'
+        ? (await this.exceptions.newGroups(project, w, filters)).map((g) => ({ fingerprint: g.fingerprint, what: `${g.g_type} in ${g.g_service}`, events: g.events }))
+        : (await this.exceptions.regressions(project, w, filters)).map((g) => ({ fingerprint: g.fingerprint, what: `${g.last_type} in ${g.services[0] ?? ''}`, events: g.events }))
+    const kind = c.type === 'new' ? 'New exceptions' : 'Resolved exceptions happening again'
+    const breaches = groups.map((g) => ({ labels: { group: g.what, fingerprint: g.fingerprint }, value: g.events }))
+    if (!groups.length) return { state: 'ok', value: null, breaches, message: `${c.type === 'new' ? 'No new exceptions' : 'No regressions'}${describeScope(q)} in the last ${c.window_minutes}m` }
+    const list = groups.slice(0, 5).map((g) => `${g.what} (${g.events})`).join(', ')
+    return { state: 'firing', value: groups.length, breaches, message: `${kind}${describeScope(q)} in the last ${c.window_minutes}m: ${list}${groups.length > 5 ? ` and ${groups.length - 5} more` : ''}` }
   }
 
   // ---------- evaluation ----------
@@ -31,16 +89,20 @@ export class AlertService extends BaseService<AlertRepository> {
   /** Runs the rule's query now and decides whether it is firing, and for which series. */
   async evaluate(project: string, r: RuleSpec, now = Date.now()): Promise<Result> {
     const c = r.condition
+    if (c.type === 'new' || c.type === 'regression') return this.exceptionEvents(project, r, now)
     const windowFrom = now - c.window_minutes * MINUTE
     const from = c.type === 'anomaly' ? now - c.baseline_hours * 60 * MINUTE : windowFrom
     const step = c.window_minutes >= 5 || c.type === 'anomaly' ? 60 : 10
-    const { agg, group_by, where } = r.query
     // ponytail: judges the 30 largest series the query returns; page through series if rules split wider.
-    const result = await this.metrics.query(project, r.query.metric, { agg, group_by, where, step }, { from, to: now })
+    const result = await this.series(project, r.query, from, now, step)
+    const bucket = result.interval_seconds * 1000
+    const counted = COUNTED.has(result.agg) || result.unit.endsWith('/s')
+    // A bucket is judged once it is complete, for counted measures; others can be read as they come.
+    const usable = (t: number) => !counted || t * 1000 + bucket <= now
     const breaches: Breach[] = []
     let seen = 0
     for (const s of result.series) {
-      const current = s.points.filter(([t, v]) => v !== null && t * 1000 >= windowFrom - step * 1000).map(([, v]) => v!)
+      const current = s.points.filter(([t, v]) => v !== null && usable(t) && t * 1000 >= windowFrom - bucket).map(([, v]) => v!)
       if (!current.length) continue
       seen++
       const value = reduceOf(c.reduce, current)
@@ -49,7 +111,7 @@ export class AlertService extends BaseService<AlertRepository> {
         continue
       }
       // The baseline: every point before the window. Too little history, or a flat line, cannot judge.
-      const base = s.points.filter(([t, v]) => v !== null && t * 1000 < windowFrom - step * 1000).map(([, v]) => v!)
+      const base = s.points.filter(([t, v]) => v !== null && t * 1000 < windowFrom - bucket).map(([, v]) => v!)
       if (base.length < 10) continue
       const mean = base.reduce((a, b) => a + b, 0) / base.length
       const sd = Math.sqrt(base.reduce((a, b) => a + (b - mean) ** 2, 0) / base.length)
@@ -57,9 +119,9 @@ export class AlertService extends BaseService<AlertRepository> {
       const z = (value - mean) / sd
       if ((c.direction !== 'below' && z > c.sensitivity) || (c.direction !== 'above' && z < -c.sensitivity)) breaches.push({ labels: s.labels, value, expected: mean })
     }
-    const what = `${agg ?? result.agg} of ${r.query.metric}`
-    // A rate is per second whatever the unit; everything else is in the metric's unit.
-    const u = (v: number) => (result.agg === 'rate' ? `${num(v)}/s` : withUnit(v, result.unit))
+    const what = describe(r.query, result.agg)
+    // Rates are per second whatever the unit; everything else is in the query's unit.
+    const u = (v: number) => (result.agg === 'rate' || result.unit.endsWith('/s') ? `${num(v)}/s` : withUnit(v, result.unit))
     const rule =
       c.type === 'threshold'
         ? `${c.op} ${u(c.threshold)} (${c.reduce} over ${c.window_minutes}m)`
@@ -82,6 +144,14 @@ export class AlertService extends BaseService<AlertRepository> {
       const changed = (prev?.state ?? 'ok') !== result.state
       const state: State = { ...result, since: changed || !prev ? now : prev.since, evaluated_at: now }
       await this.repo.setState(rule, state)
+      // Still firing, but something new joined (another series, another new exception): say so too.
+      const known = new Set((prev?.breaches ?? []).map((b) => JSON.stringify(b.labels)))
+      const grew = !changed && result.state === 'firing' && result.breaches.some((b) => !known.has(JSON.stringify(b.labels)))
+      if (grew) {
+        await this.repo.record(rule, state)
+        await this.notifier.send(rule, state)
+        continue
+      }
       if (!changed) continue
       await this.repo.record(rule, state)
       if (result.state === 'firing' || prev?.state === 'firing') await this.notifier.send(rule, state)

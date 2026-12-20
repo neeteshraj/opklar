@@ -3,7 +3,10 @@ import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { ExceptionRepository } from './repository.ts'
-import type { Decision, ListQuery } from './schema.ts'
+import type { Decision, ExceptionFilters, ListQuery, SeriesQuery } from './schema.ts'
+
+const SERIES_STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
+const MAX_SERIES = 30
 
 /** Buckets for the trend lines: about 48 per window, at least a minute each. */
 const stepFor = (w: Window) => Math.max(60, Math.ceil((w.to - w.from) / 1000 / 48 / 60) * 60)
@@ -80,5 +83,37 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
     const now = Date.now()
     await this.repo.setStatus(project, fp, status, now)
     return { fingerprint: fp, status, updated_at: new Date(now).toISOString() }
+  }
+
+  /** Exceptions over time, for panels and alerts, in the shape metric queries answer with. */
+  async series(project: string, q: SeriesQuery, w: Window) {
+    const step = q.step ?? SERIES_STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
+    const rows = await this.repo.series(project, w, q, step)
+    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
+    for (const r of rows) {
+      const s = series.get(r.key) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
+      s.points.push([r.bucket, q.measure === 'rate' ? r.n / step : r.n])
+      s.total += r.n
+      series.set(r.key, s)
+    }
+    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
+    return {
+      source: 'exceptions',
+      unit: q.measure === 'rate' ? '{exception}/s' : '{exception}',
+      agg: q.measure,
+      interval_seconds: step,
+      truncated: sorted.length > MAX_SERIES,
+      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+    }
+  }
+
+  /** Groups never seen before the window: what a "new exception" alert reports. */
+  newGroups(project: string, w: Window, f: ExceptionFilters) {
+    return this.repo.newGroups(project, w, f)
+  }
+
+  /** Resolved groups that happened again in the window. */
+  regressions(project: string, w: Window, f: ExceptionFilters) {
+    return this.repo.regressions(project, w, f)
   }
 }
