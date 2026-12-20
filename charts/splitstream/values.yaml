@@ -1,0 +1,57 @@
+image:
+  repository: ghcr.io/neeteshraj/splitstream
+  tag: "" # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Where the infrastructure runs. The chart does not install it.
+kafka:
+  brokers: "" # required, e.g. redpanda-0.redpanda:9092,redpanda-1.redpanda:9092
+  partitions: 6 # for topics created by setup; stream-worker replicas beyond this sit idle
+  replicationFactor: 3
+
+# Credentials go into a Secret. Set existingSecret to manage it yourself, with the keys
+# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS.
+existingSecret: ""
+clickhouse:
+  url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/splitstream
+redis:
+  url: "" # required unless existingSecret, e.g. redis://:password@redis-master:6379
+# Created or updated on every start, never removed: "ingest:<key>:<project>,query:<key>:<project>"
+apiKeys: ""
+
+# Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
+otel:
+  endpoint: ""
+  traceSampleRatio: "0.1"
+
+ingestionApi:
+  replicas: 2
+  rateLimitEventsPerSec: 20000
+  service:
+    type: ClusterIP
+    httpPort: 8080 # REST and OTLP/HTTP (/v1/logs)
+    grpcPort: 50051 # SplitStream gRPC and OTLP/gRPC
+  resources:
+    requests: { cpu: 500m, memory: 256Mi }
+    limits: { memory: 768Mi }
+
+streamWorker:
+  replicas: 2
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+
+queryApi:
+  replicas: 1
+  service:
+    type: ClusterIP
+    port: 8081
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

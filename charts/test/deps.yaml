@@ -1,0 +1,44 @@
+# Throwaway single-node dependencies for charts/test/run.sh. Not for real use.
+apiVersion: v1
+kind: Pod
+metadata: { name: redpanda, labels: { app: redpanda } }
+spec:
+  containers:
+    - name: redpanda
+      image: redpandadata/redpanda:v26.3.2
+      args: [redpanda, start, --mode=dev-container, --smp=1, --memory=512M, --kafka-addr=0.0.0.0:9092, --advertise-kafka-addr=redpanda:9092]
+      readinessProbe: { tcpSocket: { port: 9092 }, periodSeconds: 3 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redpanda }
+spec: { selector: { app: redpanda }, ports: [{ port: 9092 }] }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: clickhouse, labels: { app: clickhouse } }
+spec:
+  containers:
+    - name: clickhouse
+      image: clickhouse/clickhouse-server:26.11
+      env: [{ name: CLICKHOUSE_USER, value: splitstream }, { name: CLICKHOUSE_PASSWORD, value: splitstream }]
+      readinessProbe: { httpGet: { path: /ping, port: 8123 }, periodSeconds: 3 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: clickhouse }
+spec: { selector: { app: clickhouse }, ports: [{ port: 8123 }] }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: redis, labels: { app: redis } }
+spec:
+  containers:
+    - name: redis
+      image: redis:8-alpine
+      readinessProbe: { tcpSocket: { port: 6379 }, periodSeconds: 3 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }

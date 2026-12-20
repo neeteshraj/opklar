@@ -1,0 +1,8 @@
+apiVersion: v2
+name: splitstream
+description: Event pipeline for any application, with optional A/B testing. Deploys the services; brings no Kafka, ClickHouse or Redis.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/neeteshraj/splitstream
+sources: [https://github.com/neeteshraj/splitstream]

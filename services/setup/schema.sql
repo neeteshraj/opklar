@@ -1,3 +1,4 @@
+-- Applied by services/setup on every start, so every statement must be idempotent.
 CREATE DATABASE IF NOT EXISTS splitstream;
 
 CREATE TABLE IF NOT EXISTS splitstream.raw_events

@@ -15,6 +15,14 @@ jobs:
       - run: npm ci
       - run: make test
       - run: npx -y @redocly/cli@2 lint contracts/openapi.yaml
+      - run: helm lint charts/splitstream --set kafka.brokers=k:9092,clickhouse.url=http://c,redis.url=redis://r
+
+  helm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: make helm-test
 
   e2e:
     runs-on: ubuntu-latest

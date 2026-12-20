@@ -1,0 +1,65 @@
+// Idempotent setup, run before the services start: Kafka topics, ClickHouse schema, API keys.
+// Docker Compose runs it once; the Helm chart runs it as an init container in every pod.
+import { createClient } from '@clickhouse/client'
+import { KafkaJS } from '@confluentinc/kafka-javascript'
+import { Redis } from 'ioredis'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { TOPICS } from '../shared/event.ts'
+
+const env = (name: string) => {
+  const value = process.env[name]
+  if (!value) throw new Error(`missing required env var ${name}`)
+  return value
+}
+const DAY = 86_400_000
+
+async function topics() {
+  const kafka = new KafkaJS.Kafka({ kafkaJS: { brokers: env('KAFKA_BROKERS').split(','), logLevel: KafkaJS.logLevel.ERROR } })
+  const admin = kafka.admin()
+  await admin.connect()
+  const partitions = Number(process.env.TOPIC_PARTITIONS ?? 6)
+  const replicationFactor = Number(process.env.TOPIC_REPLICATION_FACTOR ?? 1)
+  const topic = (name: string, numPartitions: number, retention: number) => ({
+    topic: name,
+    numPartitions,
+    replicationFactor,
+    configEntries: [{ name: 'retention.ms', value: String(retention) }],
+  })
+  // Existing topics are left as they are.
+  await admin.createTopics({
+    topics: [topic(TOPICS.raw, partitions, 7 * DAY), topic(TOPICS.retry, partitions, 7 * DAY), topic(TOPICS.dlq, 1, 30 * DAY)],
+  })
+  await admin.disconnect()
+}
+
+async function schema() {
+  // The URL usually names the splitstream database, which this step creates: connect without it.
+  const url = new URL(env('CLICKHOUSE_URL'))
+  url.pathname = '/'
+  const clickhouse = createClient({ url })
+  const sql = readFileSync(new URL('schema.sql', import.meta.url), 'utf8').replace(/^\s*--.*$/gm, '')
+  for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) {
+    await clickhouse.command({ query: statement })
+  }
+  await clickhouse.close()
+}
+
+/** API_KEYS="ingest:key1:project_a,query:key2:project_a". Adds or updates keys; never removes one. */
+async function apiKeys() {
+  const keys = process.env.API_KEYS?.split(',').filter(Boolean) ?? []
+  if (keys.length === 0) return
+  const redis = new Redis(env('REDIS_URL'), { maxRetriesPerRequest: 3 })
+  for (const entry of keys) {
+    const [scope, key, project, ...rest] = entry.split(':')
+    if (!(scope === 'ingest' || scope === 'query') || !key || !project || rest.length) {
+      throw new Error('API_KEYS entries must look like ingest:key:project or query:key:project')
+    }
+    await redis.hset(`apikeys:${scope}`, createHash('sha256').update(key).digest('hex'), project)
+  }
+  redis.disconnect()
+}
+
+await Promise.all([topics(), schema(), apiKeys()])
+console.log(JSON.stringify({ level: 30, service: 'setup', msg: 'topics, schema and API keys are in place' }))
+process.exit(0)

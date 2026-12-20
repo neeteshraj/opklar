@@ -5,7 +5,7 @@ help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
 up: ## Build and start the whole stack
-	$(COMPOSE) up -d --build --wait ingestion-api stream-worker query-api otel-collector jaeger prometheus grafana
+	$(COMPOSE) up -d --build --wait --remove-orphans ingestion-api stream-worker query-api otel-collector jaeger prometheus grafana
 
 down: ## Stop the stack, keep its data
 	$(COMPOSE) down
@@ -31,6 +31,9 @@ bench: ## Sustained 10k events/s over REST, then gRPC (DURATION=5m)
 burst: ## Traffic spike past the rate limit
 	k6 run load-tests/k6-burst.js
 
+helm-test: ## Install the Helm chart on a throwaway k3s cluster in Docker and send events through it
+	bash charts/test/run.sh
+
 chaos: ## Kill ClickHouse, stall Redis, inject poison; verify nothing is lost
 	bash load-tests/chaos.sh
 
@@ -49,4 +52,4 @@ node_modules: package-lock.json
 	npm ci
 	@touch $@
 
-.PHONY: help up down clean logs test e2e vectors bench burst chaos api-key replay-dlq
+.PHONY: help up down clean logs test e2e vectors bench burst chaos api-key replay-dlq helm-test

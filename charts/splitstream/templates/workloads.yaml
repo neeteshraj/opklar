@@ -1,0 +1,112 @@
+{{- $root := . }}
+{{- $components := dict
+  "ingestion-api" (dict "values" .Values.ingestionApi "ports" (list (dict "name" "http" "port" .Values.ingestionApi.service.httpPort) (dict "name" "grpc" "port" .Values.ingestionApi.service.grpcPort)) "extraEnv" (list (dict "name" "RATE_LIMIT_EVENTS_PER_SEC" "value" (toString .Values.ingestionApi.rateLimitEventsPerSec)) (dict "name" "PORT" "value" (toString .Values.ingestionApi.service.httpPort)) (dict "name" "GRPC_PORT" "value" (toString .Values.ingestionApi.service.grpcPort))))
+  "stream-worker" (dict "values" .Values.streamWorker "ports" (list) "extraEnv" (list))
+  "query-api" (dict "values" .Values.queryApi "ports" (list (dict "name" "http" "port" .Values.queryApi.service.port)) "extraEnv" (list (dict "name" "PORT" "value" (toString .Values.queryApi.service.port))))
+}}
+{{- range $name, $c := $components }}
+{{- $fullname := printf "%s-%s" (include "splitstream.fullname" $root) $name | trunc 63 | trimSuffix "-" }}
+{{- $selector := dict "app.kubernetes.io/instance" $root.Release.Name "app.kubernetes.io/component" $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "splitstream.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: {{ $c.values.replicas }}
+  selector:
+    matchLabels: {{- toYaml $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "splitstream.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $name }}
+      annotations:
+        # Restart pods when credentials or API keys change.
+        checksum/secret: {{ include (print $root.Template.BasePath "/secret.yaml") $root | sha256sum }}
+        {{- with $root.Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # Lets the worker finish its batch and commit offsets after SIGTERM.
+      terminationGracePeriodSeconds: 30
+      # Idempotent: topics, ClickHouse schema and API keys. Every pod runs it, so no install order is needed.
+      initContainers:
+        - name: setup
+          image: {{ include "splitstream.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          command: [node, services/setup/main.ts]
+          env:
+            {{- include "splitstream.env" $root | nindent 12 }}
+            - name: TOPIC_PARTITIONS
+              value: {{ $root.Values.kafka.partitions | quote }}
+            - name: TOPIC_REPLICATION_FACTOR
+              value: {{ $root.Values.kafka.replicationFactor | quote }}
+            - name: API_KEYS
+              valueFrom: { secretKeyRef: { name: {{ include "splitstream.secretName" $root }}, key: API_KEYS, optional: true } }
+          securityContext: &container-security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
+      containers:
+        - name: {{ $name }}
+          image: {{ include "splitstream.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          command: [node, services/{{ $name }}/main.ts]
+          env:
+            {{- include "splitstream.env" $root | nindent 12 }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ $name }}
+            {{- with $c.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
+          {{- with $c.ports }}
+          ports:
+            {{- range . }}
+            - { name: {{ .name }}, containerPort: {{ .port }} }
+            {{- end }}
+          {{- $http := index . 0 }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: {{ $http.name }} }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: {{ $http.name }} }
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- end }}
+          securityContext: *container-security
+          resources: {{- toYaml $c.values.resources | nindent 12 }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if $c.ports }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "splitstream.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: {{ $c.values.service.type }}
+  selector: {{- toYaml $selector | nindent 4 }}
+  ports:
+    {{- range $c.ports }}
+    - { name: {{ .name }}, port: {{ .port }}, targetPort: {{ .name }}{{ if eq .name "grpc" }}, appProtocol: grpc{{ end }} }
+    {{- end }}
+{{- end }}
+{{- end }}

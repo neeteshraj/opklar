@@ -42,8 +42,6 @@ services:
     environment: { RPK_BROKERS: "redpanda:9092", RPK_ADMIN_HOSTS: "redpanda:9644" }
     command:
       - |
-        rpk topic create --if-not-exists -p 6 -c retention.ms=604800000 telemetry.events.raw telemetry.events.retry
-        rpk topic create --if-not-exists -p 1 -c retention.ms=2592000000 telemetry.events.dlq
         rpk cluster config set enable_consumer_group_metrics '["group","partition","consumer_lag"]'
 
   clickhouse:
@@ -54,12 +52,10 @@ services:
     ports: ["127.0.0.1:8123:8123"]
     volumes:
       - clickhouse:/var/lib/clickhouse
-      - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ulimits: { nofile: 262144 }
     mem_limit: 2500m
     healthcheck:
-      # Not /ping: it already answers while init.sql is still running.
-      test: ["CMD-SHELL", "clickhouse-client --user splitstream --password splitstream -q 'SELECT 1 FROM splitstream.experiment_conversion_rollups_mv LIMIT 1'"]
+      test: ["CMD-SHELL", "clickhouse-client --user splitstream --password splitstream -q 'SELECT 1'"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -74,16 +70,19 @@ services:
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
     restart: unless-stopped
 
-  redis-init:
-    image: redis:8-alpine
-    depends_on: { redis: { condition: service_healthy } }
-    volumes: ["./docker/add-api-key.sh:/add-api-key.sh:ro"]
-    environment: { REDIS_HOST: redis }
-    entrypoint: ["sh", "-euc"]
-    command:
-      - |
-        sh /add-api-key.sh ingest dev-ingest-key demo
-        sh /add-api-key.sh query dev-query-key demo
+  setup:
+    <<: *service
+    command: node services/setup/main.ts
+    restart: on-failure
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      REDIS_URL: redis://redis:6379
+      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo
+    depends_on:
+      redpanda: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
 
   ingestion-api:
     <<: *service
@@ -96,8 +95,7 @@ services:
       RATE_LIMIT_EVENTS_PER_SEC: ${RATE_LIMIT_EVENTS_PER_SEC:-20000}
     ports: ["8080:8080", "50051:50051"]
     depends_on:
-      redpanda-init: { condition: service_completed_successfully }
-      redis-init: { condition: service_completed_successfully }
+      setup: { condition: service_completed_successfully }
     healthcheck: &http-health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
@@ -114,9 +112,7 @@ services:
       REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
     depends_on:
-      redpanda-init: { condition: service_completed_successfully }
-      clickhouse: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      setup: { condition: service_completed_successfully }
 
   query-api:
     <<: *service
@@ -128,8 +124,7 @@ services:
       CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
     ports: ["8081:8081"]
     depends_on:
-      clickhouse: { condition: service_healthy }
-      redis-init: { condition: service_completed_successfully }
+      setup: { condition: service_completed_successfully }
     healthcheck:
       <<: *http-health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -146,6 +141,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.17.0
+    depends_on: { redpanda-init: { condition: service_completed_successfully } }
     volumes: ["./docker/prometheus:/etc/prometheus:ro"]
     ports: ["127.0.0.1:9090:9090"]
     restart: unless-stopped
