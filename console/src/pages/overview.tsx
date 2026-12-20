@@ -1,5 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { Activity, AlertTriangle, ArrowRight, BellRing, Bug, CheckCircle2, Gauge, Plug, ScrollText, Waypoints } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowRight, BellRing, Bug, CheckCircle2, Gauge, Plug, ScrollText, Target, Waypoints } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { DataTable, Delta, Empty, Panel, ServiceName, Sparkline } from '@/components/kit'
 import { useMetric } from '@/components/metric-chart'
@@ -199,17 +199,20 @@ function ServiceHealth({ range, services, keep }: { range: Range; services: Serv
 function Attention({ range }: { range: Range }) {
   const alerts = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const exceptions = useApi<{ groups: ExceptionGroup[] }>('/v1/exceptions', { from: iso(range.from), to: iso(range.to), origin: 'true' })
+  const slos = useApi<{ slos: { id: string; name: string; service: string; status: string; remaining: number | null; burn_1h: number | null }[] }>('/v1/slos', {}, { refetchInterval: 60_000 })
   const firing = (alerts.data?.rules ?? []).filter((r) => r.enabled && r.state?.state === 'firing')
+  // Worst first: breached, then burning fast, then running low.
+  const troubled = (slos.data?.slos ?? []).filter((o) => ['breached', 'burning fast', 'at risk'].includes(o.status)).sort((a, b) => (a.remaining ?? 0) - (b.remaining ?? 0))
   const day = Date.now() - 86_400_000
   const fresh = (exceptions.data?.groups ?? []).filter((g) => Date.parse(g.first_seen) > day || g.status === 'regressed').slice(0, 5)
-  const calm = firing.length === 0 && fresh.length === 0
+  const calm = firing.length === 0 && fresh.length === 0 && troubled.length === 0
   return (
     <Panel title="Needs attention" bodyClassName="grid content-start gap-1 p-2">
       {calm && (
         <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
           <CheckCircle2 className="size-6 text-ok" />
           <p className="text-[13px] font-medium">All clear</p>
-          <p className="text-[12px] text-muted-foreground">No alerts firing, no new or returning exceptions.</p>
+          <p className="text-[12px] text-muted-foreground">No alerts firing, every SLO on track, no new or returning exceptions.</p>
         </div>
       )}
       {firing.map((r) => (
@@ -220,6 +223,19 @@ function Attention({ range }: { range: Range }) {
             {r.state && <span className="ml-auto shrink-0 text-[11px] font-normal text-faint">{ago(r.state.since)}</span>}
           </span>
           <span className="line-clamp-2 pl-5.5 text-[11.5px] text-muted-foreground">{r.state?.message}</span>
+        </Link>
+      ))}
+      {troubled.map((o) => (
+        <Link key={o.id} to="/slos/$id" params={{ id: o.id }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
+          <span className="flex items-center gap-2 text-[12.5px] font-medium">
+            <Target className={cn('size-3.5', o.status === 'at risk' ? 'text-warn' : 'text-error')} />
+            <span className="truncate">{o.name}</span>
+            <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', o.status === 'at risk' ? 'bg-warn/15 text-warn' : 'bg-error/15 text-error')}>{o.status}</span>
+          </span>
+          <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
+            {o.service} · {o.remaining === null ? '' : o.remaining <= 0 ? 'error budget spent' : `${Math.round(o.remaining * 100)}% of the error budget left`}
+            {o.burn_1h !== null && ` · burning ${o.burn_1h.toFixed(1)}× over the last hour`}
+          </span>
         </Link>
       ))}
       {fresh.map((g) => (
