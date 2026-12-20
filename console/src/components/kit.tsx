@@ -1,0 +1,185 @@
+import { AlertTriangle, ArrowDown, ArrowUp, Inbox } from 'lucide-react'
+import { type ReactNode, useMemo, useState } from 'react'
+import { cn } from '@/lib/utils'
+
+export function Panel({ title, actions, children, className, bodyClassName }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string }) {
+  return (
+    <section className={cn('min-w-0 rounded-md border bg-card', className)}>
+      {(title || actions) && (
+        <header className="flex h-9 items-center justify-between gap-3 border-b px-3">
+          <h2 className="truncate text-[12.5px] font-medium text-foreground">{title}</h2>
+          {actions && <div className="flex items-center gap-1.5">{actions}</div>}
+        </header>
+      )}
+      <div className={bodyClassName}>{children}</div>
+    </section>
+  )
+}
+
+/** A compact figure for a header strip: label above, monospace value below. */
+export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: 'error' | 'warn' | 'ok'; hint?: ReactNode }) {
+  return (
+    <div className="min-w-0 px-4 py-2.5">
+      <div className="truncate text-[11.5px] text-muted-foreground">{label}</div>
+      <div className={cn('num mt-0.5 truncate text-[17px] font-medium', tone === 'error' && 'text-error', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      {hint && <div className="mt-0.5 truncate text-[11px] text-faint">{hint}</div>}
+    </div>
+  )
+}
+
+export function StatStrip({ children }: { children: ReactNode }) {
+  return <div className="grid grid-flow-col divide-x rounded-md border bg-card [grid-auto-columns:minmax(0,1fr)]">{children}</div>
+}
+
+export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-14 text-center">
+      <div className="mb-1 text-faint">{icon ?? <Inbox className="size-5" />}</div>
+      <p className="text-[13px] font-medium">{title}</p>
+      {children && <div className="max-w-md text-[12.5px] text-muted-foreground">{children}</div>}
+    </div>
+  )
+}
+
+export function ErrorBox({ error }: { error: unknown }) {
+  if (!error) return null
+  return (
+    <div role="alert" className="flex items-start gap-2 rounded-md border border-error/30 bg-error/8 px-3 py-2 text-[12.5px] text-error">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" />
+      {error instanceof Error ? error.message : String(error)}
+    </div>
+  )
+}
+
+export function Loading({ rows = 6 }: { rows?: number }) {
+  return (
+    <div className="flex flex-col gap-px p-2" aria-busy>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-7 animate-pulse rounded-sm bg-muted/70" style={{ opacity: 1 - i * 0.12 }} />
+      ))}
+    </div>
+  )
+}
+
+// Every service keeps one colour everywhere (waterfall, map, charts), derived from its name.
+const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s7)', 'var(--s8)', 'var(--s6)']
+export function serviceColor(name: string) {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return SERIES[h % SERIES.length]!
+}
+export const seriesColor = (i: number) => SERIES[i % SERIES.length]!
+
+export function ServiceName({ name, className }: { name: string; className?: string }) {
+  return (
+    <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
+      <span className="size-2 shrink-0 rounded-[2px]" style={{ background: serviceColor(name) }} />
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
+export function errorTone(rate: number) {
+  return rate >= 0.05 ? 'text-error' : rate >= 0.01 ? 'text-warn' : 'text-muted-foreground'
+}
+
+export type Column<T> = {
+  key: string
+  header: ReactNode
+  cell: (row: T) => ReactNode
+  sort?: (row: T) => number | string
+  align?: 'right'
+  width?: string
+}
+
+/** Dense sortable table. Click a header to sort; click again to reverse. */
+export function DataTable<T>({
+  rows,
+  columns,
+  rowKey,
+  onRowClick,
+  initialSort,
+  empty,
+}: {
+  rows: T[]
+  columns: Column<T>[]
+  rowKey: (row: T) => string
+  onRowClick?: (row: T) => void
+  initialSort?: { key: string; desc: boolean }
+  empty?: ReactNode
+}) {
+  const [sort, setSort] = useState(initialSort)
+  const sorted = useMemo(() => {
+    const col = columns.find((c) => c.key === sort?.key)
+    if (!col?.sort) return rows
+    const get = col.sort
+    return [...rows].sort((a, b) => {
+      const x = get(a)
+      const y = get(b)
+      const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
+      return sort!.desc ? -d : d
+    })
+  }, [rows, columns, sort])
+  if (rows.length === 0) return <>{empty ?? <Empty title="Nothing here for this time range" />}</>
+  return (
+    <div className="scrollbar-thin overflow-x-auto">
+      <table className="w-full border-collapse text-left text-[12.5px]">
+        <thead>
+          <tr className="border-b">
+            {columns.map((c) => (
+              <th key={c.key} style={{ width: c.width }} className={cn('h-8 px-3 font-normal whitespace-nowrap text-muted-foreground', c.align === 'right' && 'text-right')}>
+                {c.sort ? (
+                  <button
+                    type="button"
+                    onClick={() => setSort((s) => ({ key: c.key, desc: s?.key === c.key ? !s.desc : true }))}
+                    className={cn('inline-flex items-center gap-1 hover:text-foreground', sort?.key === c.key && 'text-foreground')}
+                  >
+                    {c.header}
+                    {sort?.key === c.key && (sort.desc ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />)}
+                  </button>
+                ) : (
+                  c.header
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row) => (
+            <tr
+              key={rowKey(row)}
+              onClick={onRowClick && (() => onRowClick(row))}
+              onKeyDown={onRowClick && ((e) => e.key === 'Enter' && onRowClick(row))}
+              tabIndex={onRowClick ? 0 : undefined}
+              className={cn('h-8 border-b border-border/60 last:border-0', onRowClick && 'cursor-pointer outline-none hover:bg-row-hover focus-visible:bg-row-hover')}
+            >
+              {columns.map((c) => (
+                <td key={c.key} className={cn('px-3 whitespace-nowrap', c.align === 'right' && 'num text-right')}>
+                  {c.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex h-7 rounded-md border bg-panel p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn('rounded-[3px] px-2.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground', value === o.value && 'bg-secondary text-foreground')}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}

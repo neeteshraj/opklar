@@ -1,0 +1,129 @@
+import { keepPreviousData, useQuery, type UseQueryOptions } from '@tanstack/react-query'
+import { getKey, setKey } from './key'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export type Params = Record<string, string | number | boolean | undefined | null | (string | number)[]>
+
+export function apiUrl(path: string, params: Params = {}) {
+  const u = new URL(path, location.origin)
+  for (const [k, v] of Object.entries(params)) {
+    for (const item of [v].flat()) if (item !== undefined && item !== null && item !== '') u.searchParams.append(k, String(item))
+  }
+  return u.pathname + u.search
+}
+
+export async function api<T>(path: string, params: Params = {}): Promise<T> {
+  const res = await fetch(apiUrl(path, params), { headers: { 'x-api-key': getKey() ?? '' } })
+  const body = await res.json().catch(() => ({}))
+  if (res.status === 401) {
+    setKey(null)
+    throw new ApiError(401, 'Your key was not accepted')
+  }
+  if (!res.ok) throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`)
+  return body as T
+}
+
+/** A GET, cached by path and params. Pass null as the path to skip it. */
+export function useApi<T>(path: string | null, params: Params = {}, options: Partial<UseQueryOptions<T>> = {}) {
+  return useQuery<T>({
+    queryKey: [path, params],
+    queryFn: () => api<T>(path!, params),
+    enabled: path !== null,
+    placeholderData: keepPreviousData,
+    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+    ...options,
+  })
+}
+
+// ---------- response types ----------
+
+export type ServiceSummary = {
+  service: string
+  calls: number
+  errors: number
+  error_rate: number
+  rate_per_second: number
+  p50_ms: number
+  p90_ms: number
+  p95_ms: number
+  p99_ms: number
+  measured_on: string
+}
+export type ServiceDetail = {
+  service: string
+  interval_seconds: number
+  series: { time: string; rate_per_second: number; error_rate: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null }[]
+  operations: { name: string; kind: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number }[]
+}
+export type SpanListItem = {
+  trace_id: string
+  span_id: string
+  service: string
+  name: string
+  kind: string
+  timestamp: string
+  duration_ms: number
+  status_code: number
+  status_message: string
+  http_method: string
+  http_route: string
+  http_status_code: number
+}
+export type SpanSearch = { total: number; errors: number; p50_ms: number; p95_ms: number; p99_ms: number; max_ms: number; spans: SpanListItem[] }
+export type TraceSpan = {
+  span_id: string
+  parent_span_id: string
+  service: string
+  name: string
+  kind: string
+  timestamp: string
+  offset_ms: number
+  duration_ms: number
+  status_code: number
+  status_message: string
+  attributes: Record<string, string>
+  resource: Record<string, string>
+  events: { timestamp: string; name: string; attributes: Record<string, string> }[]
+  links: { trace_id: string; span_id: string }[]
+}
+export type Trace = { trace_id: string; start: string; duration_ms: number; services: string[]; spans: TraceSpan[] }
+export type ServiceMap = {
+  nodes: { id: string; type: 'service' | 'database' }[]
+  edges: { source: string; target: string; type: 'service' | 'database'; calls: number; errors: number; error_rate: number; p95_ms: number }[]
+}
+export type Dependencies = {
+  external: { target: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number }[]
+  databases: { system: string; operation: string; collection: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number }[]
+}
+export type StatsRow = { value: number | null; time?: string; group?: string | null }
+export type Stats = { event_name: string | null; measure: string; from: string; to: string; rows: StatsRow[] }
+export type EventName = { event_name: string; events: string; last_seen: string }
+export type Property = { key: string; seen: number; type: string }
+export type RecentEvent = {
+  event_id: string
+  event_name: string
+  timestamp: string
+  ingested_at: string
+  user_id: string
+  anonymous_id: string
+  properties: string
+}
+export type Experiment = { experiment_id: string; visitors: number; first_seen: string; last_seen: string }
+export type Comparison = { absolute_difference: number; confidence_interval_95: [number, number]; relative_lift: number | null; p_value: number; significant: boolean }
+export type Results = {
+  control: string
+  variants: { variant: string; visitors: number; conversions: number; conversion_rate: number; vs_control: Comparison | null }[]
+  sample_ratio: { p_value: number; mismatch: boolean }
+}
+export type Funnel = { window_seconds: number; steps: { event_name: string; people: number; conversion_from_previous: number; conversion_from_start: number }[] }
+export type Retention = { unit: 'day' | 'week' | 'month'; periods: number; cohorts: { cohort: string; people: number; returned: (number | null)[] }[] }
+export type DeadLetter = { failed_at: string; error_type: string; error_message: string; stack_hash: string; source: string; payload: string }
+
+export const RESERVED = new Set(['$exposure', '$identify'])

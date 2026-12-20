@@ -1,0 +1,82 @@
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router'
+import { z } from 'zod'
+import { Shell } from '@/components/shell'
+import { timeSearch } from '@/lib/time'
+import { DeadLettersPage } from '@/pages/dead-letters'
+import { EventsPage } from '@/pages/events'
+import { ExperimentPage, ExperimentsPage } from '@/pages/experiments'
+import { FunnelsPage } from '@/pages/funnels'
+import { LivePage } from '@/pages/live'
+import { RetentionPage } from '@/pages/retention'
+import { ServicePage } from '@/pages/service'
+import { ServicesPage } from '@/pages/services'
+import { TracePage } from '@/pages/trace'
+import { TracesPage } from '@/pages/traces'
+
+// Every page keeps its state in the URL. Invalid values fall back to defaults instead of failing.
+const str = z.string().optional().catch(undefined)
+const list = z.array(z.string()).optional().catch(undefined)
+
+const root = createRootRoute({ component: Shell })
+const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/services' }) })
+const services = createRoute({ getParentRoute: () => root, path: '/services', component: ServicesPage, validateSearch: timeSearch.extend({ q: str }) })
+export const serviceRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/services/$service',
+  component: ServicePage,
+  validateSearch: timeSearch.extend({ tab: z.enum(['overview', 'operations', 'dependencies']).optional().catch(undefined) }),
+})
+export const tracesRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/traces',
+  component: TracesPage,
+  validateSearch: timeSearch.extend({
+    service: list,
+    operation: str,
+    status: z.enum(['error', 'ok']).optional().catch(undefined),
+    min_ms: z.coerce.number().optional().catch(undefined),
+    max_ms: z.coerce.number().optional().catch(undefined),
+    where: list,
+    all: z.boolean().optional().catch(undefined),
+  }),
+})
+export const traceRoute = createRoute({ getParentRoute: () => root, path: '/traces/$traceId', component: TracePage, validateSearch: z.object({ span: str }) })
+const serviceMap = createRoute({ getParentRoute: () => root, path: '/service-map', // The graph library is the heaviest dependency: loaded only when the map is opened.
+  component: lazyRouteComponent(() => import('@/pages/service-map'), 'ServiceMapPage'), validateSearch: timeSearch })
+export const eventsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/events',
+  component: EventsPage,
+  validateSearch: timeSearch.extend({ event: str, measure: str, property: str, group: str, where: list }),
+})
+export const funnelsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/funnels',
+  component: FunnelsPage,
+  validateSearch: timeSearch.extend({ steps: list, window: str }),
+})
+export const retentionRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/retention',
+  component: RetentionPage,
+  validateSearch: z.object({ start: str, back: str, unit: z.enum(['day', 'week', 'month']).optional().catch(undefined), periods: z.coerce.number().optional().catch(undefined) }),
+})
+const experiments = createRoute({ getParentRoute: () => root, path: '/experiments', component: ExperimentsPage })
+export const experimentRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/experiments/$id',
+  component: ExperimentPage,
+  validateSearch: z.object({ metric: str, control: str, split: str }),
+})
+export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: LivePage, validateSearch: z.object({ event: str }) })
+const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
+
+const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
+
+export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

@@ -1,4 +1,4 @@
-# The console: a static Next.js export, built here so the runtime image carries only its files.
+# The console: a Vite build, done here so the runtime image carries only its files.
 FROM node:24-trixie-slim AS console
 WORKDIR /console
 COPY console/package.json console/package-lock.json ./
@@ -16,7 +16,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && rm -rf node_modules/tar node_modules/@mapbox ~/.npm /usr/local/lib/node_modules/npm
 COPY contracts ./contracts
 COPY services ./services
-COPY --from=console /console/out ./console/out
+COPY --from=console /console/dist ./console/dist
 USER node
 # Node runs the TypeScript directly; each compose service picks its own main.ts.
 CMD ["node", "services/ingestion-api/main.ts"]

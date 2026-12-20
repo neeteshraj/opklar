@@ -1,0 +1,108 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import uPlot from 'uplot'
+import { useTheme } from '@/lib/theme'
+
+export type ChartSeries = { label: string; color: string; values: (number | null)[]; dashed?: boolean }
+
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const resolveColor = (c: string) => (c.startsWith('var(') ? css(c.slice(4, -1)) : c)
+
+/**
+ * A time series chart on uPlot: thousands of points stay smooth. The values under the cursor show in the
+ * legend row above the chart, not in a floating box over the data.
+ */
+export function TimeSeries({
+  times,
+  series,
+  height = 200,
+  format,
+  area = false,
+}: {
+  /** Seconds since the epoch. */
+  times: number[]
+  series: ChartSeries[]
+  height?: number
+  format: (v: number) => string
+  /** Fill under a single series. */
+  area?: boolean
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const plot = useRef<uPlot | null>(null)
+  const [cursor, setCursor] = useState<number | null>(null)
+  const { resolved } = useTheme()
+  // Callers pass format inline; a ref keeps that from rebuilding the chart on every render.
+  const formatRef = useRef(format)
+  formatRef.current = format
+  const data = useMemo(() => [times, ...series.map((s) => s.values)] as uPlot.AlignedData, [times, series])
+
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const grid = css('--grid')
+    const axisText = css('--faint')
+    const axis: uPlot.Axis = {
+      stroke: axisText,
+      grid: { stroke: grid, width: 1 },
+      ticks: { show: false },
+      font: '11px "Geist Mono Variable", ui-monospace, monospace',
+    }
+    const opts: uPlot.Options = {
+      width: el.clientWidth,
+      height,
+      padding: [8, 24, 0, 0],
+      cursor: { points: { size: 6 }, drag: { x: false, y: false } },
+      legend: { show: false },
+      scales: { x: { time: true }, y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.1 : 1] } },
+      axes: [
+        { ...axis, space: 70 },
+        { ...axis, size: 56, values: (_u, ticks) => ticks.map((t) => formatRef.current(t)) },
+      ],
+      series: [
+        {},
+        ...series.map((s) => {
+          const color = resolveColor(s.color)
+          return {
+            label: s.label,
+            stroke: color,
+            width: 1.5,
+            dash: s.dashed ? [4, 4] : undefined,
+            fill: area && series.length === 1 ? `${color}22` : undefined,
+            points: { show: false },
+            spanGaps: false,
+          } satisfies uPlot.Series
+        }),
+      ],
+      hooks: { setCursor: [(u) => setCursor(u.cursor.idx ?? null)] },
+    }
+    plot.current = new uPlot(opts, data, el)
+    const observer = new ResizeObserver(() => plot.current?.setSize({ width: el.clientWidth, height }))
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      plot.current?.destroy()
+      plot.current = null
+    }
+    // Rebuilt when the shape or theme changes; data alone goes through setData below.
+  }, [series.length, height, resolved, area, series.map((s) => s.label + s.color).join()])
+
+  useEffect(() => {
+    plot.current?.setData(data)
+  }, [data])
+
+  const at = cursor ?? times.length - 1
+  return (
+    <div className="min-w-0">
+      <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 px-1 pb-1.5 text-[11.5px]">
+        <span className="num text-faint">{times[at] ? new Date(times[at]! * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>
+        {series.map((s) => (
+          <span key={s.label} className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <span className="h-0.5 w-3 rounded-full" style={{ background: s.color, opacity: s.dashed ? 0.6 : 1 }} />
+            {s.label}
+            <span className="num text-foreground">{s.values[at] == null ? '–' : format(s.values[at]!)}</span>
+          </span>
+        ))}
+      </div>
+      <div ref={box} className="w-full" style={{ height }} onPointerLeave={() => setCursor(null)} />
+    </div>
+  )
+}

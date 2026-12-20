@@ -1,0 +1,180 @@
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { ArrowLeft, Database, Globe, Waypoints } from 'lucide-react'
+import { TimeSeries } from '@/components/chart'
+import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Stat, StatStrip } from '@/components/kit'
+import { PageBar } from '@/components/shell'
+import { TimeRangePicker, useTimeRange } from '@/components/time-range'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { type Dependencies, type ServiceDetail, useApi } from '@/lib/api'
+import { compact, duration, percent, rate } from '@/lib/format'
+import { iso } from '@/lib/time'
+import { cn } from '@/lib/utils'
+
+export function ServicePage() {
+  const { service } = useParams({ from: '/services/$service' })
+  const search = useSearch({ from: '/services/$service' })
+  const navigate = useNavigate({ from: '/services/$service' })
+  const range = useTimeRange()
+  const window = { from: iso(range.from), to: iso(range.to) }
+  const tab = search.tab ?? 'overview'
+  const detail = useApi<ServiceDetail>(`/v1/services/${encodeURIComponent(service)}`, window, { refetchInterval: 30_000 })
+  const deps = useApi<Dependencies>(tab === 'dependencies' ? `/v1/services/${encodeURIComponent(service)}/dependencies` : null, window)
+
+  // The API returns only buckets that had spans. An idle minute is zero requests and zero errors, and a
+  // gap in latency, not a straight line drawn across it.
+  const step = detail.data?.interval_seconds ?? 60
+  const byTime = new Map((detail.data?.series ?? []).map((p) => [Date.parse(p.time) / 1000, p]))
+  const times: number[] = []
+  for (let t = Math.floor(range.from / 1000 / step) * step; t < range.to / 1000; t += step) times.push(t)
+  const series = times.map((t) => byTime.get(t) ?? { time: '', rate_per_second: 0, error_rate: 0, p50_ms: null, p95_ms: null, p99_ms: null })
+  const ops = detail.data?.operations ?? []
+  const totalCalls = ops.reduce((n, o) => n + o.calls, 0)
+  const totalErrors = ops.reduce((n, o) => n + o.errors, 0)
+  const last = (k: 'p50_ms' | 'p95_ms' | 'p99_ms') => {
+    const v = series.map((p) => p[k]).filter((x): x is number => x !== null && x > 0)
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
+  }
+  const toTraces = (extra: Record<string, unknown> = {}) =>
+    navigate({ to: '/traces', search: { range: search.range, from: search.from, to: search.to, service: [service], ...extra } })
+
+  return (
+    <>
+      <PageBar
+        back={
+          <Link to="/services" search={{ range: search.range, from: search.from, to: search.to }} aria-label="All services" className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </Link>
+        }
+        title={<ServiceName name={service} />}
+      >
+        <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => toTraces()}>
+          <Waypoints className="size-3.5" /> Traces
+        </Button>
+        <TimeRangePicker />
+      </PageBar>
+      <div className="flex flex-col gap-3 p-4">
+        <ErrorBox error={detail.error} />
+        <StatStrip>
+          <Stat label="Throughput" value={rate(totalCalls / ((range.to - range.from) / 1000))} hint={`${compact(totalCalls)} spans`} />
+          <Stat label="Error rate" value={percent(totalCalls ? totalErrors / totalCalls : 0)} tone={totalCalls && totalErrors / totalCalls >= 0.05 ? 'error' : undefined} hint={`${compact(totalErrors)} errors`} />
+          <Stat label="p50" value={duration(last('p50_ms'))} hint="average over the range" />
+          <Stat label="p95" value={duration(last('p95_ms'))} />
+          <Stat label="p99" value={duration(last('p99_ms'))} />
+        </StatStrip>
+
+        <Tabs value={tab} onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as typeof tab }), replace: true })}>
+          <TabsList className="h-8 rounded-md">
+            <TabsTrigger value="overview" className="rounded-[3px] text-[12.5px]">Overview</TabsTrigger>
+            <TabsTrigger value="operations" className="rounded-[3px] text-[12.5px]">Operations <span className="num ml-1 text-faint">{ops.length}</span></TabsTrigger>
+            <TabsTrigger value="dependencies" className="rounded-[3px] text-[12.5px]">Dependencies</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {tab === 'overview' &&
+          (detail.isLoading ? (
+            <Loading />
+          ) : (
+            <>
+              <div className="grid gap-3 xl:grid-cols-2">
+                <Panel title="Latency" bodyClassName="p-3">
+                  <TimeSeries
+                    times={times}
+                    format={(v) => duration(v)}
+                    series={[
+                      { label: 'p50', color: 'var(--s2)', values: series.map((p) => p.p50_ms) },
+                      { label: 'p95', color: 'var(--s1)', values: series.map((p) => p.p95_ms) },
+                      { label: 'p99', color: 'var(--s3)', values: series.map((p) => p.p99_ms) },
+                    ]}
+                  />
+                </Panel>
+                <Panel title="Throughput" bodyClassName="p-3">
+                  <TimeSeries times={times} area format={(v) => rate(v)} series={[{ label: 'requests', color: 'var(--s1)', values: series.map((p) => p.rate_per_second) }]} />
+                </Panel>
+                <Panel title="Error rate" bodyClassName="p-3">
+                  <TimeSeries times={times} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: series.map((p) => p.error_rate) }]} />
+                </Panel>
+                <Panel title="Top operations by time spent" bodyClassName="p-1">
+                  <OperationsTable rows={[...ops].sort((a, b) => b.calls * b.p50_ms - a.calls * a.p50_ms).slice(0, 8)} onOpen={(name) => toTraces({ operation: name })} compactView />
+                </Panel>
+              </div>
+            </>
+          ))}
+
+        {tab === 'operations' && (
+          <Panel title="Operations" bodyClassName="p-1">
+            {detail.isLoading ? <Loading /> : <OperationsTable rows={ops} onOpen={(name) => toTraces({ operation: name })} />}
+          </Panel>
+        )}
+
+        {tab === 'dependencies' && (
+          <div className="grid gap-3">
+            <ErrorBox error={deps.error} />
+            <Panel title={<span className="inline-flex items-center gap-2"><Globe className="size-3.5 text-faint" />External calls</span>} bodyClassName="p-1">
+              {deps.isLoading ? (
+                <Loading rows={4} />
+              ) : (
+                <DataTable
+                  rows={deps.data?.external ?? []}
+                  rowKey={(r) => r.target}
+                  initialSort={{ key: 'calls', desc: true }}
+                  empty={<Empty icon={<Globe className="size-5" />} title="No outgoing HTTP or RPC calls">Client spans to other hosts appear here, including third-party APIs that send no spans of their own.</Empty>}
+                  columns={[
+                    { key: 'target', header: 'Endpoint', cell: (r) => <span className="num">{r.target}</span>, sort: (r) => r.target },
+                    { key: 'calls', header: 'Calls', align: 'right', cell: (r) => compact(r.calls), sort: (r) => r.calls },
+                    { key: 'err', header: 'Error rate', align: 'right', cell: (r) => <span className={errorTone(r.error_rate)}>{percent(r.error_rate)}</span>, sort: (r) => r.error_rate },
+                    { key: 'p50', header: 'p50', align: 'right', cell: (r) => duration(r.p50_ms), sort: (r) => r.p50_ms },
+                    { key: 'p95', header: 'p95', align: 'right', cell: (r) => duration(r.p95_ms), sort: (r) => r.p95_ms },
+                    { key: 'p99', header: 'p99', align: 'right', cell: (r) => duration(r.p99_ms), sort: (r) => r.p99_ms },
+                  ]}
+                />
+              )}
+            </Panel>
+            <Panel title={<span className="inline-flex items-center gap-2"><Database className="size-3.5 text-faint" />Database calls</span>} bodyClassName="p-1">
+              {deps.isLoading ? (
+                <Loading rows={4} />
+              ) : (
+                <DataTable
+                  rows={deps.data?.databases ?? []}
+                  rowKey={(r) => `${r.system}|${r.operation}|${r.collection}`}
+                  initialSort={{ key: 'calls', desc: true }}
+                  empty={<Empty icon={<Database className="size-5" />} title="No database calls">Spans with db.system appear here, grouped by operation and table.</Empty>}
+                  columns={[
+                    { key: 'system', header: 'Database', cell: (r) => <ServiceName name={r.system} />, sort: (r) => r.system },
+                    { key: 'op', header: 'Operation', cell: (r) => <span className="num">{r.operation}</span>, sort: (r) => r.operation },
+                    { key: 'table', header: 'Table', cell: (r) => <span className="num text-muted-foreground">{r.collection || '–'}</span>, sort: (r) => r.collection },
+                    { key: 'calls', header: 'Calls', align: 'right', cell: (r) => compact(r.calls), sort: (r) => r.calls },
+                    { key: 'err', header: 'Error rate', align: 'right', cell: (r) => <span className={errorTone(r.error_rate)}>{percent(r.error_rate)}</span>, sort: (r) => r.error_rate },
+                    { key: 'p50', header: 'p50', align: 'right', cell: (r) => duration(r.p50_ms), sort: (r) => r.p50_ms },
+                    { key: 'p95', header: 'p95', align: 'right', cell: (r) => duration(r.p95_ms), sort: (r) => r.p95_ms },
+                    { key: 'p99', header: 'p99', align: 'right', cell: (r) => duration(r.p99_ms), sort: (r) => r.p99_ms },
+                  ]}
+                />
+              )}
+            </Panel>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['operations']; onOpen: (name: string) => void; compactView?: boolean }) {
+  return (
+    <DataTable
+      rows={rows}
+      rowKey={(r) => r.name}
+      onRowClick={(r) => onOpen(r.name)}
+      initialSort={compactView ? undefined : { key: 'calls', desc: true }}
+      columns={[
+        { key: 'name', header: 'Operation', cell: (r) => <span className="num">{r.name}</span>, sort: (r) => r.name },
+        ...(compactView ? [] : [{ key: 'kind', header: 'Kind', cell: (r: ServiceDetail['operations'][number]) => <span className="text-muted-foreground">{r.kind}</span>, sort: (r: ServiceDetail['operations'][number]) => r.kind }]),
+        { key: 'calls', header: 'Calls', align: 'right', cell: (r) => compact(r.calls), sort: (r) => r.calls },
+        { key: 'err', header: 'Errors', align: 'right', cell: (r) => <span className={cn(errorTone(r.error_rate))}>{percent(r.error_rate)}</span>, sort: (r) => r.error_rate },
+        { key: 'p50', header: 'p50', align: 'right', cell: (r) => duration(r.p50_ms), sort: (r) => r.p50_ms },
+        ...(compactView ? [] : [{ key: 'p95', header: 'p95', align: 'right' as const, cell: (r: ServiceDetail['operations'][number]) => duration(r.p95_ms), sort: (r: ServiceDetail['operations'][number]) => r.p95_ms }]),
+        { key: 'p99', header: 'p99', align: 'right', cell: (r) => duration(r.p99_ms), sort: (r) => r.p99_ms },
+      ]}
+    />
+  )
+}

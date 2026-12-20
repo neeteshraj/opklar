@@ -278,12 +278,16 @@ test('console endpoints: whoami, event list, properties, recent events, dead let
   })
 
   const page = await fetch('http://localhost:8081/console/')
-  // Inline scripts are allowed by hash only; nothing else may run.
-  assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/)
-  assert.doesNotMatch(page.headers.get('content-security-policy') ?? '', /unsafe-inline'[^;]*script|script-src[^;]*unsafe/)
-  assert.match(await page.text(), /\/console\/_next\/static\//)
+  // The app has no inline scripts: only its own files may run.
+  const csp = page.headers.get('content-security-policy') ?? ''
+  assert.match(csp, /script-src 'self';/)
+  assert.doesNotMatch(csp, /unsafe-inline'[^;]*;.*script|script-src[^;]*unsafe/)
+  assert.match(await page.text(), /\/console\/assets\//)
+  // Client-side routes get the app (with the same policy); missing files are still 404.
+  const route = await fetch('http://localhost:8081/console/traces/0123456789abcdef0123456789abcdef')
+  assert.equal(route.status, 200)
+  assert.match(route.headers.get('content-security-policy') ?? '', /script-src 'self';/)
   assert.equal((await fetch('http://localhost:8081/console/nope.js')).status, 404)
-  assert.equal((await fetch('http://localhost:8081/console/funnels', { redirect: 'manual' })).headers.get('location'), '/console/funnels/')
   // The console needs no key to load; its data does.
   assert.equal((await fetch('http://localhost:8081/v1/whoami')).status, 401)
 })

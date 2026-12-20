@@ -13,7 +13,6 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { consolePolicies } from './console-csp.ts'
 import { compare, sampleRatio } from './stats.ts'
 
 const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000 })
@@ -51,27 +50,42 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 
 app.get('/healthz', async () => ({ status: 'ok' }))
 
-// The console: a static Next.js export, served from CONSOLE_DIR (see console/). Every page carries a CSP that
-// allows its own inline scripts by hash and nothing else.
-const consoleDir = process.env.CONSOLE_DIR ?? fileURLToPath(new URL('../../console/out', import.meta.url))
+// The console: a Vite single-page app, served from CONSOLE_DIR (see console/). It has no inline scripts,
+// so the policy can forbid every script that is not one of its own files.
+const CONSOLE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  // Style attributes come from the charts and the UI library; they cannot run code.
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+].join('; ')
+const consoleDir = process.env.CONSOLE_DIR ?? fileURLToPath(new URL('../../console/dist', import.meta.url))
 if (existsSync(consoleDir)) {
-  const csp = consolePolicies()
   await app.register(fastifyStatic, {
     root: consoleDir,
     prefix: '/console/',
-    redirect: true,
-    setHeaders: (res, file, stat) => {
+    setHeaders: (res, file) => {
       res.header('x-content-type-options', 'nosniff')
       res.header('referrer-policy', 'no-referrer')
-      if (file.endsWith('.html')) {
-        res.header('content-security-policy', csp(file, stat.mtimeMs))
-        res.header('cache-control', 'no-cache')
-      } else if (file.includes(`${sep}_next${sep}static${sep}`)) {
-        res.header('cache-control', 'public, max-age=31536000, immutable')
-      }
+      res.header('content-security-policy', CONSOLE_CSP)
+      res.header('cache-control', file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
     },
   })
+  // Client-side routes (/console/traces/abc...) are not files: they all get the app, which routes itself.
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === 'GET' && req.url.startsWith('/console/') && !/\.[a-z0-9]+$/i.test(req.url.split('?')[0]!)) {
+      return reply.header('content-security-policy', CONSOLE_CSP).header('cache-control', 'no-cache').sendFile('index.html')
+    }
+    return reply.code(404).send({ error: 'not found' })
+  })
   app.get('/', async (_req, reply) => reply.redirect('/console/'))
+  app.get('/console', async (_req, reply) => reply.redirect('/console/'))
 } else {
   log.warn({ consoleDir }, 'console not built; run npm run build in console/')
 }

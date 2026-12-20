@@ -41,9 +41,32 @@ async function seed(run: string) {
   throw new Error('seed events were not stored')
 }
 
+/** A two-span trace across two services, sent as OTLP/JSON. Returns its id. */
+async function sendTrace(run: string) {
+  const traceId = crypto.randomUUID().replaceAll('-', '')
+  const ns = (ms: number) => String(BigInt(Date.now() - 60_000 + ms) * 1_000_000n)
+  const span = (service: string, spanId: string, parent: string, name: string, start: number, end: number, error = false) => ({
+    resource: { attributes: [{ key: 'service.name', value: { stringValue: service } }] },
+    scopeSpans: [{ spans: [{ traceId, spanId, parentSpanId: parent, name, kind: 2, startTimeUnixNano: ns(start), endTimeUnixNano: ns(end), status: { code: error ? 2 : 1 } }] }],
+  })
+  const res = await fetch('http://localhost:8080/v1/traces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    body: JSON.stringify({ resourceSpans: [span(`web_${run}`, 'a1a1a1a1a1a1a1a1', '', 'GET /', 0, 120), span(`api_${run}`, 'b2b2b2b2b2b2b2b2', 'a1a1a1a1a1a1a1a1', 'GET /items', 10, 90, true)] }),
+  })
+  assert.equal(res.status, 200)
+  for (let i = 0; i < 100; i++) {
+    const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': 'dev-query-key' } })
+    if (r.ok && ((await r.json()) as any).spans?.length === 2) return traceId
+    await sleep(200)
+  }
+  throw new Error('trace was not stored')
+}
+
 test('console pages render without errors', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const run = crypto.randomUUID().slice(0, 8)
   await seed(run)
+  const traceId = await sendTrace(run)
   const profile = mkdtempSync(join(tmpdir(), 'oriel-console-'))
   const port = 9300 + Math.floor(Math.random() * 600)
   const chrome = spawn(CHROME!, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
@@ -97,19 +120,26 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`!!document.querySelector('#key-error')`, 'the rejected-key message')
     await type('#key', 'dev-query-key')
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`document.querySelector('[data-slot=sidebar-header]')?.textContent.includes('demo')`, 'the signed-in shell')
+    await until(`document.querySelector('nav[aria-label=Main]')?.textContent.includes('demo')`, 'the signed-in shell')
 
+    // TanStack Router writes arrays in the URL as JSON.
+    const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
     const pages: [string, string][] = [
-      ['/?range=24h', '.recharts-surface'],
-      [`/events/?event=view_${run}&range=1h`, '.recharts-surface'],
-      [`/events/?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, '.recharts-surface'],
-      [`/funnels/?steps=view_${run}&steps=buy_${run}&window=1h&span=7d`, 'ol[aria-label="Funnel steps"]'],
-      [`/retention/?start=view_${run}&unit=day&periods=7`, 'table'],
-      ['/experiments/', `a[href*="exp_console_${run}"]`],
-      [`/experiments/view/?id=exp_console_${run}&metric=buy_${run}`, 'table tbody tr'],
-      [`/experiments/view/?id=exp_console_${run}&metric=buy_${run}&split=a:90,b:10`, '[role=alert]'],
-      [`/live/?event=view_${run}`, 'li button[aria-expanded]'],
-      ['/dead-letters/', 'h1'],
+      ['/services', 'table tbody tr'],
+      [`/services/api_${run}`, '.uplot'],
+      [`/services/api_${run}?tab=dependencies`, 'section'],
+      [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
+      [`/traces/${traceId}`, '[role=treeitem]'],
+      ['/service-map', '.react-flow__node'],
+      [`/events?event=view_${run}&range=1h`, '.uplot'],
+      [`/events?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, 'table tbody tr'],
+      [`/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h`, 'ol[aria-label="Funnel steps"]'],
+      [`/retention?start=view_${run}&unit=day`, 'table tbody tr'],
+      ['/experiments', `table tbody tr`],
+      [`/experiments/exp_console_${run}?metric=buy_${run}`, 'table tbody tr'],
+      [`/experiments/exp_console_${run}?metric=buy_${run}&split=a:90,b:10`, '[role=alert]'],
+      [`/live?event=view_${run}`, 'button[aria-expanded]'],
+      ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {
       await send('Page.navigate', { url: `${BASE}${path}` })
@@ -120,18 +150,13 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       else assert.deepEqual(alerts, [], path)
     }
 
-    // Funnel numbers on screen match the data: 40 viewed, 10 bought.
-    await send('Page.navigate', { url: `${BASE}/funnels/?steps=view_${run}&steps=buy_${run}&window=1h&span=7d` })
+    // Numbers on screen match the data: 40 viewed, 10 bought; the trace has two spans, one failed.
+    await send('Page.navigate', { url: `${BASE}/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h` })
     await until(`document.querySelector('ol[aria-label="Funnel steps"]')?.textContent.includes('25%')`, 'the funnel numbers')
-
-    // Hovering a chart shows its tooltip.
-    await send('Page.navigate', { url: `${BASE}/events/?event=view_${run}&range=1h` })
-    await until(`!!document.querySelector('.recharts-surface')`, 'the chart')
-    await sleep(800)
-    const box = await evaluate(`(() => { const s = document.querySelector('.recharts-surface'); s.scrollIntoView({ block: 'center' }); const r = s.getBoundingClientRect(); return { x: r.right - 60, y: r.top + r.height / 2 } })()`)
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x - 5, y: box.y })
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y })
-    await until(`getComputedStyle(document.querySelector('.recharts-tooltip-wrapper') ?? document.body).visibility === 'visible' && !!document.querySelector('.recharts-tooltip-wrapper')`, 'the tooltip')
+    await send('Page.navigate', { url: `${BASE}/traces/${traceId}` })
+    await until(`document.querySelectorAll('[role=treeitem]').length === 2`, 'both spans in the waterfall')
+    await evaluate(`document.querySelectorAll('[role=treeitem]')[1].click()`)
+    await until(`document.querySelector('aside[aria-label="Span details"]')?.textContent.includes('GET /items')`, 'the span details')
 
     assert.deepEqual(errors, [])
     ws.close()

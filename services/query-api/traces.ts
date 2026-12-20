@@ -130,6 +130,44 @@ export function registerTraces(api: FastifyInstance, clickhouse: ClickHouseClien
     }
   })
 
+  // What a service calls: other HTTP/gRPC endpoints (by host or peer service) and databases (by system,
+  // operation and table). From its client spans, so it works for third-party APIs that send no spans.
+  api.get<{ Params: { service: string } }>('/v1/services/:service/dependencies', async (req) => {
+    const w = parse(windowOf(24 * 7), req.query)
+    const params = { project: req.project, service: req.params.service, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND service = {service:String} AND kind IN ('client', 'producer') AND ${between('timestamp')}`
+    const stats = `count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.95, 0.99)(duration_ns) AS q`
+    const [external, databases] = await Promise.all([
+      rows<Record<string, any>>(
+        `SELECT coalesce(nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
+                         nullIf(domain(attributes['url.full']), ''), nullIf(domain(attributes['http.url']), ''), 'unknown') AS target,
+                ${stats}
+         FROM spans WHERE ${scope} AND db_system = ''
+         GROUP BY target ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+      rows<Record<string, any>>(
+        `SELECT db_system AS system,
+                coalesce(nullIf(attributes['db.operation.name'], ''), nullIf(attributes['db.operation'], ''), name) AS operation,
+                coalesce(nullIf(attributes['db.collection.name'], ''), attributes['db.sql.table']) AS collection,
+                ${stats}
+         FROM spans WHERE ${scope} AND db_system != ''
+         GROUP BY system, operation, collection ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+    ])
+    const shape = ({ n, failed, q, ...rest }: Record<string, any>) => ({
+      ...rest,
+      calls: n,
+      errors: failed,
+      error_rate: n ? failed / n : 0,
+      p50_ms: ms(q[0]),
+      p95_ms: ms(q[1]),
+      p99_ms: ms(q[2]),
+    })
+    return { external: external.map(shape), databases: databases.map(shape) }
+  })
+
   const searchQuery = z
     .strictObject({
       from: z.string().optional(),
@@ -151,35 +189,46 @@ export function registerTraces(api: FastifyInstance, clickhouse: ClickHouseClien
     const q = parse(searchQuery, req.query)
     const w = parse(windowOf(24 * 15), { from: q.from, to: q.to })
     const params: Record<string, unknown> = { project: req.project, ...windowParams(w), limit: q.limit }
-    const conditions = [`project_id = {project:String}`, between('timestamp')]
+    const scope = [`project_id = {project:String}`, between('timestamp')]
+    // What the user is looking for: spans of this service, with this status, these attributes...
+    const match: string[] = []
     if (q.service?.length) {
-      conditions.push('service IN {services:Array(String)}')
+      match.push('service IN {services:Array(String)}')
       params.services = q.service
     }
     if (q.operation) {
-      conditions.push('name = {operation:String}')
+      match.push('name = {operation:String}')
       params.operation = q.operation
     }
-    if (q.status) conditions.push(q.status === 'error' ? 'status_code = 2' : 'status_code != 2')
-    if (q.min_ms !== undefined) {
-      conditions.push('duration_ns >= {min:UInt64}')
-      params.min = Math.round(q.min_ms * 1e6)
-    }
-    if (q.max_ms !== undefined) {
-      conditions.push('duration_ns <= {max:UInt64}')
-      params.max = Math.round(q.max_ms * 1e6)
-    }
-    if (q.root === 'true' && !q.trace_id) conditions.push("parent_span_id = ''")
-    if (q.trace_id) {
-      conditions.push('trace_id = {trace:String}')
-      params.trace = q.trace_id.toLowerCase()
-    }
+    if (q.status) match.push(q.status === 'error' ? 'status_code = 2' : 'status_code != 2')
     q.where?.forEach((cond, i) => {
       const colon = cond.indexOf(':')
       params[`k${i}`] = cond.slice(0, colon)
       params[`v${i}`] = cond.slice(colon + 1)
-      conditions.push(`(attributes[{k${i}:String}] = {v${i}:String} OR resource[{k${i}:String}] = {v${i}:String})`)
+      match.push(`(attributes[{k${i}:String}] = {v${i}:String} OR resource[{k${i}:String}] = {v${i}:String})`)
     })
+    // ...and how long the listed span took: the request itself in roots mode.
+    const timing: string[] = []
+    if (q.min_ms !== undefined) {
+      timing.push('duration_ns >= {min:UInt64}')
+      params.min = Math.round(q.min_ms * 1e6)
+    }
+    if (q.max_ms !== undefined) {
+      timing.push('duration_ns <= {max:UInt64}')
+      params.max = Math.round(q.max_ms * 1e6)
+    }
+    let conditions: string[]
+    if (q.trace_id) {
+      params.trace = q.trace_id.toLowerCase()
+      conditions = [...scope, 'trace_id = {trace:String}', ...match, ...timing]
+    } else if (q.root === 'true') {
+      // One row per request: the root span of every trace that contains a matching span, so filtering
+      // by a downstream service ("payment errors") finds the requests that went through it.
+      conditions = [...scope, "parent_span_id = ''", ...timing]
+      if (match.length) conditions.push(`trace_id IN (SELECT trace_id FROM spans WHERE ${[...scope, ...match].join(' AND ')})`)
+    } else {
+      conditions = [...scope, ...match, ...timing]
+    }
     const where = conditions.join(' AND ')
     const [spans, [summary]] = await Promise.all([
       rows<Record<string, any>>(

@@ -1,46 +1,76 @@
 # Oriel
 
-A self-hosted event pipeline for any application. Web and mobile apps, backend services, jobs and devices send events over REST, gRPC or OpenTelemetry (OTLP). Oriel queues them in Redpanda, stores them in ClickHouse, and answers questions about them over HTTP.
+Open, self-hosted observability for any application. Oriel takes OpenTelemetry traces, log events and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
 
-Use it for product analytics, operational events, audit trails or usage metering. A/B testing is built in, and optional.
-
-![Clients send events to the ingestion API, which queues them in Redpanda. The stream worker writes them to ClickHouse, and the query API reads the results.](docs/architecture.png)
+![Clients and services send telemetry to the ingestion API, which queues it in Redpanda. The stream worker writes it to ClickHouse, and the query API and console read it.](docs/architecture.png)
 
 ## Quick start
 
 You need Docker with about 6 GB of memory.
 
 ```sh
-make up
+make up      # the stack and the console
+make demo    # traces from six demo services, plus product events (Ctrl-C to stop)
 ```
 
-Send an event. The name and properties are yours to choose; there is nothing to declare first:
-
-```sh
-now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-curl -s localhost:8080/v1/events/batch -H 'x-api-key: dev-ingest-key' -H 'content-type: application/json' -d '{
-  "batch_id": "'$(uuidgen)'", "sent_at": "'$now'",
-  "events": [{"event_id": "'$(uuidgen)'", "event_name": "invoice_paid", "timestamp": "'$now'",
-              "properties": {"amount": 149.5, "region": "eu"}}]}'
-```
-
-A second later, query it:
-
-```sh
-curl -s 'localhost:8081/v1/events/stats?event_name=invoice_paid&measure=sum&property=amount&group_by=region' -H 'x-api-key: dev-query-key'
-```
+Open the console at [localhost:8081](http://localhost:8081) and sign in with `dev-query-key`.
 
 | What | Where |
 |---|---|
-| Ingestion | `localhost:8080` (REST, OTLP/HTTP), `localhost:50051` (gRPC, OTLP/gRPC) |
-| Console | [localhost:8081](http://localhost:8081), sign in with `dev-query-key` |
+| Console | [localhost:8081](http://localhost:8081) |
+| Ingestion: OTLP/HTTP (`/v1/traces`, `/v1/logs`), events (`/v1/events/batch`) | `localhost:8080` |
+| Ingestion: OTLP/gRPC and Oriel gRPC | `localhost:50051` |
 | Query API | `localhost:8081/v1/…` |
 
-With `make up OBSERVABILITY=1` you also get Oriel's own health: Grafana at [localhost:3000](http://localhost:3000), traces in Jaeger at [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) and alerts in Prometheus at [localhost:9090/alerts](http://localhost:9090/alerts).
+With `make up OBSERVABILITY=1`, Oriel's own health is also exported: Grafana at [localhost:3000](http://localhost:3000), Jaeger at [localhost:16686](http://localhost:16686), Prometheus alerts at [localhost:9090/alerts](http://localhost:9090/alerts).
 
-`make help` lists every command.
+## Send telemetry
 
-## How it behaves
+Any OpenTelemetry SDK or Collector works. Point its OTLP exporter at the ingestion API and add your key:
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8080      # or http://localhost:50051 for gRPC
+OTEL_EXPORTER_OTLP_HEADERS=x-api-key=dev-ingest-key
+```
+
+Product events can also be sent directly as JSON or protobuf (see [contracts](contracts)).
+
+## What you get
+
+**Services.** For every service, request rate, error rate and p50/p90/p95/p99 latency, measured on the requests it receives. Per service: those signals over time, every operation, the **external calls** it makes (other services and third-party APIs, by host) and its **database calls** (by system, operation and table).
+
+**Traces.** Search requests by service, operation, status, duration and any attribute. Filtering by a downstream service finds the requests that passed through it. Each trace opens as a waterfall, with every span's attributes, resource and events, and exception stack traces.
+
+**Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge, databases included.
+
+**Product analytics.** Count or measure any event over time and split it by any property; funnels with drop-off at each step; retention cohorts. People are followed from anonymous visits to logged-in sessions.
+
+**Pipeline.** A live tail of what is arriving, and the data that could never be stored, with its error and original payload.
+
+Every view's state lives in the URL, so any view can be bookmarked or shared.
+
+## Experiments (optional module)
+
+**Attribution.** When you show someone a variant, send a `$exposure` event with `experiment_id` and `variant`. Everything the person does later counts towards that experiment, in any session. `$identify`, with both ids, links an anonymous visitor to a user, so a pre-login exposure is credited with a post-login purchase. The first variant a person sees is the one that counts.
+
+**Results.** `/v1/experiments/{id}/results?metric=purchase` gives, for each variant, unique visitors, unique converters, rate, lift over control, 95% confidence interval and p-value (chi-squared). `sample_ratio.mismatch` warns when traffic does not match the configured split. Pass the split if it is not equal: `&split=control:90,variant_b:10`.
+
+**Choosing variants.** Clients hash `experiment_id:entity_id` into 10,000 buckets and need no network call. [60 test vectors](contracts/bucketing-vectors.json) keep every language in agreement.
+
+
+## Roadmap
+
+Oriel aims to cover everything an observability platform should, then go further by joining it with product data.
+
+| | |
+|---|---|
+| **Done** | Traces and APM, service map, external and database calls, product events, funnels, retention, experiments |
+| **Next** | Logs: every OpenTelemetry log, a log explorer, live tail and links from logs to traces |
+| | Metrics: OpenTelemetry metrics, a metrics explorer, database connection pools and runtime metrics |
+| | Dashboards, alerts (thresholds and anomalies, with webhook, Slack and email), exceptions grouped by cause |
+| **Beyond** | One user's or device's timeline across events, requests, logs and errors; funnel drop-off linked to the errors and slow requests behind it; the users and actions an incident affected |
+
+## Reliability
 
 **Sending events.** The contracts are [openapi.yaml](contracts/openapi.yaml) and [oriel.proto](contracts/oriel.proto). A 202 means the events are in the log. After a timeout, 429 or 503, resend the same batch: `event_id` makes that safe. Invalid events are listed in the response by position and do not block the valid ones.
 
@@ -63,42 +93,6 @@ make replay-dlq -- --since=1h --error=SchemaError --dry-run
 make replay-dlq -- --since=1h --error=SchemaError
 ```
 
-## Console
-
-The query API serves a web console at [localhost:8081](http://localhost:8081). It is a Next.js and Tailwind app, built to static files, so there is no extra service to run. Sign in with a query key.
-
-- **Overview:** events and people with change against the previous period, activity, top events, a live feed and experiments.
-- **Events:** count any event or measure a property (sum, average, percentiles), split by a property, filter, from 1 hour to 30 days.
-- **Funnels:** up to 10 steps in order within a time window, with conversion and drop-off at each step.
-- **Retention:** cohorts by first sign-up (or any event), as a heatmap and a curve, by day, week or month.
-- **Experiments:** conversion, lift and a 95% interval for each variant, with a warning when traffic does not match the planned split.
-- **Live events** and **Dead letters:** what just arrived, and what could not be stored and why.
-
-Funnels and retention follow people across login: an anonymous visitor who signs up and then buys counts as one person. To work on the console, see [console/README.md](console/README.md).
-
-## From OpenTelemetry
-
-Services already instrumented with OpenTelemetry can send events without a Oriel client. Point an OTLP logs exporter, or an OpenTelemetry Collector, at the ingestion API:
-
-```sh
-OTEL_LOGS_EXPORTER=otlp
-OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:8080/v1/logs   # gRPC: http://localhost:50051
-OTEL_EXPORTER_OTLP_LOGS_HEADERS=x-api-key=dev-ingest-key
-```
-
-HTTP/protobuf, HTTP/JSON and gRPC all work. Each log record with an event name becomes an event; plain log lines are not events and are reported back as rejected.
-
-| OpenTelemetry | Oriel |
-|---|---|
-| `eventName`, or the `event.name` attribute | `event_name` |
-| `user.id` attribute | `user_id` |
-| `anonymous.id` attribute, else the `device.id` resource attribute | `anonymous_id` |
-| `feature_flag.evaluation` event: `feature_flag.key`, `feature_flag.result.variant` | `$exposure`: `experiment_id`, `variant` |
-| A UUID `event.id` attribute, else a hash of the event | `event_id` |
-| Resource attributes, record attributes and the body | `properties` |
-
-Because the id is derived from the content, an exporter that resends a request does not create duplicates.
-
 ## Kubernetes
 
 The Helm chart in [charts/oriel](charts/oriel) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
@@ -114,14 +108,6 @@ helm install oriel charts/oriel \
 Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/oriel/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/oriel` by the release workflow.
 
 `make helm-test` installs the chart on a throwaway k3s cluster in Docker and sends events through it. It uses its own kubeconfig and leaves your kubectl context alone.
-
-## Experiments (optional)
-
-**Attribution.** When you show someone a variant, send a `$exposure` event with `experiment_id` and `variant`. Everything the person does later counts towards that experiment, in any session. `$identify`, with both ids, links an anonymous visitor to a user, so a pre-login exposure is credited with a post-login purchase. The first variant a person sees is the one that counts.
-
-**Results.** `/v1/experiments/{id}/results?metric=purchase` gives, for each variant, unique visitors, unique converters, rate, lift over control, 95% confidence interval and p-value (chi-squared). `sample_ratio.mismatch` warns when traffic does not match the configured split. Pass the split if it is not equal: `&split=control:90,variant_b:10`.
-
-**Choosing variants.** Clients hash `experiment_id:entity_id` into 10,000 buckets and need no network call. [60 test vectors](contracts/bucketing-vectors.json) keep every language in agreement.
 
 ## Client examples
 

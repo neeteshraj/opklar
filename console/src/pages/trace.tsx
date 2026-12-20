@@ -1,0 +1,270 @@
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Copy, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { Empty, ErrorBox, Loading, ServiceName, serviceColor } from '@/components/kit'
+import { PageBar } from '@/components/shell'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { type Trace, type TraceSpan, useApi } from '@/lib/api'
+import { clock, duration } from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+type Row = { span: TraceSpan; depth: number; children: number }
+
+/** Depth-first order of the span tree; spans whose parent is missing are treated as roots. */
+function flatten(spans: TraceSpan[], collapsed: Set<string>): Row[] {
+  const byId = new Set(spans.map((s) => s.span_id))
+  const children = new Map<string, TraceSpan[]>()
+  for (const s of spans) {
+    const parent = s.parent_span_id && byId.has(s.parent_span_id) ? s.parent_span_id : ''
+    children.set(parent, [...(children.get(parent) ?? []), s])
+  }
+  const out: Row[] = []
+  const walk = (parent: string, depth: number) => {
+    for (const s of (children.get(parent) ?? []).sort((a, b) => a.offset_ms - b.offset_ms)) {
+      const kids = children.get(s.span_id)?.length ?? 0
+      out.push({ span: s, depth, children: kids })
+      if (!collapsed.has(s.span_id)) walk(s.span_id, depth + 1)
+    }
+  }
+  walk('', 0)
+  return out
+}
+
+export function TracePage() {
+  const { traceId } = useParams({ from: '/traces/$traceId' })
+  const { span: selectedId } = useSearch({ from: '/traces/$traceId' })
+  const navigate = useNavigate({ from: '/traces/$traceId' })
+  const { data, error, isLoading } = useApi<Trace>(`/v1/traces/${traceId}`)
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const rows = useMemo(() => (data ? flatten(data.spans, collapsed) : []), [data, collapsed])
+  const selected = data?.spans.find((s) => s.span_id === selectedId) ?? null
+  const select = (id: string | undefined) => navigate({ search: { span: id }, replace: true })
+  const total = data?.duration_ms || 1
+  const errors = data?.spans.filter((s) => s.status_code === 2).length ?? 0
+  const ticks = [0, 0.25, 0.5, 0.75, 1]
+
+  return (
+    <>
+      <PageBar
+        back={
+          <Link to="/traces" aria-label="All traces" className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </Link>
+        }
+        title={
+          <span className="flex items-center gap-2">
+            Trace <span className="num text-muted-foreground">{traceId}</span>
+            <button
+              type="button"
+              aria-label="Copy trace id"
+              className="text-faint hover:text-foreground"
+              onClick={async () => {
+                await navigator.clipboard.writeText(traceId)
+                toast.success('Trace id copied')
+              }}
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </span>
+        }
+      />
+      <ErrorBox error={error} />
+      {isLoading ? (
+        <Loading rows={12} />
+      ) : !data ? (
+        <Empty title="Trace not found" />
+      ) : (
+        <div className="flex min-h-[calc(100svh-48px)]">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b px-4 py-2.5 text-[12px]">
+              <Meta label="Started" value={clock(data.start)} />
+              <Meta label="Duration" value={duration(data.duration_ms)} />
+              <Meta label="Spans" value={String(data.spans.length)} />
+              <Meta label="Errors" value={String(errors)} tone={errors ? 'error' : undefined} />
+              <span className="flex flex-wrap items-center gap-3">
+                {data.services.map((s) => (
+                  <ServiceName key={s} name={s} className="text-muted-foreground" />
+                ))}
+              </span>
+            </div>
+
+            <div role="tree" aria-label="Spans" className="min-w-0 flex-1">
+              <div className="sticky top-12 z-10 grid h-7 grid-cols-[minmax(260px,36%)_1fr] border-b bg-background text-[11px] text-faint">
+                <div className="flex items-center px-3">Span</div>
+                <div className="relative">
+                  {ticks.map((t) => (
+                    <span key={t} className="num absolute top-1/2 -translate-y-1/2" style={{ left: `calc(${t * 100}% - ${t === 1 ? 48 : 0}px)`, paddingLeft: 4 }}>
+                      {duration(total * t)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {rows.map(({ span: s, depth, children }) => {
+                const isSelected = s.span_id === selectedId
+                const failed = s.status_code === 2
+                const left = (s.offset_ms / total) * 100
+                const width = Math.max((s.duration_ms / total) * 100, 0.15)
+                return (
+                  <div
+                    key={s.span_id}
+                    role="treeitem"
+                    aria-selected={isSelected}
+                    aria-expanded={children ? !collapsed.has(s.span_id) : undefined}
+                    tabIndex={0}
+                    onClick={() => select(isSelected ? undefined : s.span_id)}
+                    onKeyDown={(e) => e.key === 'Enter' && select(s.span_id)}
+                    className={cn('group grid h-[26px] cursor-pointer grid-cols-[minmax(260px,36%)_1fr] border-b border-border/40 text-[12px] outline-none hover:bg-row-hover focus-visible:bg-row-hover', isSelected && 'bg-accent hover:bg-accent')}
+                  >
+                    <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: 8 + depth * 14 }}>
+                      {children ? (
+                        <button
+                          type="button"
+                          aria-label={collapsed.has(s.span_id) ? 'Expand' : 'Collapse'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            const next = new Set(collapsed)
+                            if (next.has(s.span_id)) next.delete(s.span_id)
+                            else next.add(s.span_id)
+                            setCollapsed(next)
+                          }}
+                          className="grid size-4 shrink-0 place-items-center rounded-[2px] text-faint hover:bg-secondary hover:text-foreground"
+                        >
+                          {collapsed.has(s.span_id) ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
+                        </button>
+                      ) : (
+                        <span className="w-4 shrink-0" />
+                      )}
+                      <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ background: serviceColor(s.service) }} />
+                      <span className="truncate text-muted-foreground">{s.service}</span>
+                      <span className="num truncate text-foreground">{s.name}</span>
+                      {failed && <AlertTriangle className="size-3 shrink-0 text-error" />}
+                      {children > 0 && collapsed.has(s.span_id) && <span className="num shrink-0 text-[10.5px] text-faint">+{children}</span>}
+                    </div>
+                    <div className="relative border-l border-border/40">
+                      {ticks.slice(1, -1).map((t) => (
+                        <span key={t} className="absolute inset-y-0 w-px bg-grid" style={{ left: `${t * 100}%` }} />
+                      ))}
+                      <span
+                        className={cn('absolute top-[8px] h-[10px] rounded-[2px]', failed && 'ring-1 ring-error')}
+                        style={{ left: `${left}%`, width: `${width}%`, minWidth: 2, background: failed ? 'var(--error)' : serviceColor(s.service) }}
+                      />
+                      <span
+                        className="num absolute top-1/2 -translate-y-1/2 text-[11px] whitespace-nowrap text-muted-foreground"
+                        style={left + width > 82 ? { right: `${100 - left + 0.5}%` } : { left: `calc(${left + width}% + 6px)` }}
+                      >
+                        {duration(s.duration_ms)}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+          {selected && <SpanPanel span={selected} onClose={() => select(undefined)} />}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Meta({ label, value, tone }: { label: string; value: string; tone?: 'error' }) {
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span className="text-faint">{label}</span>
+      <span className={cn('num', tone === 'error' && 'text-error')}>{value}</span>
+    </span>
+  )
+}
+
+function SpanPanel({ span, onClose }: { span: TraceSpan; onClose: () => void }) {
+  const [filter, setFilter] = useState('')
+  const match = ([k, v]: [string, string]) => !filter || k.toLowerCase().includes(filter.toLowerCase()) || v.toLowerCase().includes(filter.toLowerCase())
+  const attributes = Object.entries(span.attributes).sort(([a], [b]) => a.localeCompare(b)).filter(match)
+  const resource = Object.entries(span.resource).sort(([a], [b]) => a.localeCompare(b)).filter(match)
+  return (
+    <aside aria-label="Span details" className="scrollbar-thin sticky top-12 h-[calc(100svh-48px)] w-[420px] shrink-0 overflow-y-auto border-l bg-panel">
+      <div className="flex items-start gap-2 border-b p-3">
+        <div className="min-w-0 flex-1">
+          <div className="num truncate text-[13px] font-medium" title={span.name}>
+            {span.name}
+          </div>
+          <ServiceName name={span.service} className="mt-1 text-[12px] text-muted-foreground" />
+        </div>
+        <Button variant="ghost" size="icon" className="size-7" aria-label="Close span details" onClick={onClose}>
+          <X className="size-4" />
+        </Button>
+      </div>
+      <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 border-b p-3 text-[12px]">
+        <dt className="text-faint">Duration</dt>
+        <dd className="num">{duration(span.duration_ms)}</dd>
+        <dt className="text-faint">Starts at</dt>
+        <dd className="num">+{duration(span.offset_ms)}</dd>
+        <dt className="text-faint">Kind</dt>
+        <dd>{span.kind}</dd>
+        <dt className="text-faint">Status</dt>
+        <dd className={cn(span.status_code === 2 ? 'text-error' : 'text-muted-foreground')}>
+          {span.status_code === 2 ? 'Error' : span.status_code === 1 ? 'Ok' : 'Unset'}
+          {span.status_message && <span className="mt-0.5 block text-muted-foreground">{span.status_message}</span>}
+        </dd>
+        <dt className="text-faint">Span id</dt>
+        <dd className="num text-muted-foreground">{span.span_id}</dd>
+      </dl>
+      {span.events.length > 0 && (
+        <section className="border-b p-3">
+          <h3 className="mb-2 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">Events</h3>
+          <div className="flex flex-col gap-2">
+            {span.events.map((e, i) =>
+              e.name === 'exception' ? (
+                <div key={i} className="rounded-md border border-error/30 bg-error/6 p-2.5">
+                  <div className="num text-[12px] font-medium text-error">{e.attributes['exception.type'] ?? 'Exception'}</div>
+                  <div className="mt-0.5 text-[12px]">{e.attributes['exception.message']}</div>
+                  {e.attributes['exception.stacktrace'] && (
+                    <pre className="scrollbar-thin num mt-2 max-h-56 overflow-auto rounded-[3px] bg-background/60 p-2 text-[11px] leading-relaxed whitespace-pre text-muted-foreground">
+                      {e.attributes['exception.stacktrace']}
+                    </pre>
+                  )}
+                </div>
+              ) : (
+                <div key={i} className="text-[12px]">
+                  <span className="num">{e.name}</span>
+                  <span className="ml-2 text-faint">{clock(e.timestamp)}</span>
+                </div>
+              ),
+            )}
+          </div>
+        </section>
+      )}
+      <div className="p-3 pb-0">
+        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter attributes" aria-label="Filter attributes" className="h-7 rounded-md text-[12px]" />
+      </div>
+      <KeyValues title="Attributes" entries={attributes} />
+      <KeyValues title="Resource" entries={resource} />
+    </aside>
+  )
+}
+
+function KeyValues({ title, entries }: { title: string; entries: [string, string][] }) {
+  return (
+    <section className="p-3">
+      <h3 className="mb-2 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">
+        {title} <span className="num">{entries.length}</span>
+      </h3>
+      {entries.length === 0 ? (
+        <p className="text-[12px] text-faint">None</p>
+      ) : (
+        <dl className="grid grid-cols-[minmax(0,42%)_1fr] text-[12px]">
+          {entries.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="num truncate border-b border-border/50 py-1 pr-2 text-muted-foreground" title={k}>
+                {k}
+              </dt>
+              <dd className="num border-b border-border/50 py-1 break-all">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  )
+}
