@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, inviteBody, keyBody, passwordBody, projectBody, signinBody, signupBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, signinBody, signupBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -54,6 +54,19 @@ export class AuthController extends BaseController<AuthService> {
   async password(req: FastifyRequest) {
     const { current, next } = this.parse(passwordBody, req.body)
     await this.service.changePassword(await this.signedIn(req), current, next)
+  }
+
+  /** Emails a reset link if the address has an account; answers the same either way. */
+  @Post('/password/forgot', { status: 202 })
+  async forgot(req: FastifyRequest) {
+    await this.service.forgotPassword(this.parse(forgotBody, req.body).email, req.ip)
+    return { sent: true }
+  }
+
+  @Post('/password/reset', { status: 204 })
+  async reset(req: FastifyRequest) {
+    const { token, password } = this.parse(resetBody, req.body)
+    await this.service.resetPassword(token, password)
   }
 
   /** Joins the project an invitation was sent for; the invitation must be for this account's address. */

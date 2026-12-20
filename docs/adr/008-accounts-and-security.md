@@ -41,6 +41,11 @@ The console signed in with a query API key pasted into the browser, and keys cam
   - The secret travels in the link's fragment (`#invite=`), which browsers never send to a server. It stays out of access logs and Referer headers, and the console removes it from the address bar at once.
   - An unknown, used, expired or someone else's invitation gets the same 404.
   - Members can remove members or leave. Removal takes effect on the next request. The last member cannot leave.
+- **Password reset:**
+  - Offered only when the server can send email and has `ORIEL_PUBLIC_URL`. Links are built from that URL, never from a request's Host or Origin, so a forged request cannot make the email point elsewhere (reset poisoning).
+  - Asking always gets the same 202, and the email goes out after the answer. Neither the reply nor its timing says whether an address has an account.
+  - At most three emails an hour per address, counted for unknown addresses too, and the per-IP limit applies.
+  - The token is 32 random bytes, stored as a hash, good for an hour and one use (`GETDEL`). Resetting ends every session and clears the lockout.
 - **Headers:** every API answer carries `nosniff`, `X-Frame-Options: DENY`, `no-store` and `no-referrer`, plus HSTS when cookies are Secure. The console's CSP allows only its own scripts.
 
 `tests/security.test.ts` attacks all of this against the running stack.
@@ -50,4 +55,4 @@ The console signed in with a query API key pasted into the browser, and keys cam
 - A fresh install shows only your own data: an empty project until you send telemetry with its key. The `demo` project and its fixed keys exist only for `make demo` and development.
 - Every service caches valid keys for 10 seconds, to keep ingesting through a Redis blip. That is also how long a revoked key can still be used.
 - Every member of a project has the same rights. Roles (viewer, admin) come when teams need them.
-- Not yet: emailing invitations, email verification and password reset (SMTP is already configured for alerts), and SSO.
+- Not yet: emailing invitations, email verification, and SSO.

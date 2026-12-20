@@ -47,6 +47,20 @@ export class Notifier {
     return this.mailer !== null
   }
 
+  /**
+   * A console link, from the configured public URL only: never from a request's Host or Origin, which an
+   * attacker can set to make a reset email point at their own site. Undefined when none is configured.
+   */
+  link(path: string) {
+    return this.publicUrl ? `${this.publicUrl.replace(/\/$/, '')}${path}` : undefined
+  }
+
+  /** Any other email the server sends, such as a password reset. */
+  async mail(to: string, subject: string, body: { text: string; html: string }) {
+    if (!this.mailer) throw new Error('email is not configured')
+    await this.mailer.sendMail({ from: this.from, to, subject, ...body })
+  }
+
   /** Sends to every channel of the rule; one failing channel does not stop the others. */
   send(rule: Rule, state: State, test = false): Promise<Delivery[]> {
     return Promise.all(

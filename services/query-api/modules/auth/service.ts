@@ -8,6 +8,8 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../../shared/validation.ts'
+import { Notifier } from '../alerts/notifier.ts'
+import { log } from '../../../shared/runtime.ts'
 import { AccountRepository } from './repository.ts'
 import { AUTH_CONFIG, type AuthConfig, type KeyInfo, type Project, type User } from './schema.ts'
 
@@ -18,6 +20,8 @@ const LOCK_SECONDS = 15 * 60
 const MAX_KEYS = 50
 const INVITE_TTL = 7 * 86_400
 const MAX_INVITES = 50
+const RESET_TTL = 3600
+const RESETS_PER_HOUR = 3
 // The most common passwords that pass the length rule; long but guessable is still guessable.
 const COMMON = new Set(['password1234', 'password12345', '123456789012', 'qwertyuiopas', 'iloveyou1234', 'administrator', 'letmein12345', 'welcome12345', 'passwordpassword', 'changemechangeme'])
 
@@ -41,14 +45,16 @@ const DUMMY = hashPassword(randomBytes(16).toString('hex'))
 
 export type Identity = { user: User; digest: string }
 
-@Service(AccountRepository, AUTH_CONFIG)
+@Service(AccountRepository, AUTH_CONFIG, Notifier)
 export class AuthService {
   private readonly repo: AccountRepository
   private readonly config: AuthConfig
+  private readonly mailer: Notifier
 
-  constructor(repo: AccountRepository, config: AuthConfig) {
+  constructor(repo: AccountRepository, config: AuthConfig, mailer: Notifier) {
     this.repo = repo
     this.config = config
+    this.mailer = mailer
   }
 
   /**
@@ -71,7 +77,12 @@ export class AuthService {
 
   async settings() {
     const signup = this.config.signup === 'open' || (this.config.signup === 'first' && (await this.repo.userCount()) === 0)
-    return { signup, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+    return { signup, password_reset: this.canReset, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+  }
+
+  /** Resetting needs a way to reach people, and a known address to send them back to. */
+  private get canReset() {
+    return this.mailer.email && !!this.mailer.link('/')
   }
 
   async signup(input: { name: string; email: string; password: string; project?: string; invite?: string }, ip: string) {
@@ -141,6 +152,40 @@ export class AuthService {
     this.checkStrength(next, user.email)
     await this.repo.setPassword(user.id, await hashPassword(next))
     await this.repo.deleteSessions(user.id, identity.digest)
+  }
+
+  /**
+   * Starts a password reset. The answer is the same whether or not the address has an account, and the
+   * email goes out after the answer, so neither the reply nor its timing says who is registered.
+   */
+  async forgotPassword(email: string, ip: string) {
+    if (!this.canReset) throw fail(404, 'password reset is not available on this server; ask an owner')
+    if ((await this.repo.hit(`reset:ip:${ip}`, 3600)) > this.config.limits.signupsPerHour) throw fail(429, 'too many requests from this address; try again later')
+    // Per address too, counted for unknown ones alike, so nobody's inbox can be flooded.
+    if ((await this.repo.hit(`reset:email:${email}`, 3600)) > RESETS_PER_HOUR) return
+    void this.sendReset(email).catch((err: Error) => log.warn({ err: err.message }, 'password reset email failed'))
+  }
+
+  private async sendReset(email: string) {
+    const userId = await this.repo.userIdByEmail(email)
+    if (!userId) return
+    const token = randomBytes(32).toString('base64url')
+    await this.repo.createReset(sha256(token), userId, RESET_TTL)
+    const link = this.mailer.link(`/console/#reset=${token}`)!
+    const text = `Someone asked to reset the password of your Oriel account (${email}).\n\nTo choose a new one, open this link within an hour:\n${link}\n\nIf it was not you, ignore this email: your password stays as it is.`
+    const html = `<p>Someone asked to reset the password of your Oriel account.</p><p><a href="${link}">Choose a new password</a> within an hour.</p><p style="color:#8a8f99">If it was not you, ignore this email: your password stays as it is.</p>`
+    await this.mailer.mail(email, 'Reset your Oriel password', { text, html })
+  }
+
+  /** Sets a new password from a reset link: once, within the hour. Every session ends, and the lockout clears. */
+  async resetPassword(token: string, password: string) {
+    const userId = await this.repo.takeReset(sha256(token))
+    const user = userId ? await this.repo.user(userId) : null
+    if (!user) throw fail(400, 'this reset link has expired or was already used; ask for a new one')
+    this.checkStrength(password, user.email)
+    await this.repo.setPassword(user.id, await hashPassword(password))
+    await this.repo.deleteSessions(user.id)
+    await this.repo.clear(`signin:fail:${user.email}`)
   }
 
   // ---------- projects and keys ----------

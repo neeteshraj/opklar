@@ -102,6 +102,16 @@ export class AccountRepository {
     await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).exec()
   }
 
+  // ---------- password resets: reset:{sha256(token)} -> user id, with TTL ----------
+
+  async createReset(digest: string, userId: string, ttlSeconds: number) {
+    await this.redis.set(`reset:${digest}`, userId, 'EX', ttlSeconds)
+  }
+  /** The user a reset token is for, using it up: a second use finds nothing. */
+  takeReset(digest: string) {
+    return this.redis.getdel(`reset:${digest}`)
+  }
+
   // ---------- invitations ----------
 
   async createInvite(digest: string, invite: Invite, ttlSeconds: number) {

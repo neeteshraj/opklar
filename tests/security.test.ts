@@ -303,6 +303,49 @@ test('invitations: for one address, used once, only by a member; a removed membe
   assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 400)
 })
 
+test('password reset: the same answer for anyone, a link that works once, ends every session, and points only at the configured URL', async () => {
+  const ada = await signup('Reset')
+  const nobody = `nobody-${run}@example.com`
+  const mail = async (to: string) => {
+    const res = await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)
+    return ((await res.json()) as any).messages as { ID: string; Subject: string }[]
+  }
+  // A forged Host and Origin cannot steer where the link points (reset poisoning).
+  const forged = { origin: 'http://evil.example', headers: { host: 'evil.example' } }
+  assert.equal((await call('POST', '/v1/auth/password/forgot', { ...forged, body: { email: ada.email } })).status, 403)
+  const known = await call('POST', '/v1/auth/password/forgot', { body: { email: ada.email } })
+  const unknown = await call('POST', '/v1/auth/password/forgot', { body: { email: nobody } })
+  assert.deepEqual([known.status, known.body], [unknown.status, unknown.body]) // nothing to tell them apart
+  assert.equal(known.status, 202)
+  let message: { ID: string } | undefined
+  for (let i = 0; i < 50 && !message; i++) {
+    message = (await mail(ada.email)).find((m) => m.Subject === 'Reset your Oriel password')
+    if (!message) await sleep(200)
+  }
+  assert.ok(message, 'no reset email arrived')
+  assert.deepEqual(await mail(nobody), [])
+  const text = ((await (await fetch(`http://localhost:8025/api/v1/message/${message!.ID}`)).json()) as any).Text as string
+  const link = text.match(/http\S+#reset=([A-Za-z0-9_-]{43})/)
+  assert.ok(link, text)
+  assert.ok(link![0].startsWith('http://localhost:8081/console/'), link![0]) // the configured public URL only
+  const token = link![1]!
+  assert.equal(redis('EXISTS', `reset:${token}`), '0') // stored as a hash
+
+  assert.equal((await call('POST', '/v1/auth/password/reset', { body: { token, password: 'short' } })).status, 400)
+  assert.equal((await call('POST', '/v1/auth/password/reset', { body: { token: 'x'.repeat(43), password: 'a brand new passphrase 7' } })).status, 400)
+  const next = 'a brand new passphrase 7'
+  assert.equal((await call('POST', '/v1/auth/password/reset', { body: { token, password: next } })).status, 204)
+  // Once only; every session is over; the old password is dead and the new one works.
+  assert.equal((await call('POST', '/v1/auth/password/reset', { body: { token, password: 'another passphrase 99' } })).status, 400)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: ada.cookie })).status, 401)
+  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: ada.email, password: PASSWORD } })).status, 401)
+  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: ada.email, password: next } })).status, 200)
+  // Nobody's inbox can be flooded: past three an hour, no more mail goes out.
+  for (let i = 0; i < 4; i++) await call('POST', '/v1/auth/password/forgot', { body: { email: ada.email } })
+  await sleep(1000)
+  assert.equal((await mail(ada.email)).filter((m) => m.Subject === 'Reset your Oriel password').length, 3)
+})
+
 test('one address cannot try sign-ins without limit, and a forged X-Forwarded-For does not reset the count', async () => {
   let limited = 0
   for (let i = 0; i < 70; i++) {
