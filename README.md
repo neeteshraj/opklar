@@ -15,7 +15,7 @@ make up      # the stack and the console
 make demo    # traces from six demo services, plus product events (Ctrl-C to stop)
 ```
 
-Open the console at [localhost:8081](http://localhost:8081) and sign in with `dev-query-key`.
+Open the console at [localhost:8081](http://localhost:8081) and **create an account**. You get a project with its own ingest and query keys, and Settings shows how to connect any app, in any language. Everything you see is then your own data. `make demo` sends to a separate `demo` project, read with the key `dev-query-key`.
 
 | What | Where |
 |---|---|
@@ -32,7 +32,7 @@ Any OpenTelemetry SDK or Collector works. Point its OTLP exporter at the ingesti
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8080      # or http://localhost:50051 for gRPC
-OTEL_EXPORTER_OTLP_HEADERS=x-api-key=dev-ingest-key
+OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<your ingest key, from Settings>
 ```
 
 Product events can also be sent directly as JSON or protobuf (see [contracts](contracts)).
