@@ -2,7 +2,7 @@
 {{- $components := dict
   "ingestion-api" (dict "values" .Values.ingestionApi "ports" (list (dict "name" "http" "port" .Values.ingestionApi.service.httpPort) (dict "name" "grpc" "port" .Values.ingestionApi.service.grpcPort)) "extraEnv" (list (dict "name" "RATE_LIMIT_EVENTS_PER_SEC" "value" (toString .Values.ingestionApi.rateLimitEventsPerSec)) (dict "name" "PORT" "value" (toString .Values.ingestionApi.service.httpPort)) (dict "name" "GRPC_PORT" "value" (toString .Values.ingestionApi.service.grpcPort))))
   "stream-worker" (dict "values" .Values.streamWorker "ports" (list) "extraEnv" (list))
-  "query-api" (dict "values" .Values.queryApi "ports" (list (dict "name" "http" "port" .Values.queryApi.service.port)) "extraEnv" (list (dict "name" "PORT" "value" (toString .Values.queryApi.service.port))))
+  "query-api" (dict "values" .Values.queryApi "ports" (list (dict "name" "http" "port" .Values.queryApi.service.port)) "extraEnv" (list (dict "name" "PORT" "value" (toString .Values.queryApi.service.port)) (dict "name" "ORIEL_PUBLIC_URL" "value" .Values.queryApi.publicUrl) (dict "name" "ALERT_EVAL_SECONDS" "value" (toString .Values.queryApi.alertEvalSeconds))))
 }}
 {{- range $name, $c := $components }}
 {{- $fullname := printf "%s-%s" (include "oriel.fullname" $root) $name | trunc 63 | trimSuffix "-" }}

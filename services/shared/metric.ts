@@ -211,3 +211,18 @@ export function histogramQuantile(q: number, bounds: number[], counts: number[])
   }
   return bounds.at(-1) ?? null
 }
+
+/** Whole numbers as they are, others to three significant figures. */
+export const significant = (v: number) => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(3))))
+
+/** A value in its OpenTelemetry unit, the way a person reads it in a notification: 246ms, 200 MB, 12%. */
+export function withUnit(v: number, unit: string) {
+  if (unit === 's') return Math.abs(v) < 1 ? `${significant(v * 1000)}ms` : `${significant(v)}s`
+  if (unit === 'ms') return `${significant(v)}ms`
+  if (unit === '1') return `${significant(v * 100)}%`
+  if (unit === 'By') {
+    const i = Math.max(0, Math.min(4, Math.floor(Math.log2(Math.max(1, Math.abs(v))) / 10)))
+    return `${significant(v / 1024 ** i)} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`
+  }
+  return unit && !unit.startsWith('{') ? `${significant(v)} ${unit}` : significant(v)
+}

@@ -1,14 +1,14 @@
 import { Link, Outlet } from '@tanstack/react-router'
-import { Activity, Beaker, Filter, Inbox, LayoutDashboard, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, BellRing, Filter, Inbox, LayoutDashboard, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { type Experiment, useApi } from '@/lib/api'
+import { type AlertRule, type Experiment, useApi } from '@/lib/api'
 import { setKey, useKey } from '@/lib/key'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
-type Item = { to: string; label: string; icon: LucideIcon }
+type Item = { to: string; label: string; icon: LucideIcon; count?: number }
 const SECTIONS: { label: string; items: Item[] }[] = [
   {
     label: 'Observe',
@@ -18,6 +18,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
       { to: '/logs', label: 'Logs', icon: ScrollText },
       { to: '/metrics', label: 'Metrics', icon: LineChart },
       { to: '/dashboards', label: 'Dashboards', icon: LayoutDashboard },
+      { to: '/alerts', label: 'Alerts', icon: BellRing },
       { to: '/service-map', label: 'Service map', icon: Network },
     ],
   },
@@ -51,6 +52,9 @@ function SignedIn() {
   const sections = experiments?.experiments.length
     ? SECTIONS.map((s) => (s.label === 'Product' ? { ...s, items: [...s.items, { to: '/experiments', label: 'Experiments', icon: Beaker }] } : s))
     : SECTIONS
+  // Rules firing now, counted beside Alerts wherever you are.
+  const { data: alerts } = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
+  const firing = alerts?.rules.filter((r) => r.enabled && r.state?.state === 'firing').length ?? 0
   return (
     <div className="flex h-svh overflow-hidden">
       <nav aria-label="Main" className="flex w-[212px] shrink-0 flex-col border-r bg-sidebar">
@@ -63,7 +67,7 @@ function SignedIn() {
             <div key={section.label} className="mb-4">
               <div className="px-2 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-faint uppercase">{section.label}</div>
               {section.items.map((item) => (
-                <NavItem key={item.to} item={item} />
+                <NavItem key={item.to} item={item.to === '/alerts' ? { ...item, count: firing } : item} />
               ))}
             </div>
           ))}
@@ -88,6 +92,11 @@ function NavItem({ item }: { item: Item }) {
     >
       <item.icon className="size-[15px] shrink-0 text-faint group-data-[status=active]:text-primary" />
       {item.label}
+      {!!item.count && (
+        <span className="num ml-auto rounded-[3px] bg-error/15 px-1.5 text-[11px] leading-[18px] font-medium text-error" aria-label={`${item.count} firing`}>
+          {item.count}
+        </span>
+      )}
     </Link>
   )
 }

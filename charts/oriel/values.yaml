@@ -47,6 +47,10 @@ queryApi:
   service:
     type: ClusterIP
     port: 8081
+  # Where people open the console, for links in alert notifications (e.g. https://oriel.example.com).
+  publicUrl: ""
+  # How often alert rules are evaluated. Replicas share the work through a Redis lock.
+  alertEvalSeconds: 60
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }

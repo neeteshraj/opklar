@@ -239,3 +239,29 @@ CREATE TABLE IF NOT EXISTS oriel.dashboards
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
+
+-- Alert rules, stored like dashboards: the latest save wins, deletes are tombstones.
+CREATE TABLE IF NOT EXISTS oriel.alert_rules
+(
+    project_id LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);
+
+-- Each time a rule changes state: starts firing, resolves, or loses its data.
+CREATE TABLE IF NOT EXISTS oriel.alert_events
+(
+    project_id LowCardinality(String),
+    rule_id    String,
+    at         DateTime64(3, 'UTC'),
+    state      LowCardinality(String),
+    value      Nullable(Float64),
+    message    String
+)
+ENGINE = MergeTree
+ORDER BY (project_id, rule_id, at)
+TTL toDateTime(at) + INTERVAL 90 DAY;

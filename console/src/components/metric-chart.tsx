@@ -36,7 +36,14 @@ export function useMetric(q: MetricQuery | null, range: { from: number; to: numb
 type Metric = ReturnType<typeof useMetric>
 
 /** One metric query drawn as a line chart, a single number, or a table of series. */
-export function MetricView({ query, range, view = 'line', height = 180, empty }: { query: MetricQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string }) {
+export function MetricView({
+  query,
+  range,
+  view = 'line',
+  height = 180,
+  empty,
+  threshold,
+}: { query: MetricQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
   const m = useMetric(query, range)
   if (m.result.isLoading) return <Loading rows={4} />
   if (m.missing || (m.result.data && m.series.length === 0))
@@ -44,7 +51,8 @@ export function MetricView({ query, range, view = 'line', height = 180, empty }:
   if (m.result.error) return <ErrorBox error={m.result.error} />
   if (view === 'table') return <SeriesTable m={m} />
   if (view === 'stat') return <Stat m={m} height={height} />
-  return <TimeSeries times={m.times} series={m.series} height={height} format={(v) => m.format(v)} />
+  const series = threshold === undefined ? m.series : [...m.series, { label: 'threshold', color: 'var(--error)', dashed: true, values: m.times.map(() => threshold), labels: {} }]
+  return <TimeSeries times={m.times} series={series} height={height} format={(v) => m.format(v)} />
 }
 export const MetricChart = MetricView
 

@@ -145,6 +145,12 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       body: JSON.stringify({ title: `Console ${run}`, panels: [panel('a', 'line', 6), panel('b', 'stat', 3), panel('c', 'table', 3)] }),
     })
     const dashboardId = ((await dashRes.json()) as any).id
+    const alertRes = await fetch('http://localhost:8081/v1/alerts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'dev-query-key' },
+      body: JSON.stringify({ name: `Memory ${run}`, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'max', where: [`service:api_${run}`] }, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold: 1 } }),
+    })
+    const alertId = ((await alertRes.json()) as any).id
     const pages: [string, string][] = [
       ['/services', 'table tbody tr'],
       [`/services/api_${run}`, '.uplot'],
@@ -155,6 +161,9 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
       ['/dashboards', 'table tbody tr'],
       [`/dashboards/${dashboardId}`, 'section .uplot'],
+      ['/alerts', 'table tbody tr'],
+      [`/alerts/${alertId}`, '.uplot'],
+      ['/alerts?create=true&metric=process.memory.usage', '[role=dialog] input'],
       [`/logs?trace_id=${traceId}`, '[role=listitem]'],
       [`/logs?q=${encodeURIComponent(`lookup failed ${run}`)}&range=1h`, '[role=listitem]'],
       ['/service-map', '.react-flow__node'],
@@ -190,6 +199,10 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`document.querySelectorAll('[role=treeitem]').length === 2`, 'both spans in the waterfall')
     await evaluate(`document.querySelectorAll('[role=treeitem]')[1].click()`)
     await until(`document.querySelector('aside[aria-label="Span details"]')?.textContent.includes('GET /items')`, 'the span details')
+
+    // The rule starts firing on the evaluator's next pass, and the nav counts it.
+    await send('Page.navigate', { url: `${BASE}/alerts/${alertId}` })
+    await until(`!!document.querySelector('nav [aria-label$="firing"]') && document.body.textContent.includes('Breaching now')`, 'the firing rule')
 
     // A dashboard shows all three views, and a panel added in the editor is saved.
     await send('Page.navigate', { url: `${BASE}/dashboards/${dashboardId}` })

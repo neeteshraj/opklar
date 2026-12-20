@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { expToExplicit, histogramQuantile, metricSchema, seriesId, toMetricRows } from './metric.ts'
+import { expToExplicit, histogramQuantile, metricSchema, seriesId, toMetricRows, withUnit } from './metric.ts'
 
 const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
 
@@ -49,4 +49,11 @@ test('histogram quantiles interpolate inside the bucket', () => {
   assert.ok(Math.abs(histogramQuantile(0.75, [0.1, 0.5], [6, 3, 1])! - 0.3) < 1e-9)
   assert.equal(histogramQuantile(0.99, [0.1, 0.5], [6, 3, 1]), 0.5) // overflow bucket: its lower bound
   assert.equal(histogramQuantile(0.5, [1], [0, 0]), null)
+})
+
+test('withUnit prints values the way people read them', () => {
+  assert.deepEqual(
+    [withUnit(0.2461, 's'), withUnit(2.5, 's'), withUnit(209745200, 'By'), withUnit(512, 'By'), withUnit(0.125, '1'), withUnit(3, '{request}'), withUnit(7, 'ms'), withUnit(1.23456, 'Cel')],
+    ['246ms', '2.5s', '200 MB', '512 B', '12.5%', '3', '7ms', '1.23 Cel'],
+  )
 })

@@ -4,6 +4,8 @@ import { loadSync } from '@grpc/proto-loader'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
@@ -584,6 +586,7 @@ test('dashboards: create, list, update, validate, delete; kept per project', asy
   assert.equal((await call('PUT', `/v1/dashboards/${id}`, { title: `Ops ${run} renamed`, panels: [stat, panel] })).status, 200)
   const updated = (await call('GET', `/v1/dashboards/${id}`)).body
   assert.deepEqual([updated.title, updated.panels.map((p: any) => p.id)], [`Ops ${run} renamed`, ['p2', 'p1']])
+  assert.ok(Math.abs(Date.parse(updated.updated_at) - Date.now()) < 60_000, updated.updated_at)
 
   assert.equal((await call('PUT', `/v1/dashboards/${id}`, { title: '', panels: [] })).status, 400)
   assert.equal((await call('POST', '/v1/dashboards', { title: 'x', panels: [{ ...panel, width: 5 }] })).status, 400)
@@ -599,4 +602,87 @@ test('dashboards: create, list, update, validate, delete; kept per project', asy
   assert.equal((await call('DELETE', `/v1/dashboards/${id}`)).status, 204)
   assert.equal((await call('GET', `/v1/dashboards/${id}`)).status, 404)
   assert.equal((await call('GET', '/v1/dashboards')).body.dashboards.some((d: any) => d.id === id), false)
+})
+
+test('alerts: a threshold rule fires and resolves with webhook notifications; anomaly preview; test sends; validation', async () => {
+  // A webhook receiver on this machine; the query API reaches it through host.docker.internal.
+  const received: any[] = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      received.push(JSON.parse(body))
+      res.end('ok')
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve))
+  after(() => server.close())
+  const hook = `http://host.docker.internal:${(server.address() as AddressInfo).port}/hook`
+
+  const metric = `e2e.alert.${run}`
+  const svc = `alerts_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const sendPoints = async (points: [number, number][]) => {
+    const body = JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics: [
+      { name: metric, gauge: { dataPoints: points.map(([ms, v]) => ({ timeUnixNano: String(BigInt(ms) * 1_000_000n), asDouble: v, attributes: [kv('queue', 'orders')] })) } },
+    ] }] }] })
+    const res = await fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+    assert.equal(res.status, 200)
+  }
+  // Two hours of a steady 10 (give or take 1), then the last five minutes at 50.
+  const now = Date.now()
+  await sendPoints([
+    ...Array.from({ length: 115 }, (_, i): [number, number] => [now - (120 - i) * 60_000, 10 + (i % 3) - 1]),
+    ...Array.from({ length: 5 }, (_, i): [number, number] => [now - (4 - i) * 60_000 - 1000, 50]),
+  ])
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://localhost:8081${path}`, {
+      method,
+      headers: { 'x-api-key': 'dev-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json()) as any) }
+  }
+  const query = { source: 'metrics', metric, agg: 'max', group_by: ['queue'] }
+  const threshold = { type: 'threshold', reduce: 'last', window_minutes: 5, op: 'above', threshold: 20 }
+  await eventually(async () => assert.equal((await call('POST', '/v1/alerts/preview', { name: 'p', query, condition: threshold })).body.state, 'firing'))
+
+  const anomaly = (direction: string) => ({ name: 'a', query, condition: { type: 'anomaly', reduce: 'avg', window_minutes: 5, direction, sensitivity: 3, baseline_hours: 2 } })
+  const spike = (await call('POST', '/v1/alerts/preview', anomaly('above'))).body
+  assert.equal(spike.state, 'firing')
+  assert.deepEqual(spike.breaches.map((b: any) => [b.labels.queue, b.value, Math.round(b.expected)]), [['orders', 50, 10]])
+  assert.equal((await call('POST', '/v1/alerts/preview', anomaly('below'))).body.state, 'ok')
+
+  const rule = { name: `Queue backlog ${run}`, query, condition: threshold, channels: [{ type: 'webhook', url: hook }] }
+  const created = await call('POST', '/v1/alerts', rule)
+  assert.equal(created.status, 201)
+  const id = created.body.id
+  const mine = () => received.filter((r) => r.rule.id === id)
+
+  // The evaluator runs every 10s in the dev stack: the rule fires and notifies once.
+  await eventually(async () => assert.deepEqual(mine().map((r) => r.state), ['firing']), 40_000)
+  const firing = mine()[0]
+  assert.equal(firing.value, 50)
+  assert.match(firing.message, /max of e2e\.alert\.\w+ above 20 \(last over 5m\): orders 50/)
+  const detail = (await call('GET', `/v1/alerts/${id}`)).body
+  assert.equal(detail.state.state, 'firing')
+  assert.deepEqual(detail.events.map((e: any) => e.state), ['firing'])
+  assert.equal((await call('GET', '/v1/alerts')).body.rules.find((r: any) => r.id === id).state.state, 'firing')
+
+  // The value drops: the rule resolves and says so, once.
+  await sendPoints([[Date.now(), 3]])
+  await eventually(async () => assert.deepEqual(mine().map((r) => r.state), ['firing', 'ok']), 40_000)
+  assert.deepEqual((await call('GET', `/v1/alerts/${id}`)).body.events.map((e: any) => e.state), ['ok', 'firing'])
+  assert.ok((await call('GET', '/v1/alerts/events')).body.events.some((e: any) => e.rule_id === id && e.state === 'ok'))
+
+  // A test notification goes out on demand and is marked as a test.
+  const test = (await call('POST', `/v1/alerts/${id}/test`)).body
+  assert.deepEqual(test.channels.map((c: any) => [c.type, c.ok]), [['webhook', true]])
+  await eventually(async () => assert.equal(mine().at(-1).test, true))
+
+  assert.equal((await call('POST', '/v1/alerts', { ...rule, channels: [{ type: 'webhook', url: 'ftp://example.com' }] })).status, 400)
+  assert.equal((await call('POST', '/v1/alerts', { ...rule, condition: { ...threshold, window_minutes: 0 } })).status, 400)
+  assert.equal((await call('POST', '/v1/alerts', { ...rule, condition: { type: 'sometimes' } })).status, 400)
+  assert.equal((await call('DELETE', `/v1/alerts/${id}`)).status, 204)
+  assert.equal((await call('GET', `/v1/alerts/${id}`)).status, 404)
 })

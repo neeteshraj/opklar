@@ -40,7 +40,11 @@ type Meta = { metric: string; type: string; temporality: string; is_monotonic: b
 const kindOf = (m: Meta): Kind =>
   m.type === 'histogram' ? 'histogram' : m.type === 'summary' ? 'summary' : m.type === 'sum' ? (m.is_monotonic ? 'counter' : 'updown') : 'gauge'
 
-export function registerMetrics(api: FastifyInstance, clickhouse: ClickHouseClient) {
+export type MetricQuery = z.infer<typeof querySchema>
+export type MetricWindow = { from: number; to: number }
+
+/** The metric query behind /v1/metrics/:metric/query, also used to evaluate alert rules. */
+export function createMetricQuery(clickhouse: ClickHouseClient) {
   const rows = async <T>(query: string, query_params: Record<string, unknown>) =>
     (
       await clickhouse.query({
@@ -65,46 +69,16 @@ export function registerMetrics(api: FastifyInstance, clickhouse: ClickHouseClie
     return meta
   }
 
-  api.get('/v1/metrics', async (req) => {
-    const metrics = await rows<Meta & { last_seen: string }>(
-      `SELECT metric, type, temporality, is_monotonic, unit, description, formatDateTime(last_seen, '%FT%TZ', 'UTC') AS last_seen
-       FROM metric_catalog FINAL WHERE project_id = {project:String} ORDER BY metric LIMIT 5000`,
-      { project: req.project },
-    )
-    return { metrics: metrics.map((m) => ({ ...m, kind: kindOf(m), aggregations: AGGS[kindOf(m)] })) }
-  })
-
-  // Keys a metric's points carry, with some of their values: what can be grouped and filtered on.
-  api.get<{ Params: { metric: string } }>('/v1/metrics/:metric/attributes', async (req) => {
-    const w = parse(windowSchema, req.query)
-    const params = { project: req.project, metric: req.params.metric, from: w.from / 1000, to: w.to / 1000 }
-    const scope = `project_id = {project:String} AND metric = {metric:String} AND timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')`
-    const [attrs, services] = await Promise.all([
-      rows<{ key: string; values: string[]; source: string }>(
-        `SELECT key, groupUniqArray(25)(v) AS values, any(source) AS source FROM (
-           SELECT k AS key, attributes[k] AS v, 'attribute' AS source FROM metric_points ARRAY JOIN mapKeys(attributes) AS k WHERE ${scope}
-           UNION ALL
-           SELECT k AS key, resource[k] AS v, 'resource' AS source FROM metric_points ARRAY JOIN mapKeys(resource) AS k WHERE ${scope}
-         ) GROUP BY key ORDER BY source, key LIMIT 200`,
-        params,
-      ),
-      rows<{ service: string }>(`SELECT DISTINCT service FROM metric_points WHERE ${scope} LIMIT 200`, params),
-    ])
-    return { keys: [{ key: 'service', values: services.map((s) => s.service), source: 'service' }, ...attrs] }
-  })
-
-  api.get<{ Params: { metric: string } }>('/v1/metrics/:metric/query', async (req) => {
-    const w = parse(windowSchema, req.query)
-    const q = parse(querySchema, req.query)
-    const meta = await metaOf(req.project, req.params.metric)
+  const query = async (project: string, metric: string, q: MetricQuery, w: MetricWindow) => {
+    const meta = await metaOf(project, metric)
     const kind = kindOf(meta)
     const agg = q.agg ?? AGGS[kind][0]
     if (!(AGGS[kind] as readonly string[]).includes(agg)) throw fail(400, `agg must be one of ${AGGS[kind].join(', ')} for this ${kind}`)
     const step = q.step ?? STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
 
     const params: Record<string, unknown> = {
-      project: req.project,
-      metric: req.params.metric,
+      project,
+      metric,
       // One step earlier, so the first bucket's counters have a previous point to subtract.
       from: (w.from - step * 1000) / 1000,
       cut: Math.floor(w.from / 1000 / step) * step,
@@ -235,5 +209,42 @@ export function registerMetrics(api: FastifyInstance, clickhouse: ClickHouseClie
       truncated: sorted.length > 30,
       series: sorted.slice(0, 30).map(({ labels, points: p }) => ({ labels, points: p })),
     }
+  }
+  return { rows, parse, metaOf, query }
+}
+
+export function registerMetrics(api: FastifyInstance, clickhouse: ClickHouseClient) {
+  const { rows, parse, query } = createMetricQuery(clickhouse)
+
+  api.get('/v1/metrics', async (req) => {
+    const metrics = await rows<Meta & { last_seen: string }>(
+      `SELECT metric, type, temporality, is_monotonic, unit, description, formatDateTime(last_seen, '%FT%TZ', 'UTC') AS last_seen
+       FROM metric_catalog FINAL WHERE project_id = {project:String} ORDER BY metric LIMIT 5000`,
+      { project: req.project },
+    )
+    return { metrics: metrics.map((m) => ({ ...m, kind: kindOf(m), aggregations: AGGS[kindOf(m)] })) }
   })
+
+  // Keys a metric's points carry, with some of their values: what can be grouped and filtered on.
+  api.get<{ Params: { metric: string } }>('/v1/metrics/:metric/attributes', async (req) => {
+    const w = parse(windowSchema, req.query)
+    const params = { project: req.project, metric: req.params.metric, from: w.from / 1000, to: w.to / 1000 }
+    const scope = `project_id = {project:String} AND metric = {metric:String} AND timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')`
+    const [attrs, services] = await Promise.all([
+      rows<{ key: string; values: string[]; source: string }>(
+        `SELECT key, groupUniqArray(25)(v) AS values, any(source) AS source FROM (
+           SELECT k AS key, attributes[k] AS v, 'attribute' AS source FROM metric_points ARRAY JOIN mapKeys(attributes) AS k WHERE ${scope}
+           UNION ALL
+           SELECT k AS key, resource[k] AS v, 'resource' AS source FROM metric_points ARRAY JOIN mapKeys(resource) AS k WHERE ${scope}
+         ) GROUP BY key ORDER BY source, key LIMIT 200`,
+        params,
+      ),
+      rows<{ service: string }>(`SELECT DISTINCT service FROM metric_points WHERE ${scope} LIMIT 200`, params),
+    ])
+    return { keys: [{ key: 'service', values: services.map((s) => s.service), source: 'service' }, ...attrs] }
+  })
+
+  api.get<{ Params: { metric: string } }>('/v1/metrics/:metric/query', (req) =>
+    query(req.project, req.params.metric, parse(querySchema, req.query), parse(windowSchema, req.query)),
+  )
 }

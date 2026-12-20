@@ -182,3 +182,14 @@ export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }
 export type Dashboard = { id: string; title: string; description: string; panels: DashboardPanel[]; updated_at: string }
 export type DashboardSummary = Omit<Dashboard, 'panels'> & { panels: number }
+
+type Reduce = 'avg' | 'max' | 'min' | 'last'
+export type AlertCondition =
+  | { type: 'threshold'; reduce: Reduce; window_minutes: number; op: 'above' | 'below'; threshold: number }
+  | { type: 'anomaly'; reduce: Reduce; window_minutes: number; direction: 'above' | 'below' | 'both'; sensitivity: number; baseline_hours: number }
+export type AlertChannel = { type: 'webhook' | 'slack'; url: string }
+export type AlertSpec = { name: string; description: string; enabled: boolean; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
+export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
+export type AlertState = AlertResult & { since: string; evaluated_at: string }
+export type AlertRule = AlertSpec & { id: string; state: AlertState | null }
+export type AlertEvent = { rule_id?: string; at: string; state: AlertResult['state']; value: number | null; message: string }

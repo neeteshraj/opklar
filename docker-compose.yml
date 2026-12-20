@@ -128,6 +128,11 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
+      # Alert rules are evaluated this often (60 by default); quick here, for local use and the tests.
+      ALERT_EVAL_SECONDS: ${ALERT_EVAL_SECONDS:-10}
+      ORIEL_PUBLIC_URL: http://localhost:8081
+    # Lets alert webhooks reach a receiver on the host (the tests run one); built in on Docker Desktop.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["8081:8081"]
     depends_on:
       setup: { condition: service_completed_successfully }

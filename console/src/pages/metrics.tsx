@@ -1,5 +1,5 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
-import { LineChart, Search } from 'lucide-react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { BellRing, LineChart, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { TimeSeries } from '@/components/chart'
 import { AddToDashboard } from '@/components/add-to-dashboard'
@@ -7,6 +7,7 @@ import { Empty, ErrorBox, Loading, Panel, Segmented, WhereChips } from '@/compon
 import { GroupBy, SeriesTable, useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type MetricInfo, type MetricKeys, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
@@ -87,6 +88,11 @@ export function MetricsPage() {
                 actions={
                   <span className="flex items-center gap-3">
                     <span className="text-[11.5px] text-faint">last seen {ago(selected.last_seen)}</span>
+                    <Button asChild variant="outline" size="sm" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px] font-normal">
+                      <Link to="/alerts" search={{ create: true, metric: selected.metric, agg, group_by: search.group_by, where: search.where }}>
+                        <BellRing className="size-3.5" /> Create alert
+                      </Link>
+                    </Button>
                     <AddToDashboard panel={{ title: selected.metric, view: 'line', width: 6, query: { source: 'metrics', metric: selected.metric, agg, group_by: search.group_by, where: search.where } }} />
                   </span>
                 }
