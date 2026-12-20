@@ -1,6 +1,6 @@
 import dagre from '@dagrejs/dagre'
 import { useNavigate } from '@tanstack/react-router'
-import { Background, BaseEdge, EdgeLabelRenderer, type EdgeProps, getBezierPath, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
+import { Background, BaseEdge, Controls, EdgeLabelRenderer, type EdgeProps, getBezierPath, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Database, Network } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -16,13 +16,15 @@ import { cn } from '@/lib/utils'
 type ServiceData = { label: string; kind: 'service' | 'database'; summary?: ServiceSummary }
 type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean }
 
+// A bare number is pixels in React Flow 13; a percentage of the box keeps a margin at any size.
+const FIT = { padding: '6%', maxZoom: 1.25 } as const
 const NODE_W = 228
 const NODE_H = 64
 
 /** Left-to-right layered layout: callers to the left of what they call. */
 function layout(map: ServiceMap) {
   const g = new dagre.graphlib.Graph()
-  g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 110, marginx: 24, marginy: 24 })
+  g.setGraph({ rankdir: 'LR', nodesep: 24, ranksep: 64, marginx: 24, marginy: 24 })
   g.setDefaultEdgeLabel(() => ({}))
   for (const n of map.nodes) g.setNode(n.id, { width: NODE_W, height: NODE_H })
   for (const e of map.edges) g.setEdge(e.source, e.target)
@@ -54,6 +56,9 @@ export function ServiceMapPage() {
           id: n.id,
           type: 'service',
           position: at(n.id),
+          // Known up front, so the first fit to the view uses the real size rather than a default.
+          width: NODE_W,
+          height: NODE_H,
           data: { label: n.id, kind: n.type, summary: summary.get(n.id) },
           draggable: true,
         }),
@@ -90,7 +95,7 @@ export function ServiceMapPage() {
               edgeTypes={{ metrics: MetricsEdge }}
               forceColorMode={resolved}
               fitView
-              fitViewOptions={{ padding: 0.15 }}
+              fitViewOptions={FIT}
               minZoom={0.3}
               proOptions={{ hideAttribution: true }}
               onEdgeMouseEnter={(_, e) => setHovered(e.id)}
@@ -98,6 +103,7 @@ export function ServiceMapPage() {
               onNodeClick={(_, n) => n.data.kind === 'service' && navigate({ to: '/services/$service', params: { service: n.id } })}
             >
               <Background gap={20} size={1} color="var(--grid)" />
+              <Controls showInteractive={false} position="bottom-right" />
             </ReactFlow>
           </div>
         )}
