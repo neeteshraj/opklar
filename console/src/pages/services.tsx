@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Search, Server } from 'lucide-react'
-import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Stat, StatStrip } from '@/components/kit'
+import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Sparkline, Stat, StatStrip } from '@/components/kit'
+import { useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Input } from '@/components/ui/input'
@@ -20,6 +21,12 @@ export function ServicesPage() {
   const calls = all.reduce((n, s) => n + s.calls, 0)
   const errors = all.reduce((n, s) => n + s.errors, 0)
   const slowest = all.reduce<ServiceSummary | null>((m, s) => (!m || s.p99_ms > m.p99_ms ? s : m), null)
+  // Trends per service: requests received (all spans for services that only call out), and p95.
+  const traffic = useMetric({ source: 'traces', measure: 'rate', group_by: 'service' }, range)
+  const outgoing = useMetric({ source: 'traces', measure: 'rate', group_by: 'service', kind: 'all' }, range)
+  const latency = useMetric({ source: 'traces', measure: 'p95', group_by: 'service' }, range)
+  const trafficOf = new Map([...outgoing.series, ...traffic.series].map((t) => [t.labels.service, t.values]))
+  const latencyOf = new Map(latency.series.map((t) => [t.labels.service, t.values]))
 
   return (
     <>
@@ -63,7 +70,15 @@ export function ServicesPage() {
                 </Empty>
               }
               columns={[
+                {
+                  key: 'health',
+                  header: '',
+                  cell: (s) => <span className={cn('block size-2 rounded-full', s.error_rate >= 0.05 ? 'bg-error' : s.error_rate >= 0.01 ? 'bg-warn' : 'bg-ok')} title={`${percent(s.error_rate)} of requests fail`} />,
+                  sort: (s) => s.error_rate,
+                },
                 { key: 'service', header: 'Service', cell: (s) => <ServiceName name={s.service} className="font-medium" />, sort: (s) => s.service },
+                { key: 'traffic', header: 'Traffic', cell: (s) => <Sparkline values={trafficOf.get(s.service) ?? []} height={20} className="w-24" /> },
+                { key: 'latency', header: 'Latency', cell: (s) => <Sparkline values={latencyOf.get(s.service) ?? []} height={20} color="var(--s3)" className="w-24" /> },
                 { key: 'p50', header: 'p50', align: 'right', cell: (s) => duration(s.p50_ms), sort: (s) => s.p50_ms },
                 { key: 'p95', header: 'p95', align: 'right', cell: (s) => duration(s.p95_ms), sort: (s) => s.p95_ms },
                 { key: 'p99', header: 'p99', align: 'right', cell: (s) => duration(s.p99_ms), sort: (s) => s.p99_ms },

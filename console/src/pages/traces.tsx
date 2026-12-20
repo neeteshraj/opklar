@@ -7,7 +7,7 @@ import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { type ServiceSummary, type SpanSearch, useApi } from '@/lib/api'
+import { type ServiceSummary, type LatencyBucket, type SpanSearch, useApi } from '@/lib/api'
 import { clock, compact, duration, percent } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -106,6 +106,21 @@ export function TracesPage() {
             <Stat label="p99" value={duration(result.data?.p99_ms)} />
             <Stat label="Max" value={duration(result.data?.max_ms)} />
           </StatStrip>
+          {!!result.data?.histogram.length && (
+            <Panel
+              title="Latency distribution"
+              actions={
+                (search.min_ms !== undefined || search.max_ms !== undefined) && (
+                  <button type="button" className="text-[11.5px] text-primary hover:underline" onClick={() => set({ min_ms: undefined, max_ms: undefined })}>
+                    Clear {duration(search.min_ms ?? 0)}–{search.max_ms ? duration(search.max_ms) : '∞'}
+                  </button>
+                )
+              }
+              bodyClassName="p-3"
+            >
+              <LatencyHistogram buckets={result.data.histogram} p50={result.data.p50_ms} p95={result.data.p95_ms} onPick={(b) => set({ min_ms: Math.floor(b.from_ms), max_ms: Math.ceil(b.to_ms) })} />
+            </Panel>
+          )}
           <Panel title={result.data ? `Latest ${spans.length} of ${compact(result.data.total)}` : 'Results'} bodyClassName="p-0">
             {result.isLoading ? (
               <Loading rows={10} />
@@ -121,7 +136,8 @@ export function TracesPage() {
                       <th className="px-3 font-normal">Time</th>
                       <th className="px-3 font-normal">Service</th>
                       <th className="px-3 font-normal">Operation</th>
-                      <th className="w-[28%] px-3 font-normal">Duration</th>
+                      <th className="w-[26%] px-3 font-normal">Duration</th>
+                      <th className="px-3 font-normal">Size</th>
                       <th className="px-3 font-normal">Status</th>
                       <th className="px-3 font-normal">Trace</th>
                     </tr>
@@ -141,6 +157,14 @@ export function TracesPage() {
                             </div>
                             <span className="num w-16 text-right">{duration(s.duration_ms)}</span>
                           </div>
+                        </td>
+                        <td className="num px-3 whitespace-nowrap text-[11.5px] text-muted-foreground" title={s.trace_spans === null ? undefined : `${s.trace_spans} spans across ${s.trace_services} services`}>
+                          {s.trace_spans === null ? '–' : (
+                            <>
+                              {s.trace_spans} <span className="text-faint">spans ·</span> {s.trace_services} <span className="text-faint">svc</span>
+                              {!!s.trace_errors && <span className="ml-1.5 rounded-[3px] bg-error/15 px-1 text-error">{s.trace_errors} failed</span>}
+                            </>
+                          )}
                         </td>
                         <td className="px-3 whitespace-nowrap">
                           <StatusCell code={s.status_code} http={s.http_status_code} method={s.http_method} />
@@ -165,6 +189,54 @@ export function TracesPage() {
         </div>
       </div>
     </>
+  )
+}
+
+/**
+ * How long the matching requests took: bars on a logarithmic scale (ten per power of ten), failures in red,
+ * with the p50 and p95 marked. Clicking a bar narrows the search to that latency.
+ */
+function LatencyHistogram({ buckets, p50, p95, onPick }: { buckets: LatencyBucket[]; p50: number; p95: number; onPick: (b: LatencyBucket) => void }) {
+  const first = Math.round(Math.log10(buckets[0]!.from_ms) * 10)
+  const last = Math.round(Math.log10(buckets.at(-1)!.from_ms) * 10)
+  const byIndex = new Map(buckets.map((b) => [Math.round(Math.log10(b.from_ms) * 10), b]))
+  const all = Array.from({ length: last - first + 1 }, (_, i) => byIndex.get(first + i) ?? { from_ms: 10 ** ((first + i) / 10), to_ms: 10 ** ((first + i + 1) / 10), count: 0, errors: 0 })
+  const max = Math.max(...all.map((b) => b.count))
+  const at = (ms: number) => ((Math.log10(Math.max(ms, all[0]!.from_ms)) * 10 - first) / all.length) * 100
+  return (
+    <div className="grid gap-1.5">
+      <div className="relative flex h-24 items-end gap-px">
+        {all.map((b) => (
+          <button
+            type="button"
+            key={b.from_ms}
+            disabled={!b.count}
+            onClick={() => onPick(b)}
+            title={`${duration(b.from_ms)}–${duration(b.to_ms)}: ${compact(b.count)} requests${b.errors ? `, ${compact(b.errors)} failed` : ''}`}
+            className="flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[2px] enabled:cursor-pointer enabled:hover:opacity-75"
+            style={{ height: `${b.count ? Math.max(3, (b.count / max) * 100) : 0}%` }}
+          >
+            <span className="w-full bg-error" style={{ height: `${(b.errors / Math.max(1, b.count)) * 100}%` }} />
+            <span className="w-full flex-1 bg-primary/70" />
+          </button>
+        ))}
+        {[
+          ['p50', p50],
+          ['p95', p95],
+        ].map(([label, ms]) => (
+          <span key={label} className="pointer-events-none absolute top-0 bottom-0 border-l border-dashed border-foreground/40" style={{ left: `${at(ms as number)}%` }}>
+            <span className="num absolute -top-0.5 left-1 text-[10.5px] whitespace-nowrap text-muted-foreground">
+              {label} {duration(ms as number)}
+            </span>
+          </span>
+        ))}
+      </div>
+      <div className="num flex justify-between text-[10.5px] text-faint">
+        <span>{duration(all[0]!.from_ms)}</span>
+        <span>{duration(all[Math.floor(all.length / 2)]!.from_ms)}</span>
+        <span>{duration(all.at(-1)!.to_ms)}</span>
+      </div>
+    </div>
   )
 }
 

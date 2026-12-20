@@ -85,7 +85,8 @@ export class TraceService extends BaseService<TraceRepository> {
   }
 
   async search(project: string, q: SearchQuery, w: Window) {
-    const { spans, summary } = await this.repo.search(project, q, w)
+    const { spans, summary, histogram, sizes } = await this.repo.search(project, q, w)
+    const size = new Map(sizes.map((r) => [r.trace_id, r]))
     return {
       from: new Date(w.from).toISOString(),
       to: new Date(w.to).toISOString(),
@@ -95,7 +96,12 @@ export class TraceService extends BaseService<TraceRepository> {
       p95_ms: ms(summary?.q?.[1] ?? 0),
       p99_ms: ms(summary?.q?.[2] ?? 0),
       max_ms: ms(summary?.max ?? 0),
-      spans: spans.map(({ duration_ns, ...s }) => ({ ...s, duration_ms: ms(duration_ns) })),
+      spans: spans.map(({ duration_ns, ...s }) => {
+        const t = size.get(s.trace_id)
+        return { ...s, duration_ms: ms(duration_ns), trace_spans: t?.n ?? null, trace_services: t?.services ?? null, trace_errors: t?.failed ?? null }
+      }),
+      // Bucket b holds durations from 10^(b/10) ms up to 10^((b+1)/10) ms.
+      histogram: histogram.map((h) => ({ from_ms: 10 ** (h.b / 10), to_ms: 10 ** ((h.b + 1) / 10), count: h.n, errors: h.failed })),
     }
   }
 

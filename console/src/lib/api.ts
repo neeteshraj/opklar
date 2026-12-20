@@ -91,8 +91,13 @@ export type SpanListItem = {
   http_method: string
   http_route: string
   http_status_code: number
+  /** The whole request's size, for listed traces: spans, services, failed spans. */
+  trace_spans: number | null
+  trace_services: number | null
+  trace_errors: number | null
 }
-export type SpanSearch = { total: number; errors: number; p50_ms: number; p95_ms: number; p99_ms: number; max_ms: number; spans: SpanListItem[] }
+export type LatencyBucket = { from_ms: number; to_ms: number; count: number; errors: number }
+export type SpanSearch = { total: number; errors: number; p50_ms: number; p95_ms: number; p99_ms: number; max_ms: number; spans: SpanListItem[]; histogram: LatencyBucket[] }
 export type TraceSpan = {
   span_id: string
   parent_span_id: string

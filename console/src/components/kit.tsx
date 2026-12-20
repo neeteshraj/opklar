@@ -220,7 +220,7 @@ export function WhereChips({ where, onChange }: { where: string[]; onChange: (w:
 }
 
 /** A small trend line: area and line, scaled to its own range, stretched to the width it is given. */
-export function Sparkline({ values, color = 'var(--s1)', height = 28, className }: { values: (number | null)[]; color?: string; height?: number; className?: string }) {
+export function Sparkline({ values, color = 'var(--s1)', height = 28, className = 'w-full' }: { values: (number | null)[]; color?: string; height?: number; className?: string }) {
   const points = values.map((v, i) => [i, v] as const).filter((p): p is readonly [number, number] => p[1] !== null && Number.isFinite(p[1]))
   if (points.length < 2) return <div className={className} style={{ height }} />
   const max = Math.max(...points.map(([, v]) => v))
@@ -230,7 +230,7 @@ export function Sparkline({ values, color = 'var(--s1)', height = 28, className 
   const xy = points.map(([i, v]) => `${((i / w) * 100).toFixed(2)},${(100 - ((v - min) / span) * 92 - 4).toFixed(2)}`)
   const id = `spark-${color.replace(/[^a-z0-9]/gi, '')}`
   return (
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={className} style={{ height, width: '100%' }} aria-hidden="true">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={cn('shrink-0', className)} style={{ height }} aria-hidden="true">
       <defs>
         <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.28" />

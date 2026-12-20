@@ -131,7 +131,23 @@ export class TraceRepository extends BaseRepository {
         params,
       ),
     ])
-    return { spans, summary }
+    // How long the matching requests took, in ten buckets per power of ten (from 1 ms up), for the histogram.
+    const histogram = await this.rows<{ b: number; n: number; failed: number }>(
+      `SELECT toInt32(floor(log10(greatest(duration_ns, 100000) / 1e6) * 10)) AS b, count() AS n, countIf(status_code = 2) AS failed
+       FROM spans WHERE ${where} GROUP BY b ORDER BY b`,
+      params,
+    )
+    // The size of each listed request: its spans, the services it went through, the spans that failed.
+    const ids = [...new Set(spans.map((s) => s.trace_id as string))]
+    const sizes = ids.length
+      ? await this.rows<{ trace_id: string; n: number; services: number; failed: number }>(
+          `SELECT trace_id, count() AS n, uniqExact(service) AS services, countIf(status_code = 2) AS failed
+           FROM spans WHERE project_id = {project:String} AND ${between('timestamp')} AND trace_id IN {ids:Array(String)}
+           GROUP BY trace_id`,
+          { ...params, ids },
+        )
+      : []
+    return { spans, summary, histogram, sizes }
   }
 
   /** Every span of one trace. The bloom filter on trace_id skips the granules that cannot contain it. */
