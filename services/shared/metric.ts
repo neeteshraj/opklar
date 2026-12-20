@@ -1,0 +1,213 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { flatten, type KeyValue, nanoTime } from './span.ts'
+
+const nano = z.string().regex(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9}$/)
+
+/** One metric data point as stored. Gauges and sums use `value`; histograms and summaries the rest. */
+export const metricSchema = z.object({
+  project_id: z.string().min(1).max(128),
+  metric: z.string().min(1).max(256),
+  type: z.enum(['gauge', 'sum', 'histogram', 'summary']),
+  temporality: z.enum(['cumulative', 'delta', 'unspecified']),
+  is_monotonic: z.boolean(),
+  unit: z.string().max(64),
+  description: z.string().max(1024),
+  service: z.string().min(1).max(256),
+  series: z.string().regex(/^[0-9a-f]{16}$/),
+  timestamp: nano,
+  start_timestamp: nano,
+  attributes: z.record(z.string(), z.string()),
+  resource: z.record(z.string(), z.string()),
+  value: z.number(),
+  count: z.number().nonnegative(),
+  sum: z.number(),
+  min: z.number().nullable(),
+  max: z.number().nullable(),
+  bounds: z.array(z.number()),
+  bucket_counts: z.array(z.number().nonnegative()),
+  quantiles: z.array(z.number()),
+  quantile_values: z.array(z.number()),
+})
+export type MetricRow = z.infer<typeof metricSchema>
+
+type Num = string | number | undefined
+type NumberPoint = { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num; asDouble?: number; asInt?: Num }
+type HistogramPoint = {
+  attributes?: KeyValue[]
+  startTimeUnixNano?: Num
+  timeUnixNano?: Num
+  count?: Num
+  sum?: number
+  min?: number
+  max?: number
+  bucketCounts?: Num[]
+  explicitBounds?: number[]
+}
+type ExpHistogramPoint = Omit<HistogramPoint, 'bucketCounts' | 'explicitBounds'> & {
+  scale?: number
+  zeroCount?: Num
+  positive?: { offset?: number; bucketCounts?: Num[] }
+}
+type SummaryPoint = { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num; count?: Num; sum?: number; quantileValues?: { quantile?: number; value?: number }[] }
+type Temporality = number | string | undefined
+type OtlpMetric = {
+  name?: string
+  description?: string
+  unit?: string
+  gauge?: { dataPoints?: NumberPoint[] }
+  sum?: { dataPoints?: NumberPoint[]; aggregationTemporality?: Temporality; isMonotonic?: boolean }
+  histogram?: { dataPoints?: HistogramPoint[]; aggregationTemporality?: Temporality }
+  exponentialHistogram?: { dataPoints?: ExpHistogramPoint[]; aggregationTemporality?: Temporality }
+  summary?: { dataPoints?: SummaryPoint[] }
+}
+export type ExportMetricsRequest = {
+  resourceMetrics?: { resource?: { attributes?: KeyValue[] }; scopeMetrics?: { metrics?: OtlpMetric[] }[] }[]
+}
+
+const n = (v: Num) => (v === undefined || v === '' ? 0 : Number(v))
+const temporalityOf = (t: Temporality): MetricRow['temporality'] => {
+  if (t === 1 || (typeof t === 'string' && t.endsWith('DELTA'))) return 'delta'
+  if (t === 2 || (typeof t === 'string' && t.endsWith('CUMULATIVE'))) return 'cumulative'
+  return 'unspecified'
+}
+
+// Resource attributes that tell instances apart. Others (sdk version, language...) do not split series.
+const IDENTITY = ['service.instance.id', 'host.name', 'host.id', 'k8s.pod.name', 'k8s.pod.uid', 'container.id', 'process.pid']
+
+/** A series is one metric from one instance with one set of attributes, whatever order they arrive in. */
+export function seriesId(metric: string, service: string, attributes: Record<string, string>, resource: Record<string, string>) {
+  const sorted = (o: Record<string, string>) => Object.keys(o).sort().map((k) => [k, o[k]])
+  const instance = IDENTITY.filter((k) => resource[k]).map((k) => [k, resource[k]])
+  return createHash('sha256').update(JSON.stringify([metric, service, sorted(attributes), instance])).digest('hex').slice(0, 16)
+}
+
+/** Exponential buckets as explicit upper bounds: bucket i covers (base^(offset+i), base^(offset+i+1)]. */
+export function expToExplicit(scale: number, offset: number, counts: number[], zeroCount: number) {
+  const base = 2 ** (2 ** -scale)
+  const bounds = [0, ...counts.map((_, i) => base ** (offset + i + 1))]
+  // The first bucket holds the zeros; the last bound is dropped, as explicit histograms have one bucket more.
+  return { bounds: bounds.slice(0, -1), bucket_counts: [zeroCount, ...counts] }
+}
+
+/** Every data point becomes a row. */
+export function toMetricRows(projectId: string, request: ExportMetricsRequest): MetricRow[] {
+  const rows: MetricRow[] = []
+  for (const rm of request.resourceMetrics ?? []) {
+    const resource = flatten(rm.resource?.attributes)
+    const service = resource['service.name'] || 'unknown_service'
+    for (const sm of rm.scopeMetrics ?? []) {
+      for (const m of sm.metrics ?? []) {
+        if (!m.name) continue
+        const base = {
+          project_id: projectId,
+          metric: m.name.slice(0, 256),
+          unit: (m.unit ?? '').slice(0, 64),
+          description: (m.description ?? '').slice(0, 1024),
+          service: service.slice(0, 256),
+          resource,
+          value: 0,
+          count: 0,
+          sum: 0,
+          min: null,
+          max: null,
+          bounds: [] as number[],
+          bucket_counts: [] as number[],
+          quantiles: [] as number[],
+          quantile_values: [] as number[],
+        }
+        const point = (p: { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num }) => {
+          const attributes = flatten(p.attributes)
+          const time = BigInt(p.timeUnixNano || 0) || BigInt(Date.now()) * 1_000_000n
+          return {
+            attributes,
+            series: seriesId(base.metric, base.service, attributes, resource),
+            timestamp: nanoTime(time),
+            start_timestamp: nanoTime(BigInt(p.startTimeUnixNano || 0) || time),
+          }
+        }
+        if (m.gauge || m.sum) {
+          const data = (m.gauge ?? m.sum)!
+          for (const p of data.dataPoints ?? []) {
+            rows.push({
+              ...base,
+              ...point(p),
+              type: m.gauge ? 'gauge' : 'sum',
+              temporality: m.sum ? temporalityOf(m.sum.aggregationTemporality) : 'unspecified',
+              is_monotonic: !!m.sum?.isMonotonic,
+              value: p.asDouble ?? n(p.asInt),
+            })
+          }
+        } else if (m.histogram) {
+          for (const p of m.histogram.dataPoints ?? []) {
+            rows.push({
+              ...base,
+              ...point(p),
+              type: 'histogram',
+              temporality: temporalityOf(m.histogram.aggregationTemporality),
+              is_monotonic: true,
+              count: n(p.count),
+              sum: p.sum ?? 0,
+              min: p.min ?? null,
+              max: p.max ?? null,
+              bounds: p.explicitBounds ?? [],
+              bucket_counts: (p.bucketCounts ?? []).map(n),
+            })
+          }
+        } else if (m.exponentialHistogram) {
+          for (const p of m.exponentialHistogram.dataPoints ?? []) {
+            const converted = expToExplicit(p.scale ?? 0, p.positive?.offset ?? 0, (p.positive?.bucketCounts ?? []).map(n), n(p.zeroCount))
+            rows.push({
+              ...base,
+              ...point(p),
+              type: 'histogram',
+              temporality: temporalityOf(m.exponentialHistogram.aggregationTemporality),
+              is_monotonic: true,
+              count: n(p.count),
+              sum: p.sum ?? 0,
+              min: p.min ?? null,
+              max: p.max ?? null,
+              ...converted,
+            })
+          }
+        } else if (m.summary) {
+          for (const p of m.summary.dataPoints ?? []) {
+            const qv = p.quantileValues ?? []
+            rows.push({
+              ...base,
+              ...point(p),
+              type: 'summary',
+              temporality: 'cumulative',
+              is_monotonic: true,
+              count: n(p.count),
+              sum: p.sum ?? 0,
+              quantiles: qv.map((q) => q.quantile ?? 0),
+              quantile_values: qv.map((q) => q.value ?? 0),
+            })
+          }
+        }
+      }
+    }
+  }
+  return rows
+}
+
+/** The q-quantile of a histogram, interpolating linearly inside the bucket it falls in (as Prometheus does). */
+export function histogramQuantile(q: number, bounds: number[], counts: number[]): number | null {
+  const total = counts.reduce((a, b) => a + b, 0)
+  if (total <= 0) return null
+  const rank = q * total
+  let seen = 0
+  for (let i = 0; i < counts.length; i++) {
+    const c = counts[i]!
+    if (seen + c >= rank && c > 0) {
+      const lower = i === 0 ? Math.min(0, bounds[0] ?? 0) : bounds[i - 1]!
+      // The overflow bucket has no upper bound: report its lower bound.
+      if (i >= bounds.length) return lower
+      const upper = bounds[i]!
+      return lower + (upper - lower) * ((rank - seen) / c)
+    }
+    seen += c
+  }
+  return bounds.at(-1) ?? null
+}

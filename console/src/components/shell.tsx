@@ -1,5 +1,5 @@
 import { Link, Outlet } from '@tanstack/react-router'
-import { Activity, Beaker, Filter, Inbox, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, Filter, Inbox, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Waypoints, Zap } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -16,6 +16,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
       { to: '/services', label: 'Services', icon: Server },
       { to: '/traces', label: 'Traces', icon: Waypoints },
       { to: '/logs', label: 'Logs', icon: ScrollText },
+      { to: '/metrics', label: 'Metrics', icon: LineChart },
       { to: '/service-map', label: 'Service map', icon: Network },
     ],
   },

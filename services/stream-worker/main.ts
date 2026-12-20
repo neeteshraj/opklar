@@ -11,6 +11,7 @@ import { createProcessor, type DeadLetterRow, type Incoming, type Outgoing, sche
 import { issues, storedEventSchema } from '../shared/event.ts'
 import { spanSchema } from '../shared/span.ts'
 import { logSchema } from '../shared/log.ts'
+import { metricSchema } from '../shared/metric.ts'
 
 const BATCH_ROWS = 1000
 const BATCH_WAIT_MS = 500
@@ -21,7 +22,7 @@ const seconds = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30]
 const advice = { explicitBucketBoundaries: seconds }
 const outcomes = meter.createCounter('oriel.worker.events', { description: 'Rows processed, by signal and outcome' })
 // Start at zero: Prometheus cannot see an increase in a series that appears already counted.
-for (const signal of ['events', 'spans', 'logs']) for (const outcome of ['stored', 'retried', 'dead_lettered']) outcomes.add(0, { outcome, signal })
+for (const signal of ['events', 'spans', 'logs', 'metrics']) for (const outcome of ['stored', 'retried', 'dead_lettered']) outcomes.add(0, { outcome, signal })
 const flushDuration = meter.createHistogram('oriel.worker.flush.duration', { unit: 's', advice })
 const insertDuration = meter.createHistogram('oriel.worker.clickhouse_insert.duration', { unit: 's', advice })
 const flushRows = meter.createHistogram('oriel.worker.flush.rows', {
@@ -97,6 +98,19 @@ const processLogs = createProcessor({
   insert: timedInsert('logs'),
   retryTopic: TOPICS.logsRetry,
   onOutcome: reporter('logs'),
+})
+
+const processMetrics = createProcessor({
+  ...shared,
+  parse: (payload) => {
+    const parsed = metricSchema.safeParse(payload)
+    if (!parsed.success) throw schemaError(issues(parsed.error).join('; '))
+    return parsed.data
+  },
+  prepare: async (points) => points,
+  insert: timedInsert('metric_points'),
+  retryTopic: TOPICS.metricsRetry,
+  onOutcome: reporter('metrics'),
 })
 
 const processSpans = createProcessor({
@@ -177,6 +191,8 @@ const consumers = await Promise.all([
   consume(TOPICS.spansRetry, 'oriel-worker-spans-retry', processSpans),
   consume(TOPICS.logs, 'oriel-worker-logs', processLogs),
   consume(TOPICS.logsRetry, 'oriel-worker-logs-retry', processLogs),
+  consume(TOPICS.metrics, 'oriel-worker-metrics', processMetrics),
+  consume(TOPICS.metricsRetry, 'oriel-worker-metrics-retry', processMetrics),
 ])
 log.info('stream worker started')
 

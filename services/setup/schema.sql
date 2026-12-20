@@ -169,3 +169,58 @@ ENGINE = ReplacingMergeTree
 PARTITION BY toDate(timestamp)
 ORDER BY (project_id, service, timestamp, id)
 TTL toDateTime(timestamp) + INTERVAL 15 DAY;
+
+-- ---------- Metrics ----------
+
+CREATE TABLE IF NOT EXISTS oriel.metric_points
+(
+    project_id      LowCardinality(String),
+    metric          LowCardinality(String),
+    type            LowCardinality(String),
+    temporality     LowCardinality(String),
+    is_monotonic    Bool,
+    unit            LowCardinality(String),
+    description     String,
+    service         LowCardinality(String),
+    series          FixedString(16),
+    timestamp       DateTime64(9, 'UTC'),
+    start_timestamp DateTime64(9, 'UTC'),
+    attributes      Map(LowCardinality(String), String),
+    resource        Map(LowCardinality(String), String) CODEC(ZSTD),
+    value           Float64,
+    count           UInt64,
+    sum             Float64,
+    min             Nullable(Float64),
+    max             Nullable(Float64),
+    bounds          Array(Float64),
+    bucket_counts   Array(UInt64),
+    quantiles       Array(Float64),
+    quantile_values Array(Float64)
+)
+-- One series' points sit together in time order, which is what rate and delta computations read.
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(timestamp)
+ORDER BY (project_id, metric, series, timestamp)
+TTL toDateTime(timestamp) + INTERVAL 30 DAY;
+
+-- The metrics a project has: for the explorer's picker.
+CREATE TABLE IF NOT EXISTS oriel.metric_catalog
+(
+    project_id   LowCardinality(String),
+    metric       LowCardinality(String),
+    type         LowCardinality(String),
+    temporality  LowCardinality(String),
+    is_monotonic Bool,
+    unit         LowCardinality(String),
+    description  String,
+    last_seen    DateTime64(9, 'UTC')
+)
+ENGINE = ReplacingMergeTree(last_seen)
+ORDER BY (project_id, metric)
+TTL toDateTime(last_seen) + INTERVAL 30 DAY;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.metric_catalog_mv TO oriel.metric_catalog AS
+SELECT project_id, metric, any(type) AS type, any(temporality) AS temporality, any(is_monotonic) AS is_monotonic,
+       any(unit) AS unit, any(description) AS description, max(timestamp) AS last_seen
+FROM oriel.metric_points
+GROUP BY project_id, metric;

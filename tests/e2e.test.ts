@@ -474,3 +474,90 @@ test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one tr
   assert.equal((await read(`/v1/traces/${'0'.repeat(32)}`)).status, 404)
   assert.equal((await read('/v1/service-map?from=2020-01-01T00:00:00Z')).status, 400)
 })
+
+test('metrics over OTLP: catalog, attributes, gauges, counters across a restart, histogram quantiles, SDK exporters', async () => {
+  const svc = `metrics_${run}`
+  // Five points a minute apart, on minute boundaries, ending two minutes ago.
+  const t0 = Math.floor((Date.now() - 6 * 60_000) / 60_000) * 60_000
+  const at = (i: number) => String(BigInt(t0 + i * 60_000) * 1_000_000n)
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const gauge = `e2e.gauge.${run}`
+  const counter = `e2e.counter.${run}`
+  const histogram = `e2e.histogram.${run}`
+  const metrics = [
+    { name: gauge, unit: 'By', gauge: { dataPoints: [0, 1].flatMap((i) => [
+      { timeUnixNano: at(i), asDouble: 100 + i, attributes: [kv('host', 'a')] },
+      { timeUnixNano: at(i), asInt: String(300 + i), attributes: [kv('host', 'b')] },
+    ]) } },
+    // Cumulative, restarting between the third and fourth points.
+    { name: counter, sum: { isMonotonic: true, aggregationTemporality: 2, dataPoints: [0, 60, 120, 30, 90].map((v, i) => (
+      { timeUnixNano: at(i), startTimeUnixNano: at(i < 3 ? 0 : 3), asInt: String(v) })) } },
+    { name: histogram, unit: 's', histogram: { aggregationTemporality: 2, dataPoints: [
+      { timeUnixNano: at(0), count: '0', sum: 0, explicitBounds: [0.1, 0.5, 1], bucketCounts: ['0', '0', '0', '0'] },
+      { timeUnixNano: at(1), count: '100', sum: 30, explicitBounds: [0.1, 0.5, 1], bucketCounts: ['10', '80', '10', '0'] },
+      // A second series with other buckets, as after an SDK upgrade: counted in avg, not mixed into quantiles.
+      ...[0, 1].map((i) => ({ timeUnixNano: at(i), count: String(10 * i), sum: 15 * i, explicitBounds: [1, 2], bucketCounts: ['0', String(10 * i), '0'], attributes: [kv('host', 'new')] })),
+    ] } },
+  ]
+  const body = JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics }] }] })
+  const send = () => fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' } })
+  assert.equal((await send()).status, 200)
+  assert.equal((await send()).status, 200) // a retry: copies collapse
+  const from = new Date(t0).toISOString()
+  const query = async (metric: string, params: string) => (await read(`/v1/metrics/${metric}/query?from=${from}&step=60&service=${svc}&${params}`)).body
+  await eventually(async () => {
+    const names = (await read('/v1/metrics')).body.metrics.map((m: any) => `${m.metric}:${m.kind}`)
+    for (const m of [`${gauge}:gauge`, `${counter}:counter`, `${histogram}:histogram`]) assert.ok(names.includes(m), m)
+    assert.equal((await query(counter, 'agg=increase')).series[0]?.points.length, 5)
+  })
+
+  const keys = (await read(`/v1/metrics/${gauge}/attributes?from=${from}`)).body.keys
+  assert.deepEqual(keys.find((k: any) => k.key === 'host').values.sort(), ['a', 'b'])
+  assert.deepEqual(keys.find((k: any) => k.key === 'service').values, [svc])
+
+  const byHost = (await query(gauge, 'agg=avg&group_by=host')).series
+  assert.deepEqual(byHost.map((s: any) => [s.labels.host, s.points.map((p: any) => p[1])]).sort(), [['a', [100, 101]], ['b', [300, 301]]])
+  assert.deepEqual((await query(gauge, 'agg=sum')).series[0].points.map((p: any) => p[1]), [400, 402])
+  assert.deepEqual((await query(gauge, 'agg=max&where=host:a')).series[0].points.map((p: any) => p[1]), [100, 101])
+
+  // Increases between points: 60, 60, then 30 after the restart (not -90), then 60.
+  assert.deepEqual((await query(counter, 'agg=increase')).series[0].points.map((p: any) => p[1]), [0, 60, 60, 30, 60])
+  assert.deepEqual((await query(counter, 'agg=rate')).series[0].points.map((p: any) => p[1]), [0, 1, 1, 0.5, 1])
+
+  const h = async (agg: string) => (await query(histogram, `agg=${agg}`)).series[0].points.find((p: any) => p[0] === t0 / 1000 + 60)?.[1]
+  assert.equal(await h('avg'), 45 / 110)
+  assert.ok(Math.abs((await h('p50')) - 0.3) < 1e-9)
+  assert.ok(Math.abs((await h('p95')) - 0.75) < 1e-9)
+
+  assert.equal((await read(`/v1/metrics/${counter}/query?agg=avg`)).status, 400)
+  assert.equal((await read(`/v1/metrics/no.such.metric.${run}/query`)).status, 404)
+
+  // The OpenTelemetry SDK's own exporters, over each transport.
+  const { MeterProvider, PeriodicExportingMetricReader } = await import('@opentelemetry/sdk-metrics')
+  const { resourceFromAttributes } = await import('@opentelemetry/resources')
+  const http = await import('@opentelemetry/exporter-metrics-otlp-http')
+  const proto = await import('@opentelemetry/exporter-metrics-otlp-proto')
+  const grpcExporter = await import('@opentelemetry/exporter-metrics-otlp-grpc')
+  const headers = { 'x-api-key': 'dev-ingest-key' }
+  const metadata = new Metadata()
+  metadata.set('x-api-key', 'dev-ingest-key')
+  const exporters = {
+    json: new http.OTLPMetricExporter({ url: 'http://localhost:8080/v1/metrics', headers }),
+    protobuf: new proto.OTLPMetricExporter({ url: 'http://localhost:8080/v1/metrics', headers }),
+    grpc: new grpcExporter.OTLPMetricExporter({ url: 'http://localhost:50051', metadata }),
+  }
+  const sdk = `e2e.sdk.${run}`
+  for (const [encoding, exporter] of Object.entries(exporters)) {
+    const provider = new MeterProvider({
+      resource: resourceFromAttributes({ 'service.name': `${svc}-${encoding}` }),
+      readers: [new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 60_000 })],
+    })
+    provider.getMeter('e2e').createHistogram(sdk, { unit: 's' }).record(0.2)
+    await provider.forceFlush()
+    await provider.shutdown()
+  }
+  await eventually(async () => {
+    const all = (await read(`/v1/metrics/${sdk}/query?agg=rate&group_by=service`)).body.series ?? []
+    assert.deepEqual(all.map((s: any) => s.labels.service).sort(), ['json', 'protobuf', 'grpc'].map((e) => `${svc}-${e}`).sort())
+  })
+})

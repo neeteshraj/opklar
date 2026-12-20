@@ -9,6 +9,8 @@ import { createIngestor, IngestError, MAX_BATCH, type IngestResult } from './ing
 import { decodeRequest, encodeResponse, exportLogs, type ExportLogsRequest } from './otlp.ts'
 import { createSpanIngestor, decodeTraces, encodeTracesResponse } from './traces.ts'
 import { createSignalProducer } from './signals.ts'
+import { createMetricIngestor, decodeMetrics, encodeMetricsResponse } from './metrics.ts'
+import type { ExportMetricsRequest } from '../shared/metric.ts'
 import { type ExportLogsRequest as LogsRequest, type LogRow, toLogRows } from '../shared/log.ts'
 import { TOPICS } from '../shared/event.ts'
 import type { ExportTraceRequest } from '../shared/span.ts'
@@ -17,6 +19,7 @@ const rateLimit = Number(process.env.RATE_LIMIT_EVENTS_PER_SEC ?? 20_000)
 if (!(rateLimit >= MAX_BATCH)) throw new Error(`RATE_LIMIT_EVENTS_PER_SEC must be a number >= ${MAX_BATCH}`)
 
 const eventsTotal = meter.createCounter('oriel.ingest.events', { description: 'Events received, by outcome' })
+const pointsTotal = meter.createCounter('oriel.ingest.metric_points', { description: 'Metric data points received' })
 const logsTotal = meter.createCounter('oriel.ingest.logs', { description: 'Log records received' })
 const spansTotal = meter.createCounter('oriel.ingest.spans', { description: 'Spans received, by outcome' })
 const redisErrors = meter.createCounter('oriel.ingest.redis_fail_open', {
@@ -88,6 +91,15 @@ const sendSignal = createSignalProducer({
 })
 const ingestSpans = createSpanIngestor(sendSignal, Number(process.env.RATE_LIMIT_SPANS_PER_SEC ?? 100_000))
 const LOG_LIMIT = Number(process.env.RATE_LIMIT_LOGS_PER_SEC ?? 100_000)
+const ingestMetrics = createMetricIngestor(sendSignal, Number(process.env.RATE_LIMIT_METRIC_POINTS_PER_SEC ?? 100_000))
+
+async function handleMetrics(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
+  return handle(transport, apiKey, async (_ingest, project) => {
+    const out = await ingestMetrics(project, request as ExportMetricsRequest)
+    pointsTotal.add(out.accepted, { transport })
+    return out.response
+  })
+}
 
 async function handleTraces(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
   const start = performance.now()
@@ -166,6 +178,12 @@ app.post('/v1/logs', async (req, reply) => {
   return isProtobuf(req) ? reply.type('application/x-protobuf').send(encodeResponse(result)) : reply.send(result)
 })
 
+// OTLP/HTTP metrics.
+app.post('/v1/metrics', async (req, reply) => {
+  const result = await handleMetrics('otlp_http', req.headers['x-api-key']?.toString(), decode(req, decodeMetrics, 'ExportMetricsServiceRequest'))
+  return isProtobuf(req) ? reply.type('application/x-protobuf').send(encodeMetricsResponse(result)) : reply.send(result)
+})
+
 // OTLP/HTTP traces.
 app.post('/v1/traces', async (req, reply) => {
   const result = await handleTraces('otlp_http', req.headers['x-api-key']?.toString(), decode(req, decodeTraces, 'ExportTraceServiceRequest'))
@@ -177,6 +195,7 @@ const grpc = createGrpcServer({
   ingestBatch: (apiKey, body) => handle('grpc', apiKey, (ingest) => ingest(body)),
   exportLogs: (apiKey, request) => handleOtlp('otlp_grpc', apiKey, request),
   exportTraces: (apiKey, request) => handleTraces('otlp_grpc', apiKey, request),
+  exportMetrics: (apiKey, request) => handleMetrics('otlp_grpc', apiKey, request),
 })
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8080) })
 await grpc.listen(Number(process.env.GRPC_PORT ?? 50051))

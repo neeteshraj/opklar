@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ChevronRight, Pause, Play, Plus, ScrollText, Search, Waypoints, X } from 'lucide-react'
+import { ChevronRight, Pause, Play, ScrollText, Search, Waypoints, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Empty, ErrorBox, Loading, ServiceName } from '@/components/kit'
+import { Empty, ErrorBox, Loading, ServiceName, WhereChips } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -303,37 +303,5 @@ function SearchBox({ value, onCommit }: { value?: string; onCommit: (v: string |
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
       <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search messages, then press Enter" aria-label="Search log messages" className="num h-8 rounded-md pl-8 text-[12.5px]" />
     </form>
-  )
-}
-
-function WhereChips({ where, onChange }: { where: string[]; onChange: (w: string[]) => void }) {
-  const [draft, setDraft] = useState('')
-  const valid = /^[^:]+:/.test(draft)
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {where.map((w, i) => (
-        <span key={`${w}${i}`} className="num inline-flex h-7 items-center gap-1 rounded-md border bg-accent pr-1 pl-2 text-[12px] text-accent-foreground">
-          {w}
-          <button type="button" aria-label={`Remove filter ${w}`} onClick={() => onChange(where.filter((_, j) => j !== i))} className="grid size-5 place-items-center rounded-[3px] hover:bg-primary/15">
-            <X className="size-3" />
-          </button>
-        </span>
-      ))}
-      <form
-        className="flex items-center gap-1"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (valid) {
-            onChange([...where, draft.trim()])
-            setDraft('')
-          }
-        }}
-      >
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="attribute:value" aria-label="Add an attribute filter" className="num h-8 w-40 rounded-md text-[12px]" />
-        <Button type="submit" variant="outline" size="icon" className="size-8 rounded-md" disabled={!valid} aria-label="Add filter">
-          <Plus className="size-3.5" />
-        </Button>
-      </form>
-    </div>
   )
 }

@@ -146,3 +146,27 @@ export type LogLine = {
 export type LogPage = { logs: LogLine[]; next_before: string | null }
 export type LogHistogram = { interval_seconds: number; buckets: { time: string; level: string; count: number }[] }
 export type LogFacets = { services: { value: string; count: number }[]; levels: { value: string; count: number }[] }
+
+export type MetricKind = 'gauge' | 'updown' | 'counter' | 'histogram' | 'summary'
+export type MetricInfo = {
+  metric: string
+  type: string
+  temporality: string
+  is_monotonic: boolean
+  unit: string
+  description: string
+  last_seen: string
+  kind: MetricKind
+  aggregations: string[]
+}
+export type MetricKeys = { keys: { key: string; values: string[]; source: 'service' | 'attribute' | 'resource' }[] }
+export type MetricResult = {
+  metric: string
+  unit: string
+  kind: MetricKind
+  agg: string
+  aggregations: string[]
+  interval_seconds: number
+  truncated: boolean
+  series: { labels: Record<string, string>; points: [number, number | null][] }[]
+}

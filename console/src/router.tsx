@@ -8,6 +8,7 @@ import { ExperimentPage, ExperimentsPage } from '@/pages/experiments'
 import { FunnelsPage } from '@/pages/funnels'
 import { LivePage } from '@/pages/live'
 import { LogsPage } from '@/pages/logs'
+import { MetricsPage } from '@/pages/metrics'
 import { RetentionPage } from '@/pages/retention'
 import { ServicePage } from '@/pages/service'
 import { ServicesPage } from '@/pages/services'
@@ -25,7 +26,7 @@ export const serviceRoute = createRoute({
   getParentRoute: () => root,
   path: '/services/$service',
   component: ServicePage,
-  validateSearch: timeSearch.extend({ tab: z.enum(['overview', 'operations', 'dependencies']).optional().catch(undefined) }),
+  validateSearch: timeSearch.extend({ tab: z.enum(['overview', 'operations', 'runtime', 'dependencies']).optional().catch(undefined) }),
 })
 export const tracesRoute = createRoute({
   getParentRoute: () => root,
@@ -54,6 +55,12 @@ export const logsRoute = createRoute({
     span_id: str,
     live: z.boolean().optional().catch(undefined),
   }),
+})
+export const metricsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/metrics',
+  component: MetricsPage,
+  validateSearch: timeSearch.extend({ metric: str, agg: str, group_by: list, where: list }),
 })
 export const traceRoute = createRoute({ getParentRoute: () => root, path: '/traces/$traceId', component: TracePage, validateSearch: z.object({ span: str }) })
 const serviceMap = createRoute({ getParentRoute: () => root, path: '/service-map', // The graph library is the heaviest dependency: loaded only when the map is opened.
@@ -86,7 +93,7 @@ export const experimentRoute = createRoute({
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: LivePage, validateSearch: z.object({ event: str }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: DeadLettersPage })
 
-const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
+const routeTree = root.addChildren([index, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, serviceMap, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 

@@ -7,6 +7,13 @@ export type ChartSeries = { label: string; color: string; values: (number | null
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 const resolveColor = (c: string) => (c.startsWith('var(') ? css(c.slice(4, -1)) : c)
 
+const isolated: uPlot.Series.Points.Filter = (u, seriesIdx) => {
+  const d = u.data[seriesIdx]!
+  const out: number[] = []
+  for (let i = 0; i < d.length; i++) if (d[i] != null && d[i - 1] == null && d[i + 1] == null) out.push(i)
+  return out.length ? out : null
+}
+
 /**
  * A time series chart on uPlot: thousands of points stay smooth. The values under the cursor show in the
  * legend row above the chart, not in a floating box over the data.
@@ -55,7 +62,12 @@ export function TimeSeries({
       scales: { x: { time: true }, y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.1 : 1] } },
       axes: [
         { ...axis, space: 70 },
-        { ...axis, size: 56, values: (_u, ticks) => ticks.map((t) => formatRef.current(t)) },
+        {
+          ...axis,
+          values: (_u, ticks) => ticks.map((t) => formatRef.current(t)),
+          // Wide enough for the longest label ("190.73 MB"), at the mono font's ~6.6px a character.
+          size: (_u, values) => Math.max(40, ...(values ?? []).map((v) => Math.ceil(String(v).length * 6.6) + 12)),
+        },
       ],
       series: [
         {},
@@ -67,7 +79,8 @@ export function TimeSeries({
             width: 1.5,
             dash: s.dashed ? [4, 4] : undefined,
             fill: area && series.length === 1 ? `${color}22` : undefined,
-            points: { show: false },
+            // Lines join neighbouring values only; a value with gaps on both sides is drawn as a dot.
+            points: { show: true, size: 4, filter: isolated },
             spanGaps: false,
           } satisfies uPlot.Series
         }),
@@ -96,7 +109,7 @@ export function TimeSeries({
         <span className="num text-faint">{times[at] ? new Date(times[at]! * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>
         {series.map((s) => (
           <span key={s.label} className="inline-flex items-center gap-1.5 text-muted-foreground">
-            <span className="h-0.5 w-3 rounded-full" style={{ background: s.color, opacity: s.dashed ? 0.6 : 1 }} />
+            <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color, opacity: s.dashed ? 0.6 : 1 }} />
             {s.label}
             <span className="num text-foreground">{s.values[at] == null ? '–' : format(s.values[at]!)}</span>
           </span>

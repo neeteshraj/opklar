@@ -1,12 +1,14 @@
 // Realistic demo traffic: traces from a small shop's services, plus the product events those requests
 // produce. Uses the real OpenTelemetry SDK. Run with: make demo (Ctrl-C to stop).
 //   node load-tests/demo.ts [requests per second, default 20]
-import { context, SpanKind, SpanStatusCode, trace, type Tracer } from '@opentelemetry/api'
+import { context, type Meter, SpanKind, SpanStatusCode, type Tracer } from '@opentelemetry/api'
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 import { resourceFromAttributes } from '@opentelemetry/resources'
+import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -22,6 +24,8 @@ const providers: { shutdown: () => Promise<void> }[] = []
 const SEVERITY = { debug: 5, info: 9, warn: 13, error: 17 } as const
 type Log = (level: keyof typeof SEVERITY, body: string, attributes?: Record<string, string | number>) => void
 const loggers = new Map<Tracer, Log>()
+const meters = new Map<Tracer, Meter>()
+const durations = new Map<Tracer, ReturnType<Meter['createHistogram']>>()
 // One provider per service, so each span carries its own service.name, as separate processes would.
 function service(name: string, extra: Record<string, string> = {}): Tracer {
   const resource = resourceFromAttributes({ 'service.name': name, 'deployment.environment.name': 'demo', 'service.version': '1.4.2', ...extra })
@@ -34,11 +38,29 @@ function service(name: string, extra: Record<string, string> = {}): Tracer {
   })
   providers.push(provider)
   const tracer = provider.getTracer(name)
+  const metrics = new MeterProvider({
+    resource,
+    readers: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter({ url: `${URL}/v1/metrics`, headers: { 'x-api-key': KEY } }), exportIntervalMillis: 5000 })],
+  })
+  providers.push(metrics)
+  const meter = metrics.getMeter(name)
+  meters.set(tracer, meter)
+  durations.set(tracer, meter.createHistogram('http.server.request.duration', {
+      unit: 's',
+      description: 'Duration of HTTP server requests',
+      // The OpenTelemetry semantic conventions' boundaries for this metric; the SDK default suits milliseconds.
+      advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10] },
+    }))
+  // Runtime figures, drifting a little around a per-service baseline.
+  const base = 80 + r() * 200
+  meter.createObservableGauge('process.memory.usage', { unit: 'By', description: 'Resident memory' }).addCallback((o) => o.observe(Math.round((base + r() * 20 + (Date.now() / 1000) % 60) * 2 ** 20)))
+  meter.createObservableGauge('process.cpu.utilization', { unit: '1', description: 'CPU time used, as a fraction of one core' }).addCallback((o) => o.observe(0.05 + r() * 0.3))
   // Emitted inside the active span, so each record carries its trace and span ids.
   loggers.set(tracer, (level, body, attributes) => logger.emit({ severityNumber: SEVERITY[level], severityText: level.toUpperCase(), body, attributes }))
   return tracer
 }
 const log = (tracer: Tracer): Log => loggers.get(tracer)!
+const r = Math.random
 
 const web = service('web-frontend', { 'telemetry.sdk.language': 'webjs' })
 const gateway = service('api-gateway', { 'k8s.pod.name': 'api-gateway-7d9f' })
@@ -47,7 +69,6 @@ const payment = service('payment', { 'k8s.pod.name': 'payment-91be' })
 const inventory = service('inventory', { 'k8s.pod.name': 'inventory-44f0' })
 const catalog = service('catalog', { 'k8s.pod.name': 'catalog-0b17' })
 
-const r = Math.random
 const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!
 // Mostly fast, a long tail, and an occasional spike: what real latency looks like.
 const latency = (median: number) => median * Math.exp((r() - 0.5) * 0.9) * (r() < 0.02 ? 6 + r() * 6 : 1)
@@ -55,6 +76,8 @@ const latency = (median: number) => median * Math.exp((r() - 0.5) * 0.9) * (r() 
 /** Runs `work` inside a span that lasts `ms` plus whatever the work takes. */
 async function span<T>(tracer: Tracer, name: string, kind: SpanKind, attributes: Record<string, string | number>, ms: number, work?: () => Promise<T>) {
   return tracer.startActiveSpan(name, { kind, attributes }, async (s) => {
+    const started = performance.now()
+    let status = 200
     try {
       await sleep(ms / 2)
       const result = work ? await work() : undefined
@@ -66,9 +89,12 @@ async function span<T>(tracer: Tracer, name: string, kind: SpanKind, attributes:
       s.recordException(e)
       s.setStatus({ code: SpanStatusCode.ERROR, message: e.message })
       if (kind === SpanKind.SERVER) s.setAttribute('http.response.status_code', 500)
+      status = 500
       throw err
     } finally {
       s.end()
+      if (kind === SpanKind.SERVER)
+        durations.get(tracer)!.record((performance.now() - started) / 1000, { 'http.request.method': String(attributes['http.request.method']), 'http.route': String(attributes['http.route']), 'http.response.status_code': status })
     }
   })
 }
@@ -84,6 +110,32 @@ const http = (tracer: Tracer, method: string, route: string, peer: string, ms: n
   span(tracer, `${method} ${route}`, SpanKind.CLIENT, { 'http.request.method': method, 'url.path': route, 'server.address': peer }, 0.4, () =>
     span(services[peer]!, `${method} ${route}`, SpanKind.SERVER, { 'http.request.method': method, 'http.route': route, 'http.response.status_code': 200 }, latency(ms), work),
   )
+// The checkout service's Postgres pool, named as OpenTelemetry's database client conventions name it.
+const pool = { used: 0, max: 8, pending: 0 }
+/** Holds a pool connection for the whole checkout transaction; past the limit, requests queue. */
+async function withConnection<T>(work: () => Promise<T>) {
+  const queued = pool.used >= pool.max
+  if (queued) {
+    pool.pending++
+    await sleep(latency(15))
+    pool.pending--
+  }
+  pool.used++
+  try {
+    return await work()
+  } finally {
+    pool.used--
+  }
+}
+const checkoutMeter = meters.get(checkout)!
+const poolName = { 'db.client.connection.pool.name': 'checkout-pg' }
+checkoutMeter.createObservableUpDownCounter('db.client.connection.count', { unit: '{connection}', description: 'Connections in the pool, by state' }).addCallback((o) => {
+  o.observe(pool.used, { ...poolName, 'db.client.connection.state': 'used' })
+  o.observe(pool.max - pool.used, { ...poolName, 'db.client.connection.state': 'idle' })
+})
+checkoutMeter.createObservableUpDownCounter('db.client.connection.max', { unit: '{connection}' }).addCallback((o) => o.observe(pool.max, poolName))
+checkoutMeter.createObservableUpDownCounter('db.client.connection.pending_requests', { unit: '{request}' }).addCallback((o) => o.observe(pool.pending, poolName))
+const orders = checkoutMeter.createCounter('orders.placed', { unit: '{order}', description: 'Orders placed' })
 const services: Record<string, Tracer> = { 'api-gateway': gateway, checkout, payment, inventory, catalog }
 
 class CardDeclined extends Error {
@@ -108,7 +160,7 @@ async function browse() {
 async function buy(user: string) {
   await span(web, 'click Place order', SpanKind.CLIENT, { 'enduser.id': user }, latency(20), () =>
     http(web, 'POST', '/api/checkout', 'api-gateway', 4, () =>
-      http(gateway, 'POST', '/checkout', 'checkout', 8, async () => {
+      http(gateway, 'POST', '/checkout', 'checkout', 8, () => withConnection(async () => {
         await sql('SELECT', 'carts', 3)
         await http(checkout, 'POST', '/reserve', 'inventory', 7, async () => {
           await cache(inventory, 'stock')
@@ -118,8 +170,9 @@ async function buy(user: string) {
           if (r() < 0.04) throw new CardDeclined(pick(['card_declined: insufficient_funds', 'card_declined: expired_card', 'card_declined: do_not_honor']))
         })
         await sql('INSERT', 'orders', 5)
+        orders.add(1, { 'payment.method': pick(['card', 'card', 'wallet']) })
         log(checkout)('info', `order placed for ${user}`, { 'enduser.id': user, 'order.items': 1 + Math.floor(r() * 4) })
-      }),
+      })),
     ),
   )
 }

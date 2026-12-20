@@ -20,7 +20,7 @@ Open the console at [localhost:8081](http://localhost:8081) and sign in with `de
 | What | Where |
 |---|---|
 | Console | [localhost:8081](http://localhost:8081) |
-| Ingestion: OTLP/HTTP (`/v1/traces`, `/v1/logs`), events (`/v1/events/batch`) | `localhost:8080` |
+| Ingestion: OTLP/HTTP (`/v1/traces`, `/v1/logs`, `/v1/metrics`), events (`/v1/events/batch`) | `localhost:8080` |
 | Ingestion: OTLP/gRPC and Oriel gRPC | `localhost:50051` |
 | Query API | `localhost:8081/v1/…` |
 
@@ -66,10 +66,8 @@ Oriel aims to cover everything an observability platform should, then go further
 
 | | |
 |---|---|
-| **Done** | Traces and APM, service map, external and database calls, product events, funnels, retention, experiments |
-| **Next** | Logs: every OpenTelemetry log, a log explorer, live tail and links from logs to traces |
-| | Metrics: OpenTelemetry metrics, a metrics explorer, database connection pools and runtime metrics |
-| | Dashboards, alerts (thresholds and anomalies, with webhook, Slack and email), exceptions grouped by cause |
+| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), product events, funnels, retention, experiments |
+| **Next** | Dashboards, alerts (thresholds and anomalies, with webhook, Slack and email), exceptions grouped by cause |
 | **Beyond** | One user's or device's timeline across events, requests, logs and errors; funnel drop-off linked to the errors and slow requests behind it; the users and actions an incident affected |
 
 ## Reliability

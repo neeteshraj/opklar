@@ -1,6 +1,7 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, Database, Globe, Waypoints } from 'lucide-react'
 import { TimeSeries } from '@/components/chart'
+import { MetricChart, useMetric } from '@/components/metric-chart'
 import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Stat, StatStrip } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -67,6 +68,7 @@ export function ServicePage() {
           <TabsList className="h-8 rounded-md">
             <TabsTrigger value="overview" className="rounded-[3px] text-[12.5px]">Overview</TabsTrigger>
             <TabsTrigger value="operations" className="rounded-[3px] text-[12.5px]">Operations <span className="num ml-1 text-faint">{ops.length}</span></TabsTrigger>
+            <TabsTrigger value="runtime" className="rounded-[3px] text-[12.5px]">Runtime</TabsTrigger>
             <TabsTrigger value="dependencies" className="rounded-[3px] text-[12.5px]">Dependencies</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -107,9 +109,28 @@ export function ServicePage() {
           </Panel>
         )}
 
+        {tab === 'runtime' && (
+          // Figures the service reports itself over OTLP metrics, under the OpenTelemetry semantic convention names.
+          <div className="grid gap-3 xl:grid-cols-2">
+            <Panel title="Request duration p95, by route" bodyClassName="p-3">
+              <MetricChart range={range} query={{ metric: 'http.server.request.duration', agg: 'p95', service: [service], group_by: ['http.route'] }} empty="Reported by HTTP server instrumentation as http.server.request.duration." />
+            </Panel>
+            <Panel title="Requests per second, by status" bodyClassName="p-3">
+              <MetricChart range={range} query={{ metric: 'http.server.request.duration', agg: 'rate', service: [service], group_by: ['http.response.status_code'] }} empty="Reported by HTTP server instrumentation as http.server.request.duration." />
+            </Panel>
+            <Panel title="CPU" bodyClassName="p-3">
+              <MetricChart range={range} query={{ metric: 'process.cpu.utilization', agg: 'avg', service: [service] }} empty="Reported by runtime instrumentation as process.cpu.utilization." />
+            </Panel>
+            <Panel title="Memory" bodyClassName="p-3">
+              <MetricChart range={range} query={{ metric: 'process.memory.usage', agg: 'avg', service: [service] }} empty="Reported by runtime instrumentation as process.memory.usage." />
+            </Panel>
+          </div>
+        )}
+
         {tab === 'dependencies' && (
           <div className="grid gap-3">
             <ErrorBox error={deps.error} />
+            <ConnectionPools service={service} range={range} />
             <Panel title={<span className="inline-flex items-center gap-2"><Globe className="size-3.5 text-faint" />External calls</span>} bodyClassName="p-1">
               {deps.isLoading ? (
                 <Loading rows={4} />
@@ -176,5 +197,24 @@ function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['o
         { key: 'p99', header: 'p99', align: 'right', cell: (r) => duration(r.p99_ms), sort: (r) => r.p99_ms },
       ]}
     />
+  )
+}
+
+/** Shown only when the service reports database pool metrics. */
+function ConnectionPools({ service, range }: { service: string; range: { from: number; to: number } }) {
+  const probe = useMetric({ metric: 'db.client.connection.count', service: [service] }, range)
+  if (probe.series.length === 0) return null
+  return (
+    <div className="grid gap-3 xl:grid-cols-3">
+      <Panel title="Pool connections, used and idle" bodyClassName="p-3">
+        <MetricChart range={range} height={160} query={{ metric: 'db.client.connection.count', agg: 'sum', service: [service], group_by: ['db.client.connection.pool.name', 'db.client.connection.state'] }} empty="Database clients report pools as db.client.connection.count." />
+      </Panel>
+      <Panel title="Pool limit" bodyClassName="p-3">
+        <MetricChart range={range} height={160} query={{ metric: 'db.client.connection.max', agg: 'max', service: [service], group_by: ['db.client.connection.pool.name'] }} empty="Reported as db.client.connection.max." />
+      </Panel>
+      <Panel title="Waiting for a connection" bodyClassName="p-3">
+        <MetricChart range={range} height={160} query={{ metric: 'db.client.connection.pending_requests', agg: 'max', service: [service], group_by: ['db.client.connection.pool.name'] }} empty="Reported as db.client.connection.pending_requests." />
+      </Panel>
+    </div>
   )
 }

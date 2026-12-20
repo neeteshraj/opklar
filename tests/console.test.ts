@@ -2,7 +2,7 @@
 // page error or CSP violation. Runs against a live stack: make up && make e2e. Skipped if no Chrome is installed.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -62,6 +62,13 @@ async function sendTrace(run: string) {
     body: JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeLogs: [{ logRecords: [{ timeUnixNano: ns(50), severityNumber: 17, body: { stringValue: `items lookup failed ${run}` }, traceId, spanId: 'b2b2b2b2b2b2b2b2' }] }] }] }),
   })
   assert.equal(logRes.status, 200)
+  // And the service's memory, as a gauge.
+  const metricRes = await fetch('http://localhost:8080/v1/metrics', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'dev-ingest-key' },
+    body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeMetrics: [{ metrics: [{ name: 'process.memory.usage', unit: 'By', gauge: { dataPoints: [0, 30_000].map((ms) => ({ timeUnixNano: ns(ms), asInt: String(200 * 2 ** 20 + ms) })) } }] }] }] }),
+  })
+  assert.equal(metricRes.status, 200)
   for (let i = 0; i < 100; i++) {
     const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': 'dev-query-key' } })
     if (r.ok && ((await r.json()) as any).spans?.length === 2) return traceId
@@ -137,6 +144,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/services/api_${run}?tab=dependencies`, 'section'],
       [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
       [`/traces/${traceId}`, '[role=treeitem]'],
+      [`/services/api_${run}?tab=runtime`, '.uplot'],
+      [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
       [`/logs?trace_id=${traceId}`, '[role=listitem]'],
       [`/logs?q=${encodeURIComponent(`lookup failed ${run}`)}&range=1h`, '[role=listitem]'],
       ['/service-map', '.react-flow__node'],
@@ -157,6 +166,12 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       const alerts = await evaluate(`[...document.querySelectorAll('[role=alert]')].map((e) => e.textContent)`)
       if (path.includes('split=')) assert.match(alerts.join(), /Sample ratio mismatch/)
       else assert.deepEqual(alerts, [], path)
+      // SHOTS=dir saves a screenshot of each page, for looking at the console without a browser.
+      if (process.env.SHOTS) {
+        await sleep(400)
+        const { data } = await send('Page.captureScreenshot', { format: 'png' })
+        writeFileSync(`${process.env.SHOTS}/${path.replace(/[^a-z0-9]+/gi, '_').slice(0, 60)}.png`, Buffer.from(data, 'base64'))
+      }
     }
 
     // Numbers on screen match the data: 40 viewed, 10 bought; the trace has two spans, one failed.

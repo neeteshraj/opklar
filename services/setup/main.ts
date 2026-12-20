@@ -35,6 +35,8 @@ async function topics() {
       topic(TOPICS.spansRetry, partitions, 3 * DAY),
       topic(TOPICS.logs, partitions, 3 * DAY),
       topic(TOPICS.logsRetry, partitions, 3 * DAY),
+      topic(TOPICS.metrics, partitions, 3 * DAY),
+      topic(TOPICS.metricsRetry, partitions, 3 * DAY),
       topic(TOPICS.dlq, 1, 30 * DAY),
     ],
   })

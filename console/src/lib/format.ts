@@ -38,3 +38,26 @@ export function clock(iso: string) {
   const time = d.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
   return today ? `${time}.${String(d.getMilliseconds()).padStart(3, '0')}` : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`
 }
+
+const BYTES = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+export function bytes(v: number | null | undefined) {
+  if (!isNum(v)) return '–'
+  let i = 0
+  while (Math.abs(v) >= 1024 && i < BYTES.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${decimal.format(v)} ${BYTES[i]}`
+}
+
+/** How to print a metric's values, from its OpenTelemetry unit (UCUM) and the aggregation shown. */
+export function metricFormat(unit: string, agg: string): (v: number | null | undefined) => string {
+  if (agg === 'rate') return rate
+  if (unit === 's') return (v) => duration(isNum(v) ? v * 1000 : v)
+  if (unit === 'ms') return duration
+  if (unit === 'us') return (v) => duration(isNum(v) ? v / 1000 : v)
+  if (unit === 'By') return bytes
+  if (unit === '1') return percent
+  if (unit === '%') return (v) => (isNum(v) ? `${decimal.format(v)}%` : '–')
+  return compact
+}
