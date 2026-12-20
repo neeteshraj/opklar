@@ -37,7 +37,7 @@ const envelope = z.strictObject({
 
 // Sliding-window counter: this window's count plus the still-overlapping share of the last one.
 // O(1) per project, where an exact sliding log would store every event.
-const RATE_LIMIT = `
+export const RATE_LIMIT = `
 local t = redis.call('TIME')
 local now = t[1] * 1000 + math.floor(t[2] / 1000)
 local cost, limit, win = tonumber(ARGV[1]), tonumber(ARGV[2]), 1000

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
-import { issues, storedEventSchema, TOPICS, type StoredEvent } from '../shared/event.ts'
-import type { Attribution } from './attribution.ts'
+import { TOPICS } from '../shared/event.ts'
 
 export type Incoming = {
   topic: string
@@ -11,11 +10,15 @@ export type Incoming = {
   headers: Record<string, string>
 }
 export type Outgoing = { key: Buffer | null; value: Buffer | null; headers: Record<string, string> }
-export type Row = Omit<StoredEvent, 'properties'> & { properties: string; attributions: Attribution[] }
-
-type Deps = {
-  attribute: (events: StoredEvent[]) => Promise<Attribution[][]>
-  insert: (rows: Row[]) => Promise<void>
+/** How one signal (events, spans) turns messages into rows. Everything else is shared. */
+type Deps<T, R> = {
+  /** Validates one decoded message. Throw (ideally a SchemaError) to dead-letter it. */
+  parse: (payload: unknown) => T
+  /** Turns valid items into rows. Rejecting blocks the partition, so nothing overtakes it. */
+  prepare: (items: T[]) => Promise<R[]>
+  insert: (rows: R[]) => Promise<void>
+  /** Where inserts that failed for a temporary reason wait before the next attempt. */
+  retryTopic: string
   produce: (topic: string, messages: Outgoing[]) => Promise<unknown>
   onOutcome: (outcome: 'stored' | 'retried' | 'dead_lettered', count: number, err?: unknown) => void
   /** Best effort: the Kafka DLQ is the record. */
@@ -48,7 +51,7 @@ function projectOf(payload: string): string | undefined {
   }
 }
 
-export function createProcessor({ attribute, insert, produce, onOutcome, recordDeadLetter }: Deps) {
+export function createProcessor<T, R>({ parse, prepare, insert, retryTopic, produce, onOutcome, recordDeadLetter }: Deps<T, R>) {
   async function deadLetter(m: Incoming, err: unknown) {
     const e = err instanceof Error ? err : new Error(String(err))
     // Same failure -> same hash, so a flood of one bug groups into one line. Frames only: messages vary per row.
@@ -86,7 +89,7 @@ export function createProcessor({ attribute, insert, produce, onOutcome, recordD
     }
   }
 
-  async function store(entries: { message: Incoming; row: Row }[]): Promise<void> {
+  async function store(entries: { message: Incoming; row: R }[]): Promise<void> {
     if (entries.length === 0) return
     try {
       await insert(entries.map((e) => e.row))
@@ -94,7 +97,7 @@ export function createProcessor({ attribute, insert, produce, onOutcome, recordD
     } catch (err) {
       if (!isPoison(err)) {
         await produce(
-          TOPICS.retry,
+          retryTopic,
           entries.map(({ message: m }) => {
             const attempt = Number(m.headers['retry-attempt'] ?? 0) + 1
             return {
@@ -118,25 +121,18 @@ export function createProcessor({ attribute, insert, produce, onOutcome, recordD
 
   /** Resolves once every message is stored, queued for retry, or dead-lettered. Rejects if none of those was possible. */
   return async function process(messages: Incoming[]): Promise<void> {
-    const good: { message: Incoming; event: StoredEvent }[] = []
+    const good: { message: Incoming; item: T }[] = []
     for (const message of messages) {
       try {
-        const parsed = storedEventSchema.safeParse(JSON.parse(message.value?.toString() ?? ''))
-        if (!parsed.success) throw Object.assign(new Error(issues(parsed.error).join('; ')), { name: 'SchemaError' })
-        good.push({ message, event: parsed.data })
+        good.push({ message, item: parse(JSON.parse(message.value?.toString() ?? '')) })
       } catch (err) {
         await deadLetter(message, err)
       }
     }
     if (good.length === 0) return
-    // A Redis failure rejects here and blocks the partition instead of using the retry topic:
-    // letting conversions overtake their exposures would lose the attribution for good.
-    const attributions = await attribute(good.map((g) => g.event))
-    await store(
-      good.map(({ message, event }, i) => ({
-        message,
-        row: { ...event, properties: JSON.stringify(event.properties ?? {}), attributions: attributions[i]! },
-      })),
-    )
+    const rows = await prepare(good.map((g) => g.item))
+    await store(good.map(({ message }, i) => ({ message, row: rows[i]! })))
   }
 }
+
+export const schemaError = (message: string) => Object.assign(new Error(message), { name: 'SchemaError' })

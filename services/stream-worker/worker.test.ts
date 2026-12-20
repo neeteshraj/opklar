@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { TOPICS } from '../shared/event.ts'
 import { createBatcher } from './batcher.ts'
-import { backoffMs, createProcessor, type DeadLetterRow, type Incoming, type Outgoing, type Row } from './processor.ts'
+import { backoffMs, createProcessor, type DeadLetterRow, type Incoming, type Outgoing, schemaError } from './processor.ts'
+import { issues, storedEventSchema } from '../shared/event.ts'
+
+type Row = { event_name: string }
 
 const message = (name: string, headers = {}): Incoming => ({
   topic: TOPICS.raw, partition: 0, offset: '7', key: null, headers,
@@ -17,7 +20,13 @@ function setup(insertError: (rows: Row[]) => unknown) {
   const sent: { topic: string; m: Outgoing }[] = []
   const recorded: DeadLetterRow[] = []
   const process = createProcessor({
-    attribute: async (events) => events.map(() => []),
+    parse: (payload: unknown) => {
+      const parsed = storedEventSchema.safeParse(payload)
+      if (!parsed.success) throw schemaError(issues(parsed.error).join('; '))
+      return parsed.data
+    },
+    prepare: async (events) => events as Row[],
+    retryTopic: TOPICS.retry,
     insert: async (rows) => {
       const err = insertError(rows)
       if (err) throw err

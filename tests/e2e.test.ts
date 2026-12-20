@@ -190,7 +190,7 @@ test('poison on the topic is dead-lettered and can be listed; later events still
 test('replay-dlq puts a dead-lettered event back and it is stored', async () => {
   const now = new Date().toISOString()
   const dead = event('replayed', { project_id: 'demo', received_at: now })
-  execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.events.dlq',
+  execFileSync('docker', ['compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'produce', 'telemetry.dlq',
     '-H', 'error-type:Outage', '-H', `error-message:${run}`], { input: `${JSON.stringify(dead)}\n` })
   const out = execFileSync('make', ['-s', 'replay-dlq', '--', '--since=5m', `--error=Outage: ${run}`], { encoding: 'utf8' })
   assert.match(out, /^1 event\(s\) replayed$/m)
@@ -347,4 +347,73 @@ test('retention: weekly cohorts by first start event, returns counted once per w
   const any = (await read(`/v1/retention?start_event=${join}&unit=week&periods=4&from=${week(5)}`)).body.cohorts
   assert.deepEqual(any.find((c: any) => c.cohort === isoDate(3)).returned, [1, 1, 0, null])
   assert.equal((await read(`/v1/retention?start_event=${join}&unit=year`)).status, 400)
+})
+
+test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one trace, the map and search', async () => {
+  const { TracerProvider, SimpleSpanProcessor } = await import('@opentelemetry/sdk-trace')
+  const { resourceFromAttributes } = await import('@opentelemetry/resources')
+  const { SpanKind, SpanStatusCode, context, trace } = await import('@opentelemetry/api')
+  const proto = await import('@opentelemetry/exporter-trace-otlp-proto')
+  const json = await import('@opentelemetry/exporter-trace-otlp-http')
+  const grpcExporter = await import('@opentelemetry/exporter-trace-otlp-grpc')
+  const metadata = new Metadata()
+  metadata.set('x-api-key', 'dev-ingest-key')
+  const headers = { 'x-api-key': 'dev-ingest-key' }
+  const exporters = {
+    proto: new proto.OTLPTraceExporter({ url: 'http://localhost:8080/v1/traces', headers }),
+    json: new json.OTLPTraceExporter({ url: 'http://localhost:8080/v1/traces', headers }),
+    grpc: new grpcExporter.OTLPTraceExporter({ url: 'http://localhost:50051', metadata }),
+  }
+  const front = `front_${run}`
+  const back = `back_${run}`
+  const traceIds: string[] = []
+  for (const [encoding, exporter] of Object.entries(exporters)) {
+    const provider = (name: string) =>
+      new TracerProvider({ resource: resourceFromAttributes({ 'service.name': name }), spanProcessors: [new SimpleSpanProcessor({ exporter })] })
+    const fp = provider(front)
+    const bp = provider(back)
+    const root = fp.getTracer('t').startSpan('GET /home', { kind: SpanKind.SERVER, attributes: { 'http.request.method': 'GET', 'http.route': '/home', encoding } })
+    const ctx = trace.setSpan(context.active(), root)
+    const child = bp.getTracer('t').startSpan('SELECT users', { kind: SpanKind.CLIENT, attributes: { 'db.system.name': 'postgresql' } }, ctx)
+    const failing = bp.getTracer('t').startSpan('POST /pay', { kind: SpanKind.SERVER }, ctx)
+    failing.recordException(Object.assign(new Error('card declined'), { name: 'CardError' }))
+    failing.setStatus({ code: SpanStatusCode.ERROR, message: 'card declined' })
+    child.end()
+    failing.end()
+    root.end()
+    traceIds.push(root.spanContext().traceId)
+    await fp.forceFlush()
+    await bp.forceFlush()
+    await fp.shutdown()
+    await bp.shutdown()
+  }
+
+  // Each encoding's trace arrives whole: three spans, parent links intact, the exception kept.
+  for (const id of traceIds) {
+    await eventually(async () => {
+      const t = (await read(`/v1/traces/${id}`)).body
+      assert.equal(t.spans?.length, 3, JSON.stringify(t))
+      const failed = t.spans.find((s: any) => s.name === 'POST /pay')
+      assert.equal(failed.status_code, 2)
+      assert.equal(failed.events[0].attributes['exception.type'], 'CardError')
+      assert.ok(t.spans.filter((s: any) => s.parent_span_id).every((s: any) => s.parent_span_id === t.spans.find((r: any) => r.name === 'GET /home').span_id))
+    })
+  }
+  await eventually(async () => {
+    const services = (await read('/v1/services')).body.services
+    const b = services.find((s: any) => s.service === back)
+    assert.deepEqual([b.calls, b.errors, b.measured_on], [3, 3, 'entry spans'])
+  })
+  const detail = (await read(`/v1/services/${back}`)).body
+  assert.deepEqual(detail.operations.map((o: any) => [o.name, o.calls, o.errors]).sort(), [['POST /pay', 3, 3], ['SELECT users', 3, 0]])
+  const map = (await read('/v1/service-map')).body
+  const edge = (s: string, t: string) => map.edges.find((e: any) => e.source === s && e.target === t)
+  assert.equal(edge(front, back).calls, 6)
+  assert.equal(edge(back, 'postgresql').calls, 3)
+  const search = (await read(`/v1/traces?service=${back}&status=error&root=false`)).body
+  assert.equal(search.total, 3)
+  assert.equal((await read(`/v1/traces?service=${front}&where=encoding:grpc`)).body.total, 1)
+  assert.equal((await read('/v1/traces/not-a-trace-id')).status, 400)
+  assert.equal((await read(`/v1/traces/${'0'.repeat(32)}`)).status, 404)
+  assert.equal((await read('/v1/service-map?from=2020-01-01T00:00:00Z')).status, 400)
 })

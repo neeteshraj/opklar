@@ -7,11 +7,14 @@ import { createAuthenticator } from '../shared/auth.ts'
 import { createGrpcServer } from './grpc.ts'
 import { createIngestor, IngestError, MAX_BATCH, type IngestResult } from './ingest.ts'
 import { decodeRequest, encodeResponse, exportLogs, type ExportLogsRequest } from './otlp.ts'
+import { createSpanIngestor, decodeTraces, encodeTracesResponse } from './traces.ts'
+import type { ExportTraceRequest } from '../shared/span.ts'
 
 const rateLimit = Number(process.env.RATE_LIMIT_EVENTS_PER_SEC ?? 20_000)
 if (!(rateLimit >= MAX_BATCH)) throw new Error(`RATE_LIMIT_EVENTS_PER_SEC must be a number >= ${MAX_BATCH}`)
 
 const eventsTotal = meter.createCounter('oriel.ingest.events', { description: 'Events received, by outcome' })
+const spansTotal = meter.createCounter('oriel.ingest.spans', { description: 'Spans received, by outcome' })
 const redisErrors = meter.createCounter('oriel.ingest.redis_fail_open', {
   description: 'Redis failures ignored by ingestion (rate limiting and dedupe skipped)',
 })
@@ -74,6 +77,35 @@ async function handle<T>(
   }
 }
 
+const ingestSpans = createSpanIngestor({
+  redis,
+  produce: (topic, messages) => producer.send({ topic, messages }),
+  rateLimit: Number(process.env.RATE_LIMIT_SPANS_PER_SEC ?? 100_000),
+  onRedisError: () => redisErrors.add(1),
+})
+
+async function handleTraces(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
+  const start = performance.now()
+  let status = 500
+  try {
+    const project = await authenticate(apiKey).catch((err) => {
+      throw new IngestError(503, 'key store unavailable, retry the request', err)
+    })
+    if (!project) throw new IngestError(401, 'missing or unknown x-api-key')
+    const out = await ingestSpans(project, request as ExportTraceRequest)
+    spansTotal.add(out.accepted, { transport, result: 'accepted' })
+    spansTotal.add(out.rejected, { transport, result: 'rejected' })
+    status = 202
+    return out.response
+  } catch (err) {
+    if (err instanceof IngestError) status = err.status
+    if (status >= 500) log.error({ err }, 'span ingest failed')
+    throw err
+  } finally {
+    duration.record((performance.now() - start) / 1000, { transport: `${transport}_traces`, status })
+  }
+}
+
 async function handleOtlp(transport: 'otlp_http' | 'otlp_grpc', apiKey: string | undefined, request: unknown) {
   return handle(transport, apiKey, async (ingest) => {
     const out = await exportLogs(request as ExportLogsRequest, ingest)
@@ -110,24 +142,33 @@ app.post('/v1/events/batch', async (req, reply) => {
   return reply.code(result.accepted + result.duplicates > 0 ? 202 : 400).send(result)
 })
 // OTLP/HTTP logs, protobuf or JSON: lets OpenTelemetry-instrumented services send events directly.
-app.addContentTypeParser('application/x-protobuf', { parseAs: 'buffer' }, (_req, body, done) => {
+// OTLP/HTTP protobuf: each route decodes its own message type.
+app.addContentTypeParser('application/x-protobuf', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
+const isProtobuf = (req: { headers: Record<string, unknown> }) => String(req.headers['content-type'] ?? '').startsWith('application/x-protobuf')
+function decode(req: { body: unknown; headers: Record<string, unknown> }, decoder: (b: Buffer) => unknown, what: string) {
+  if (!isProtobuf(req)) return req.body ?? {}
   try {
-    done(null, decodeRequest(body as Buffer))
+    return decoder(req.body as Buffer)
   } catch {
-    done(Object.assign(new Error('body is not an OTLP ExportLogsServiceRequest'), { statusCode: 400 }), undefined)
+    throw new IngestError(400, `body is not an OTLP ${what}`)
   }
-})
+}
 app.post('/v1/logs', async (req, reply) => {
-  const result = await handleOtlp('otlp_http', req.headers['x-api-key']?.toString(), req.body ?? {})
-  return req.headers['content-type']?.startsWith('application/x-protobuf')
-    ? reply.type('application/x-protobuf').send(encodeResponse(result))
-    : reply.send(result)
+  const result = await handleOtlp('otlp_http', req.headers['x-api-key']?.toString(), decode(req, decodeRequest, 'ExportLogsServiceRequest'))
+  return isProtobuf(req) ? reply.type('application/x-protobuf').send(encodeResponse(result)) : reply.send(result)
+})
+
+// OTLP/HTTP traces.
+app.post('/v1/traces', async (req, reply) => {
+  const result = await handleTraces('otlp_http', req.headers['x-api-key']?.toString(), decode(req, decodeTraces, 'ExportTraceServiceRequest'))
+  return isProtobuf(req) ? reply.type('application/x-protobuf').send(encodeTracesResponse(result)) : reply.send(result)
 })
 app.get('/healthz', async () => ({ status: 'ok' }))
 
 const grpc = createGrpcServer({
   ingestBatch: (apiKey, body) => handle('grpc', apiKey, (ingest) => ingest(body)),
   exportLogs: (apiKey, request) => handleOtlp('otlp_grpc', apiKey, request),
+  exportTraces: (apiKey, request) => handleTraces('otlp_grpc', apiKey, request),
 })
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8080) })
 await grpc.listen(Number(process.env.GRPC_PORT ?? 50051))

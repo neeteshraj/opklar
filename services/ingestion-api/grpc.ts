@@ -4,6 +4,7 @@ import { loadSync } from '@grpc/proto-loader'
 import { fileURLToPath } from 'node:url'
 import { IngestError, type IngestResult } from './ingest.ts'
 import { otlpDefinition } from './otlp.ts'
+import { traceDefinition } from './traces.ts'
 
 const PROTO = fileURLToPath(new URL('../../contracts/oriel.proto', import.meta.url))
 
@@ -49,6 +50,7 @@ const CODES = { 400: status.INVALID_ARGUMENT, 401: status.UNAUTHENTICATED, 429: 
 type Handlers = {
   ingestBatch: (apiKey: string | undefined, body: unknown) => Promise<IngestResult>
   exportLogs: (apiKey: string | undefined, request: unknown) => Promise<object>
+  exportTraces: (apiKey: string | undefined, request: unknown) => Promise<object>
 }
 
 /** Runs `work` in the caller's trace and turns IngestErrors into gRPC status codes. */
@@ -70,12 +72,14 @@ function unary<Req, Res>(work: (apiKey: string | undefined, request: Req) => Pro
 export function createGrpcServer(handlers: Handlers) {
   const pkg = loadPackageDefinition(loadSync(PROTO, { keepCase: true, longs: String, enums: String })) as any
   const otlp = loadPackageDefinition(otlpDefinition) as any
+  const traces = loadPackageDefinition(traceDefinition) as any
   const server = new Server({ 'grpc.max_receive_message_length': 4 * 1024 * 1024 })
   server.addService(pkg.oriel.v1.Oriel.service, {
     ingestBatch: unary<PbRequest, IngestResult>((apiKey, request) => handlers.ingestBatch(apiKey, fromProto(request))),
   })
   // OTLP/gRPC logs, the same service an OpenTelemetry Collector exports to.
   server.addService(otlp.opentelemetry.proto.collector.logs.v1.LogsService.service, { export: unary(handlers.exportLogs) })
+  server.addService(traces.opentelemetry.proto.collector.trace.v1.TraceService.service, { export: unary(handlers.exportTraces) })
   return {
     listen: (port: number) =>
       new Promise<void>((resolve, reject) =>

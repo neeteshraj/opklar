@@ -50,7 +50,7 @@ SELECT
 FROM (SELECT project_id, event_name, timestamp, arrayJoin(attributions) AS a FROM oriel.raw_events)
 GROUP BY project_id, experiment_id, variant, event_name, hour;
 
--- A queryable copy of the DLQ for the console, per project. Kafka's telemetry.events.dlq stays the source
+-- A queryable copy of the DLQ for the console, per project. Kafka's telemetry.dlq stays the source
 -- of truth and is what make replay-dlq reads. Payloads with no readable project_id are only in Kafka.
 CREATE TABLE IF NOT EXISTS oriel.dead_letters
 (
@@ -82,3 +82,61 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.identities_mv TO oriel.identities A
 SELECT project_id, anonymous_id, user_id, timestamp AS seen_at
 FROM oriel.raw_events
 WHERE anonymous_id != '' AND user_id != '';
+
+-- ---------- Traces ----------
+
+CREATE TABLE IF NOT EXISTS oriel.spans
+(
+    project_id     LowCardinality(String),
+    timestamp      DateTime64(9, 'UTC'),
+    trace_id       FixedString(32),
+    span_id        FixedString(16),
+    parent_span_id String,
+    service        LowCardinality(String),
+    name           LowCardinality(String),
+    kind           LowCardinality(String),
+    duration_ns    UInt64,
+    status_code    UInt8,
+    status_message String,
+    attributes     Map(LowCardinality(String), String) CODEC(ZSTD),
+    resource       Map(LowCardinality(String), String) CODEC(ZSTD),
+    events         Array(Tuple(timestamp DateTime64(9, 'UTC'), name String, attributes String)) CODEC(ZSTD),
+    links          Array(Tuple(trace_id String, span_id String)),
+    -- The attributes people filter on most, as real columns (OpenTelemetry semantic conventions, old and new).
+    http_method      LowCardinality(String) MATERIALIZED coalesce(nullIf(attributes['http.request.method'], ''), attributes['http.method']),
+    http_route       LowCardinality(String) MATERIALIZED coalesce(nullIf(attributes['http.route'], ''), attributes['http.target']),
+    http_status_code UInt16 MATERIALIZED toUInt16OrZero(coalesce(nullIf(attributes['http.response.status_code'], ''), attributes['http.status_code'])),
+    db_system        LowCardinality(String) MATERIALIZED coalesce(nullIf(attributes['db.system.name'], ''), attributes['db.system']),
+    peer_service     LowCardinality(String) MATERIALIZED attributes['peer.service'],
+    has_error        Bool MATERIALIZED status_code = 2,
+    INDEX trace_id_bloom trace_id TYPE bloom_filter(0.001) GRANULARITY 1,
+    INDEX duration_minmax duration_ns TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(timestamp)
+ORDER BY (project_id, service, name, timestamp, span_id)
+TTL toDateTime(timestamp) + INTERVAL 15 DAY;
+
+-- Requests, errors and latency per service and operation, per minute. Service pages read only this.
+CREATE TABLE IF NOT EXISTS oriel.span_metrics_1m
+(
+    project_id LowCardinality(String),
+    service    LowCardinality(String),
+    name       LowCardinality(String),
+    kind       LowCardinality(String),
+    minute     DateTime('UTC'),
+    calls      SimpleAggregateFunction(sum, UInt64),
+    errors     SimpleAggregateFunction(sum, UInt64),
+    duration   AggregateFunction(quantilesTDigest(0.5, 0.9, 0.95, 0.99), UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toDate(minute)
+ORDER BY (project_id, service, kind, name, minute)
+TTL minute + INTERVAL 30 DAY;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.span_metrics_1m_mv TO oriel.span_metrics_1m AS
+SELECT project_id, service, name, kind, toStartOfMinute(timestamp) AS minute,
+       count() AS calls, countIf(status_code = 2) AS errors,
+       quantilesTDigestState(0.5, 0.9, 0.95, 0.99)(duration_ns) AS duration
+FROM oriel.spans
+GROUP BY project_id, service, name, kind, minute;

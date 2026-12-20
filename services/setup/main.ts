@@ -28,7 +28,13 @@ async function topics() {
   })
   // Existing topics are left as they are.
   await admin.createTopics({
-    topics: [topic(TOPICS.raw, partitions, 7 * DAY), topic(TOPICS.retry, partitions, 7 * DAY), topic(TOPICS.dlq, 1, 30 * DAY)],
+    topics: [
+      topic(TOPICS.raw, partitions, 7 * DAY),
+      topic(TOPICS.retry, partitions, 7 * DAY),
+      topic(TOPICS.spans, partitions, 3 * DAY),
+      topic(TOPICS.spansRetry, partitions, 3 * DAY),
+      topic(TOPICS.dlq, 1, 30 * DAY),
+    ],
   })
   await admin.disconnect()
 }

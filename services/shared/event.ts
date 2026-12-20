@@ -3,7 +3,10 @@ import { z } from 'zod'
 export const TOPICS = {
   raw: 'telemetry.events.raw',
   retry: 'telemetry.events.retry',
-  dlq: 'telemetry.events.dlq',
+  spans: 'telemetry.spans.raw',
+  spansRetry: 'telemetry.spans.retry',
+  // Shared by every signal: a dead letter records its source topic.
+  dlq: 'telemetry.dlq',
 } as const
 
 const DAY = 86_400_000

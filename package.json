@@ -29,11 +29,16 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@opentelemetry/context-async-hooks": "^3.2.0",
     "@opentelemetry/exporter-logs-otlp-grpc": "^0.303.0",
     "@opentelemetry/exporter-logs-otlp-http": "^0.303.0",
     "@opentelemetry/exporter-logs-otlp-proto": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-grpc": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.303.0",
     "@opentelemetry/resources": "^3.2.0",
     "@opentelemetry/sdk-logs": "^3.2.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
     "@types/node": "^24.19.5",
     "typescript": "^7.0.2"
   },

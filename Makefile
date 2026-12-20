@@ -32,6 +32,9 @@ e2e: node_modules ## End-to-end tests (needs `make up`)
 vectors: node_modules ## Check every example client against contracts/bucketing-vectors.json
 	sh examples/verify.sh
 
+demo: node_modules ## Send demo traffic (traces from six services, plus events) until Ctrl-C: make demo RATE=20
+	node load-tests/demo.ts $(or $(RATE),20)
+
 bench: ## Sustained 10k events/s over REST, then gRPC (DURATION=5m)
 	sh load-tests/bench.sh
 
@@ -60,4 +63,4 @@ node_modules: package-lock.json
 	npm ci
 	@touch $@
 
-.PHONY: help up down clean logs test e2e vectors bench burst chaos api-key replay-dlq helm-test
+.PHONY: help up demo down clean logs test e2e vectors bench burst chaos api-key replay-dlq helm-test

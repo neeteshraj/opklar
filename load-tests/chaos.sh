@@ -8,7 +8,7 @@ out=$(mktemp)
 dc() { docker compose "$@" >/dev/null 2>&1; }
 trap 'dc unpause redis || true; dc start clickhouse || true; kill %1 2>/dev/null || true' EXIT
 step() { echo "[$(date +%T)] $*"; }
-dlq_size() { docker compose exec -T redpanda rpk topic describe telemetry.events.dlq -p | awk 'NR > 1 {sum += $NF} END {print sum + 0}'; }
+dlq_size() { docker compose exec -T redpanda rpk topic describe telemetry.dlq -p | awk 'NR > 1 {sum += $NF} END {print sum + 0}'; }
 
 dlq_before=$(dlq_size)
 step "load: 5000 events/s for 90s"
