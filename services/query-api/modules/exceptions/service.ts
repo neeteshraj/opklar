@@ -1,7 +1,8 @@
 // Exceptions grouped by cause: what is failing, since when, how often, for how many people, and where.
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
-import type { ExceptionRepository } from './repository.ts'
+import { ExceptionRepository } from './repository.ts'
 import type { Decision, ListQuery } from './schema.ts'
 
 /** Buckets for the trend lines: about 48 per window, at least a minute each. */
@@ -12,7 +13,8 @@ const fill = (w: Window, step: number, counts: Map<number, number>) => {
   return Array.from({ length: Math.ceil((w.to / 1000 - start) / step) }, (_, i) => [start + i * step, counts.get(start + i * step) ?? 0] as const)
 }
 
-export class ExceptionService extends Service<ExceptionRepository> {
+@Service(ExceptionRepository)
+export class ExceptionService extends BaseService<ExceptionRepository> {
   async list(project: string, w: Window, f: ListQuery) {
     const step = stepFor(w)
     const groups = await this.repo.groups(project, w, f)

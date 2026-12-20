@@ -1,8 +1,13 @@
 import type { FastifyRequest } from 'fastify'
-import { Controller } from '../../lib/core.ts'
+import { BaseController } from '../../lib/core.ts'
+import { Controller, Get } from '../../lib/di.ts'
 import { statsQuery } from './schema.ts'
-import type { EventStatsService } from './service.ts'
+import { EventStatsService } from './service.ts'
 
-export class EventStatsController extends Controller<EventStatsService> {
-  stats = async (req: FastifyRequest) => this.service.stats(req.project, this.parse(statsQuery, req.query))
+@Controller('/v1/events', EventStatsService)
+export class EventStatsController extends BaseController<EventStatsService> {
+  @Get('/stats')
+  stats(req: FastifyRequest) {
+    return this.service.stats(req.project, this.parse(statsQuery, req.query))
+  }
 }

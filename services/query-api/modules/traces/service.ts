@@ -1,6 +1,7 @@
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail, HOUR, type Window } from '../../lib/http.ts'
-import type { TraceRepository } from './repository.ts'
+import { TraceRepository } from './repository.ts'
 import type { SearchQuery } from './schema.ts'
 
 const ms = (ns: unknown) => Math.round(Number(ns) / 1e3) / 1e3
@@ -8,7 +9,8 @@ const INTERVALS = { minute: 60, '5m': 300, hour: 3600 } as const
 const stepFor = (w: Window) => INTERVALS[w.to - w.from <= 3 * HOUR ? 'minute' : w.to - w.from <= 24 * HOUR ? '5m' : 'hour']
 const rate = (n: number, failed: number) => (n ? failed / n : 0)
 
-export class TraceService extends Service<TraceRepository> {
+@Service(TraceRepository)
+export class TraceService extends BaseService<TraceRepository> {
   /**
    * Each service's golden signals. Entry spans (server, consumer) describe what callers see; a service
    * with none (a frontend, a batch job) falls back to all its spans.

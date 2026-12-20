@@ -6,17 +6,27 @@ RUN npm ci
 COPY console ./
 RUN npm run build
 
+# The services: TypeScript compiled to dist/ (the query API's decorators need compiling).
+FROM node:24-trixie-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.json tsconfig.build.json ./
+RUN npm ci
+COPY services ./services
+RUN npm run build
+
 FROM node:24-trixie-slim
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production
+# Stack traces point at the TypeScript lines, through the source maps the build writes.
+ENV NODE_OPTIONS=--enable-source-maps
 COPY package.json package-lock.json ./
 # tar only unpacks the Kafka client's native binary during this step, and tar 7 has unpatched
 # advisories, so it does not ship. npm (which bundles its own copy) is not needed at runtime either.
 RUN npm ci --omit=dev && rm -rf node_modules/tar node_modules/@mapbox ~/.npm /usr/local/lib/node_modules/npm
 COPY contracts ./contracts
-COPY services ./services
+COPY --from=build /app/dist ./dist
 COPY --from=console /console/dist ./console/dist
 USER node
-# Node runs the TypeScript directly; each compose service picks its own main.ts.
-CMD ["node", "services/ingestion-api/main.ts"]
+# Each compose service and chart workload picks its own main.js.
+CMD ["node", "dist/services/ingestion-api/main.js"]

@@ -1,7 +1,8 @@
 import type { FastifyRequest } from 'fastify'
-import { Controller } from '../../lib/core.ts'
+import { BaseController } from '../../lib/core.ts'
+import { Controller, Get } from '../../lib/di.ts'
 import { z } from 'zod'
-import type { ExperimentService } from './service.ts'
+import { ExperimentService } from './service.ts'
 
 const name = z.string().min(1).max(128)
 const resultsQuery = z.strictObject({
@@ -16,9 +17,15 @@ const resultsQuery = z.strictObject({
     .optional(),
 })
 
-export class ExperimentController extends Controller<ExperimentService> {
-  list = async (req: FastifyRequest) => ({ experiments: await this.service.list(req.project) })
+@Controller('/v1/experiments', ExperimentService)
+export class ExperimentController extends BaseController<ExperimentService> {
+  @Get()
+  async list(req: FastifyRequest) {
+    return { experiments: await this.service.list(req.project) }
+  }
 
-  results = async (req: FastifyRequest<{ Params: { id: string } }>) =>
-    this.service.results(req.project, req.params.id, this.parse(resultsQuery, req.query))
+  @Get('/:id/results')
+  results(req: FastifyRequest<{ Params: { id: string } }>) {
+    return this.service.results(req.project, req.params.id, this.parse(resultsQuery, req.query))
+  }
 }

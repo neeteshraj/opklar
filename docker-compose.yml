@@ -76,7 +76,7 @@ services:
 
   setup:
     <<: *service
-    command: node services/setup/main.ts
+    command: node dist/services/setup/main.js
     restart: on-failure
     environment:
       KAFKA_BROKERS: redpanda:9092
@@ -90,7 +90,7 @@ services:
 
   ingestion-api:
     <<: *service
-    command: node services/ingestion-api/main.ts
+    command: node dist/services/ingestion-api/main.js
     environment:
       <<: *otel
       OTEL_SERVICE_NAME: ingestion-api
@@ -108,7 +108,7 @@ services:
 
   stream-worker:
     <<: *service
-    command: node services/stream-worker/main.ts
+    command: node dist/services/stream-worker/main.js
     environment:
       <<: *otel
       OTEL_SERVICE_NAME: stream-worker
@@ -120,7 +120,7 @@ services:
 
   query-api:
     <<: *service
-    command: node services/query-api/main.ts
+    command: node dist/services/query-api/main.js
     environment:
       <<: *otel
       OTEL_SERVICE_NAME: query-api

@@ -1,6 +1,7 @@
 // Metric points: the catalog, the keys points carry, and per-bucket values for each kind of metric.
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { Window } from '../../lib/http.ts'
 import type { Kind, Meta, MetricQuery } from './schema.ts'
 
@@ -8,7 +9,8 @@ export type Labels = Record<string, string>
 /** One bucket of one group. Histograms carry their bucket layout and counts; other kinds a value. */
 export type PointRow = { bucket: number; labels: Labels; value?: number | null; b?: number[]; counts?: number[]; n?: number; s?: number }
 
-export class MetricRepository extends Repository {
+@Repository(DB)
+export class MetricRepository extends BaseRepository {
   constructor(db: Db) {
     super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0 })
   }

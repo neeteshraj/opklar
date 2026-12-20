@@ -1,7 +1,9 @@
-import { Service } from '../../lib/core.ts'
-import type { CatalogRepository } from './repository.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
+import { CatalogRepository } from './repository.ts'
 
-export class CatalogService extends Service<CatalogRepository> {
+@Service(CatalogRepository)
+export class CatalogService extends BaseService<CatalogRepository> {
   eventNames(project: string, days: number) {
     return this.repo.eventNames(project, days)
   }

@@ -1,9 +1,11 @@
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail } from '../../lib/http.ts'
-import type { DashboardRepository } from './repository.ts'
+import { DashboardRepository } from './repository.ts'
 import type { DashboardSpec } from './schema.ts'
 
-export class DashboardService extends Service<DashboardRepository> {
+@Service(DashboardRepository)
+export class DashboardService extends BaseService<DashboardRepository> {
   list(project: string) {
     return this.repo.list(project)
   }

@@ -1,13 +1,13 @@
 import { context, propagation } from '@opentelemetry/api'
 import { loadPackageDefinition, Server, ServerCredentials, status, type sendUnaryData, type ServerUnaryCall } from '@grpc/grpc-js'
+import { fromRoot } from '../shared/paths.ts'
 import { loadSync } from '@grpc/proto-loader'
-import { fileURLToPath } from 'node:url'
 import { IngestError, type IngestResult } from './ingest.ts'
 import { otlpDefinition } from './otlp.ts'
 import { traceDefinition } from './traces.ts'
 import { metricsDefinition } from './metrics.ts'
 
-const PROTO = fileURLToPath(new URL('../../contracts/oriel.proto', import.meta.url))
+const PROTO = fromRoot('contracts/oriel.proto')
 
 type PbValue = {
   nullValue?: unknown

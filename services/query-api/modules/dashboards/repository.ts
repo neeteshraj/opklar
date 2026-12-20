@@ -1,12 +1,14 @@
 // Saved dashboards. Each save inserts the whole dashboard; the latest wins, and a delete is a tombstone.
 import { chTime } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { DashboardSpec, Panel } from './schema.ts'
 
 type Row = { id: string; title: string; description: string; panels: string; updated_at: string }
 const SELECT = `SELECT id, title, description, panels, formatDateTime(updated_at, '%FT%T.%fZ', 'UTC') AS updated_at FROM dashboards FINAL`
 
-export class DashboardRepository extends Repository {
+@Repository(DB)
+export class DashboardRepository extends BaseRepository {
   async list(project: string) {
     const rows = await this.rows<Row>(`${SELECT} WHERE project_id = {project:String} AND NOT deleted ORDER BY title LIMIT 1000`, { project })
     return rows.map(({ panels, ...d }) => ({ ...d, panels: (JSON.parse(panels) as unknown[]).length }))

@@ -1,27 +1,43 @@
 import type { FastifyRequest } from 'fastify'
-import { Controller } from '../../lib/core.ts'
+import { BaseController } from '../../lib/core.ts'
+import { Controller, Get } from '../../lib/di.ts'
 import { fail } from '../../lib/http.ts'
 import { searchQuery, windowOf } from './schema.ts'
-import type { TraceService } from './service.ts'
+import { TraceService } from './service.ts'
 
 type ServiceRequest = FastifyRequest<{ Params: { service: string } }>
 
-export class TraceController extends Controller<TraceService> {
-  services = async (req: FastifyRequest) => ({ services: await this.service.services(req.project, this.parse(windowOf(24 * 30), req.query)) })
+@Controller('/v1', TraceService)
+export class TraceController extends BaseController<TraceService> {
+  @Get('/services')
+  async services(req: FastifyRequest) {
+    return { services: await this.service.services(req.project, this.parse(windowOf(24 * 30), req.query)) }
+  }
 
-  serviceDetail = async (req: ServiceRequest) => this.service.service(req.project, req.params.service, this.parse(windowOf(24 * 30), req.query))
+  @Get('/services/:service')
+  serviceDetail(req: ServiceRequest) {
+    return this.service.service(req.project, req.params.service, this.parse(windowOf(24 * 30), req.query))
+  }
 
-  dependencies = async (req: ServiceRequest) => this.service.dependencies(req.project, req.params.service, this.parse(windowOf(24 * 7), req.query))
+  @Get('/services/:service/dependencies')
+  dependencies(req: ServiceRequest) {
+    return this.service.dependencies(req.project, req.params.service, this.parse(windowOf(24 * 7), req.query))
+  }
 
-  search = async (req: FastifyRequest) => {
+  @Get('/traces')
+  search(req: FastifyRequest) {
     const q = this.parse(searchQuery, req.query)
     return this.service.search(req.project, q, this.parse(windowOf(24 * 15), { from: q.from, to: q.to }))
   }
 
-  trace = async (req: FastifyRequest<{ Params: { trace: string } }>) => {
+  @Get('/traces/:trace')
+  trace(req: FastifyRequest<{ Params: { trace: string } }>) {
     if (!/^[0-9a-fA-F]{32}$/.test(req.params.trace)) throw fail(400, 'trace id must be 32 hex characters')
     return this.service.trace(req.project, req.params.trace)
   }
 
-  serviceMap = async (req: FastifyRequest) => this.service.serviceMap(req.project, this.parse(windowOf(24), req.query))
+  @Get('/service-map')
+  serviceMap(req: FastifyRequest) {
+    return this.service.serviceMap(req.project, this.parse(windowOf(24), req.query))
+  }
 }

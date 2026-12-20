@@ -1,6 +1,7 @@
 // Logs: search with paging and live tail, a histogram by level, and facet counts.
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { Filters, ListQuery } from './schema.ts'
 
 const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]
@@ -42,7 +43,8 @@ function whereOf(project: string, f: Filters, skip?: 'service' | 'level') {
   return { where: c.join(' AND '), params }
 }
 
-export class LogRepository extends Repository {
+@Repository(DB)
+export class LogRepository extends BaseRepository {
   constructor(db: Db) {
     super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
   }

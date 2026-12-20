@@ -1,6 +1,7 @@
 // Spans and the per-minute span metrics: services, operations, dependencies, search, one trace, the map.
 import { attributeFilters, between, type Db, windowParams } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { Window } from '../../lib/http.ts'
 import type { SearchQuery } from './schema.ts'
 
@@ -9,7 +10,8 @@ export const ENTRY = "kind IN ('server', 'consumer')"
 const QUANTILES = 'quantilesTDigestMerge(0.5, 0.9, 0.95, 0.99)'
 type EdgeRow = { source: string; target: string; calls: number; errors: number; p95: number }
 
-export class TraceRepository extends Repository {
+@Repository(DB)
+export class TraceRepository extends BaseRepository {
   constructor(db: Db) {
     super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
   }

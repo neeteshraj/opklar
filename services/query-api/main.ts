@@ -1,8 +1,8 @@
 import { env, log, onShutdown } from '../shared/runtime.ts'
 import { createClient } from '@clickhouse/client'
 import { Redis } from 'ioredis'
-import { fileURLToPath } from 'node:url'
 import { createAuthenticator } from '../shared/auth.ts'
+import { fromRoot } from '../shared/paths.ts'
 import { createApp } from './app.ts'
 
 const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000 })
@@ -14,7 +14,7 @@ const app = await createApp({
   redis,
   authenticate: createAuthenticator(redis, 'query'),
   config: {
-    consoleDir: process.env.CONSOLE_DIR ?? fileURLToPath(new URL('../../console/dist', import.meta.url)),
+    consoleDir: process.env.CONSOLE_DIR ?? fromRoot('console/dist'),
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
     notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },

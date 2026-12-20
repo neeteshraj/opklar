@@ -1,14 +1,16 @@
 // Alert rules and their history in ClickHouse; each rule's current state, and the evaluator's lock, in Redis.
 import type { Redis } from 'ioredis'
 import { chTime, type Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { Rule, RuleSpec, State } from './schema.ts'
 
 const STATE_KEY = 'alerts:state'
 const LOCK_KEY = 'alerts:lock'
 const EVENT_COLUMNS = `formatDateTime(at, '%FT%T.%fZ', 'UTC') AS at, state, value, message`
 
-export class AlertRepository extends Repository {
+@Repository(DB, REDIS)
+export class AlertRepository extends BaseRepository {
   private readonly redis: Redis
 
   constructor(db: Db, redis: Redis) {

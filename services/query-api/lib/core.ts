@@ -1,16 +1,19 @@
-// The layers every module is built from: routes.ts → Controller → Service → Repository.
+// The layers every module is built from: a @Controller, a @Service and a @Repository (see di.ts).
 //   Repository  data access only: SQL against ClickHouse (and Redis where a module keeps state there)
 //   Service     the module's rules: what a request means, combined from one or more repositories
-//   Controller  HTTP: validates the request, calls the service, shapes the response
-//   routes.ts   the URL table: which controller handler answers which method and path
-// Constructor parameters are assigned explicitly: Node runs this TypeScript by stripping types, which
-// does not support parameter properties (erasableSyntaxOnly).
+//   Controller  HTTP: its decorated methods are the module's routes; each validates the request, calls
+//               the service, and shapes the response
 import type { ClickHouseSettings } from '@clickhouse/client'
+import type { Redis } from 'ioredis'
 import type { z } from 'zod'
 import { createRows, type Db, insert, type Rows } from './clickhouse.ts'
+import { Token } from './di.ts'
 import { parse } from './http.ts'
 
-export abstract class Repository {
+export const DB = new Token<Db>('ClickHouse client')
+export const REDIS = new Token<Redis>('Redis client')
+
+export abstract class BaseRepository {
   protected readonly db: Db
   protected readonly rows: Rows
 
@@ -25,7 +28,7 @@ export abstract class Repository {
   }
 }
 
-export abstract class Service<R extends Repository = Repository> {
+export abstract class BaseService<R extends BaseRepository = BaseRepository> {
   protected readonly repo: R
 
   constructor(repo: R) {
@@ -33,17 +36,14 @@ export abstract class Service<R extends Repository = Repository> {
   }
 }
 
-/**
- * Handlers are arrow-function fields, not methods: they keep `this` when handed to the router.
- * `parse` validates input and answers 400 with every problem found.
- */
-export abstract class Controller<S extends Service = Service> {
+export abstract class BaseController<S extends object = object> {
   protected readonly service: S
 
   constructor(service: S) {
     this.service = service
   }
 
+  /** Validates input, answering 400 with every problem found. */
   protected parse<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
     return parse(schema, input)
   }

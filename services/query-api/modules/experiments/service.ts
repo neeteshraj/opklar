@@ -1,11 +1,13 @@
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail } from '../../lib/http.ts'
-import type { ExperimentRepository } from './repository.ts'
+import { ExperimentRepository } from './repository.ts'
 import { compare, sampleRatio } from './stats.ts'
 
 export type ResultsQuery = { metric: string; control?: string; split?: Map<string, number> }
 
-export class ExperimentService extends Service<ExperimentRepository> {
+@Service(ExperimentRepository)
+export class ExperimentService extends BaseService<ExperimentRepository> {
   list(project: string) {
     return this.repo.list(project)
   }

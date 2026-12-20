@@ -1,11 +1,12 @@
 // Alert rules: evaluating them against metric queries, tracking their state, and notifying on changes.
 import { significant as num, withUnit } from '../../../shared/metric.ts'
 import { log } from '../../../shared/runtime.ts'
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail } from '../../lib/http.ts'
-import type { MetricService } from '../metrics/service.ts'
-import type { Notifier } from './notifier.ts'
-import type { AlertRepository } from './repository.ts'
+import { MetricService } from '../metrics/service.ts'
+import { Notifier } from './notifier.ts'
+import { AlertRepository } from './repository.ts'
 import type { Breach, Reduce, Result, Rule, RuleSpec, State } from './schema.ts'
 
 const MINUTE = 60_000
@@ -14,7 +15,8 @@ const reduceOf = (kind: Reduce, v: number[]) =>
   kind === 'last' ? v.at(-1)! : kind === 'max' ? Math.max(...v) : kind === 'min' ? Math.min(...v) : v.reduce((a, b) => a + b, 0) / v.length
 const RANK = { firing: 0, nodata: 1, ok: 2 } as const
 
-export class AlertService extends Service<AlertRepository> {
+@Service(AlertRepository, MetricService, Notifier)
+export class AlertService extends BaseService<AlertRepository> {
   private readonly metrics: MetricService
   private readonly notifier: Notifier
 

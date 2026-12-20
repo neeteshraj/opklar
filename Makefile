@@ -23,7 +23,7 @@ clean: ## Stop the stack and DELETE its data
 logs: ## Follow the service logs
 	$(COMPOSE) logs -f ingestion-api stream-worker query-api
 
-test: node_modules ## Lint, typecheck and unit tests
+test: node_modules ## Lint, typecheck, build and unit tests
 	npm run lint && npm run typecheck && npm test
 
 e2e: node_modules ## End-to-end tests (needs `make up`)
@@ -54,7 +54,7 @@ api-key: ## Add a key: make api-key SCOPE=ingest KEY=... PROJECT=...
 # `make replay-dlq -- --since=1h`: make reads --since=1h as a variable, hence MAKEOVERRIDES,
 # and --dry-run as a goal, hence MAKECMDGOALS.
 replay-dlq: ## Re-enqueue dead letters: make replay-dlq -- --since=1h --error=TEXT --dry-run
-	@$(COMPOSE) exec -T stream-worker node services/stream-worker/replay-dlq.ts $(MAKEOVERRIDES) $(filter --%,$(MAKECMDGOALS))
+	@$(COMPOSE) exec -T stream-worker node dist/services/stream-worker/replay-dlq.js $(MAKEOVERRIDES) $(filter --%,$(MAKECMDGOALS))
 
 --%:
 	@:

@@ -7,3 +7,4 @@ obj/
 target/
 .build/
 .vscode/
+dist/

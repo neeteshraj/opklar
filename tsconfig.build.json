@@ -1,0 +1,17 @@
+{
+  // Compiles services/ to dist/services/, the JavaScript that runs everywhere: Docker, compose, the chart
+  // and the unit tests. Needed for the query API's decorators, which Node cannot run from TypeScript.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    // A target below esnext makes tsc compile decorators; Node 24 runs everything up to ES2024.
+    "target": "es2024",
+    // Types (Symbol.metadata, decorator contexts) stay those of the newest JavaScript; only the output is ES2024.
+    "lib": ["esnext"],
+    "outDir": "dist",
+    "rootDir": ".",
+    "rewriteRelativeImportExtensions": true,
+    "sourceMap": true
+  },
+  "include": ["services"]
+}

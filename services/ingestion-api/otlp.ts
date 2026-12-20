@@ -1,12 +1,12 @@
+import { fromRoot } from '../shared/paths.ts'
 import { loadSync } from '@grpc/proto-loader'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { MAX_BATCH, type IngestResult } from './ingest.ts'
 
 // One definition for OTLP/gRPC and OTLP/HTTP protobuf. camelCase fields and string int64s, like OTLP/JSON,
 // so all three encodings reach toEvents() in the same shape.
 export const otlpDefinition = loadSync('opentelemetry/proto/collector/logs/v1/logs_service.proto', {
-  includeDirs: [fileURLToPath(new URL('../../contracts/otlp', import.meta.url))],
+  includeDirs: [fromRoot('contracts/otlp')],
   longs: String,
   enums: Number,
   bytes: String,

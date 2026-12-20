@@ -1,53 +1,40 @@
 // The query API: the console's backend. Builds the Fastify app from its modules; main.ts starts it.
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyPluginAsync, LogController } from 'fastify'
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, LogController } from 'fastify'
 import type { Redis } from 'ioredis'
 import { existsSync } from 'node:fs'
 import { sep } from 'node:path'
 import { log } from '../shared/runtime.ts'
 import type { Db } from './lib/clickhouse.ts'
 import { fail } from './lib/http.ts'
+import { DB, REDIS } from './lib/core.ts'
+import { Container, mount } from './lib/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
-import { type NotifierConfig, Notifier } from './modules/alerts/notifier.ts'
-import { AlertRepository } from './modules/alerts/repository.ts'
-import { alertRoutes } from './modules/alerts/routes.ts'
+import { NOTIFIER_CONFIG, type NotifierConfig } from './modules/alerts/notifier.ts'
 import { AlertService } from './modules/alerts/service.ts'
 import { AnalysisController } from './modules/analysis/controller.ts'
-import { AnalysisRepository } from './modules/analysis/repository.ts'
-import { analysisRoutes } from './modules/analysis/routes.ts'
-import { AnalysisService } from './modules/analysis/service.ts'
 import { CatalogController } from './modules/catalog/controller.ts'
-import { CatalogRepository } from './modules/catalog/repository.ts'
-import { catalogRoutes } from './modules/catalog/routes.ts'
-import { CatalogService } from './modules/catalog/service.ts'
 import { DashboardController } from './modules/dashboards/controller.ts'
-import { DashboardRepository } from './modules/dashboards/repository.ts'
-import { dashboardRoutes } from './modules/dashboards/routes.ts'
-import { DashboardService } from './modules/dashboards/service.ts'
 import { EventStatsController } from './modules/events/controller.ts'
-import { EventStatsRepository } from './modules/events/repository.ts'
-import { eventStatsRoutes } from './modules/events/routes.ts'
-import { EventStatsService } from './modules/events/service.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
-import { ExceptionRepository } from './modules/exceptions/repository.ts'
-import { exceptionRoutes } from './modules/exceptions/routes.ts'
-import { ExceptionService } from './modules/exceptions/service.ts'
 import { ExperimentController } from './modules/experiments/controller.ts'
-import { ExperimentRepository } from './modules/experiments/repository.ts'
-import { experimentRoutes } from './modules/experiments/routes.ts'
-import { ExperimentService } from './modules/experiments/service.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
-import { LogRepository } from './modules/logs/repository.ts'
-import { logRoutes } from './modules/logs/routes.ts'
-import { LogService } from './modules/logs/service.ts'
 import { MetricController } from './modules/metrics/controller.ts'
-import { MetricRepository } from './modules/metrics/repository.ts'
-import { metricRoutes } from './modules/metrics/routes.ts'
-import { MetricService } from './modules/metrics/service.ts'
 import { TraceController } from './modules/traces/controller.ts'
-import { TraceRepository } from './modules/traces/repository.ts'
-import { traceRoutes } from './modules/traces/routes.ts'
-import { TraceService } from './modules/traces/service.ts'
+
+/** Every module's controller; the container builds each with its service and repository. */
+const CONTROLLERS = [
+  CatalogController,
+  EventStatsController,
+  AnalysisController,
+  ExperimentController,
+  TraceController,
+  LogsController,
+  MetricController,
+  DashboardController,
+  AlertController,
+  ExceptionController,
+]
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -101,21 +88,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   await serveConsole(app, config.consoleDir)
   if (config.corsOrigin) allowOrigin(app, config.corsOrigin)
 
-  // Each module: Repository → Service → Controller, and its routes.
-  const metrics = new MetricService(new MetricRepository(clickhouse))
-  const alerts = new AlertService(new AlertRepository(clickhouse, redis), metrics, new Notifier(config.notifier))
-  const modules: FastifyPluginAsync[] = [
-    catalogRoutes(new CatalogController(new CatalogService(new CatalogRepository(clickhouse)))),
-    eventStatsRoutes(new EventStatsController(new EventStatsService(new EventStatsRepository(clickhouse)))),
-    analysisRoutes(new AnalysisController(new AnalysisService(new AnalysisRepository(clickhouse)))),
-    experimentRoutes(new ExperimentController(new ExperimentService(new ExperimentRepository(clickhouse)))),
-    traceRoutes(new TraceController(new TraceService(new TraceRepository(clickhouse)))),
-    logRoutes(new LogsController(new LogService(new LogRepository(clickhouse)))),
-    metricRoutes(new MetricController(metrics)),
-    dashboardRoutes(new DashboardController(new DashboardService(new DashboardRepository(clickhouse)))),
-    alertRoutes(new AlertController(alerts)),
-    exceptionRoutes(new ExceptionController(new ExceptionService(new ExceptionRepository(clickhouse)))),
-  ]
+  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier)
 
   // Every API route needs a key, and answers for that key's project only.
   await app.register(async (api) => {
@@ -127,10 +100,10 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       if (!project) throw fail(401, 'missing or unknown x-api-key')
       req.project = project
     })
-    for (const routes of modules) await api.register(routes)
+    mount(api, container, CONTROLLERS)
   })
 
-  const stopEvaluator = alerts.startEvaluator(config.alertEvalSeconds)
+  const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)
   app.addHook('onClose', async () => stopEvaluator())
   return app
 }

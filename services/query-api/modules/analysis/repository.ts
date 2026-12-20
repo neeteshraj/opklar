@@ -1,6 +1,7 @@
 // Funnels and retention, counting people: anonymous visitors are followed into their user ids.
 import type { Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import { type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
 
 // Each event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.
@@ -12,7 +13,8 @@ const PEOPLE = `
              FROM raw_events AS e LEFT JOIN ids ON e.anonymous_id = ids.anonymous_id
              WHERE e.project_id = {project:String} AND (e.user_id != '' OR e.anonymous_id != ''))`
 
-export class AnalysisRepository extends Repository {
+@Repository(DB)
+export class AnalysisRepository extends BaseRepository {
   constructor(db: Db) {
     super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1 })
   }

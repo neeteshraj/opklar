@@ -1,10 +1,12 @@
 // Product events aggregated: counts, uniques and numeric properties, over time and by a property.
 import type { Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import { fail } from '../../lib/http.ts'
 import { INTERVALS, MEASURES, type StatsQuery } from './schema.ts'
 
-export class EventStatsRepository extends Repository {
+@Repository(DB)
+export class EventStatsRepository extends BaseRepository {
   constructor(db: Db) {
     // Copies of an event share its timestamp, so they are always in the same monthly partition.
     super(db, { max_execution_time: 10, do_not_merge_across_partitions_select_final: 1 })

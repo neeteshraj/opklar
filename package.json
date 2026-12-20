@@ -8,8 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp services/setup/schema.sql dist/services/setup/",
     "typecheck": "tsc",
-    "test": "node --test \"services/**/*.test.ts\"",
+    "test": "npm run build && node --enable-source-maps --test \"dist/services/**/*.test.js\"",
     "e2e": "node --test tests/*.test.ts",
     "lint": "biome lint --error-on-warnings"
   },

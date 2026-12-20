@@ -1,8 +1,10 @@
-import { Service } from '../../lib/core.ts'
-import type { EventStatsRepository } from './repository.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
+import { EventStatsRepository } from './repository.ts'
 import type { StatsQuery } from './schema.ts'
 
-export class EventStatsService extends Service<EventStatsRepository> {
+@Service(EventStatsRepository)
+export class EventStatsService extends BaseService<EventStatsRepository> {
   async stats(project: string, q: StatsQuery) {
     return {
       event_name: q.event_name ?? null,

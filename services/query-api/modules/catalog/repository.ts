@@ -1,8 +1,10 @@
 // What exists, what just arrived, what failed: the menus and feeds behind the console.
 import type { Db } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 
-export class CatalogRepository extends Repository {
+@Repository(DB)
+export class CatalogRepository extends BaseRepository {
   constructor(db: Db) {
     // Output aliases such as "timestamp" are formatted strings; WHERE and ORDER BY must see the columns.
     super(db, { max_execution_time: 10, prefer_column_name_to_alias: 1 })

@@ -1,11 +1,11 @@
+import { fromRoot } from '../shared/paths.ts'
 import { loadSync } from '@grpc/proto-loader'
-import { fileURLToPath } from 'node:url'
 import { TOPICS } from '../shared/event.ts'
 import { type ExportMetricsRequest, type MetricRow, toMetricRows } from '../shared/metric.ts'
 import type { createSignalProducer } from './signals.ts'
 
 export const metricsDefinition = loadSync('opentelemetry/proto/collector/metrics/v1/metrics_service.proto', {
-  includeDirs: [fileURLToPath(new URL('../../contracts/otlp', import.meta.url))],
+  includeDirs: [fromRoot('contracts/otlp')],
   longs: String,
   enums: Number,
   bytes: String,

@@ -1,6 +1,7 @@
 // Exception occurrences and the status people gave each group.
 import { chTime, type Db, iso } from '../../lib/clickhouse.ts'
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 import type { Window } from '../../lib/http.ts'
 import type { Decision, ListQuery, Status } from './schema.ts'
 
@@ -34,7 +35,8 @@ export type GroupRow = {
   state: Status
 }
 
-export class ExceptionRepository extends Repository {
+@Repository(DB)
+export class ExceptionRepository extends BaseRepository {
   constructor(db: Db) {
     super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0 })
   }

@@ -1,7 +1,9 @@
 // Experiments (optional module): visitors and conversions per variant, from the hourly rollups.
-import { Repository } from '../../lib/core.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../lib/di.ts'
 
-export class ExperimentRepository extends Repository {
+@Repository(DB)
+export class ExperimentRepository extends BaseRepository {
   list(project: string) {
     return this.rows(
       `SELECT experiment_id, toUInt32(uniqExactMerge(subjects)) AS visitors,

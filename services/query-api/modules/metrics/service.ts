@@ -1,7 +1,8 @@
 import { histogramQuantile } from '../../../shared/metric.ts'
-import { Service } from '../../lib/core.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
-import type { Labels, MetricRepository, PointRow } from './repository.ts'
+import { type Labels, MetricRepository, type PointRow } from './repository.ts'
 import { AGGS, kindOf, type MetricQuery } from './schema.ts'
 
 const STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
@@ -9,7 +10,8 @@ const MAX_SERIES = 30
 
 export type MetricSeries = { labels: Labels; points: [number, number | null][] }
 
-export class MetricService extends Service<MetricRepository> {
+@Service(MetricRepository)
+export class MetricService extends BaseService<MetricRepository> {
   async catalog(project: string) {
     const metrics = await this.repo.catalog(project)
     return metrics.map((m) => ({ ...m, kind: kindOf(m), aggregations: AGGS[kindOf(m)] }))

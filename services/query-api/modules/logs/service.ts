@@ -1,8 +1,10 @@
-import { Service } from '../../lib/core.ts'
-import type { LogRepository } from './repository.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
+import { LogRepository } from './repository.ts'
 import type { Filters, ListQuery } from './schema.ts'
 
-export class LogService extends Service<LogRepository> {
+@Service(LogRepository)
+export class LogService extends BaseService<LogRepository> {
   list(project: string, q: ListQuery) {
     return this.repo.list(project, q)
   }

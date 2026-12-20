@@ -1,8 +1,10 @@
-import { Service } from '../../lib/core.ts'
-import type { AnalysisRepository } from './repository.ts'
+import { BaseService } from '../../lib/core.ts'
+import { Service } from '../../lib/di.ts'
+import { AnalysisRepository } from './repository.ts'
 import { type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
 
-export class AnalysisService extends Service<AnalysisRepository> {
+@Service(AnalysisRepository)
+export class AnalysisService extends BaseService<AnalysisRepository> {
   async funnel(project: string, q: FunnelQuery) {
     const levels = await this.repo.funnelLevels(project, q)
     // Reaching step k means reaching every step before it.
