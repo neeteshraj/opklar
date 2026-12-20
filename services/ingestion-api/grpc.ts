@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { IngestError, type IngestResult } from './ingest.ts'
 import { otlpDefinition } from './otlp.ts'
 
-const PROTO = fileURLToPath(new URL('../../contracts/splitstream.proto', import.meta.url))
+const PROTO = fileURLToPath(new URL('../../contracts/oriel.proto', import.meta.url))
 
 type PbValue = {
   nullValue?: unknown
@@ -71,7 +71,7 @@ export function createGrpcServer(handlers: Handlers) {
   const pkg = loadPackageDefinition(loadSync(PROTO, { keepCase: true, longs: String, enums: String })) as any
   const otlp = loadPackageDefinition(otlpDefinition) as any
   const server = new Server({ 'grpc.max_receive_message_length': 4 * 1024 * 1024 })
-  server.addService(pkg.splitstream.v1.SplitStream.service, {
+  server.addService(pkg.oriel.v1.Oriel.service, {
     ingestBatch: unary<PbRequest, IngestResult>((apiKey, request) => handlers.ingestBatch(apiKey, fromProto(request))),
   })
   // OTLP/gRPC logs, the same service an OpenTelemetry Collector exports to.

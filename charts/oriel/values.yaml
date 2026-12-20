@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/neeteshraj/splitstream
+  repository: ghcr.io/neeteshraj/oriel
   tag: "" # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []
@@ -14,7 +14,7 @@ kafka:
 # CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS.
 existingSecret: ""
 clickhouse:
-  url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/splitstream
+  url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/oriel
 redis:
   url: "" # required unless existingSecret, e.g. redis://:password@redis-master:6379
 # Created or updated on every start, never removed: "ingest:<key>:<project>,query:<key>:<project>"
@@ -31,7 +31,7 @@ ingestionApi:
   service:
     type: ClusterIP
     httpPort: 8080 # REST and OTLP/HTTP (/v1/logs)
-    grpcPort: 50051 # SplitStream gRPC and OTLP/gRPC
+    grpcPort: 50051 # Oriel gRPC and OTLP/gRPC
   resources:
     requests: { cpu: 500m, memory: 256Mi }
     limits: { memory: 768Mi }

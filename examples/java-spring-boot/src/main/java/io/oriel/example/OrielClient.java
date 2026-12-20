@@ -1,4 +1,4 @@
-package io.splitstream.example;
+package io.oriel.example;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -16,8 +16,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 /** Queues events in memory and sends them in batches from one virtual thread. */
-public final class SplitStreamClient implements AutoCloseable {
-  private static final Logger log = LoggerFactory.getLogger(SplitStreamClient.class);
+public final class OrielClient implements AutoCloseable {
+  private static final Logger log = LoggerFactory.getLogger(OrielClient.class);
   private static final int MAX_BATCH = 500;
 
   private final BlockingQueue<Map<String, Object>> queue = new LinkedBlockingQueue<>(10_000);
@@ -25,9 +25,9 @@ public final class SplitStreamClient implements AutoCloseable {
   private final Thread sender;
   private volatile boolean stopping;
 
-  public SplitStreamClient(String url, String apiKey) {
+  public OrielClient(String url, String apiKey) {
     http = WebClient.builder().baseUrl(url).defaultHeader("X-API-Key", apiKey).build();
-    sender = Thread.ofVirtual().name("splitstream").start(this::run);
+    sender = Thread.ofVirtual().name("oriel").start(this::run);
   }
 
   /** Never blocks. Fields: anonymous_id, user_id, experiment_id, variant, properties. */
@@ -62,7 +62,7 @@ public final class SplitStreamClient implements AutoCloseable {
         failures = 0;
       }
       if (stopping) {
-        if (!batch.isEmpty()) log.warn("SplitStream unreachable at shutdown, events lost");
+        if (!batch.isEmpty()) log.warn("Oriel unreachable at shutdown, events lost");
         return;
       }
     }

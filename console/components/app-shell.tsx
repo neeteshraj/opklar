@@ -80,7 +80,7 @@ function Shell({ children }: { children: ReactNode }) {
               </svg>
             </span>
             <span className="min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
-              <span className="block text-[14px] font-semibold tracking-[-0.02em]">SplitStream</span>
+              <span className="block text-[14px] font-semibold tracking-[-0.02em]">Oriel</span>
               <span className="block truncate font-mono text-[11px] text-muted-foreground">{me?.project_id ?? '…'}</span>
             </span>
           </Link>

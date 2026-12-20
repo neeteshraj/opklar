@@ -39,7 +39,7 @@ export type Event = {
 const MAX_BATCH = 500
 const MAX_BUFFER = 10_000
 
-export class SplitStream {
+export class Oriel {
   #url: string
   #apiKey: string
   #buffer: (Event & { event_id: string; timestamp: string })[] = []
@@ -100,7 +100,7 @@ export class SplitStream {
       })
       const body = await res.text()
       if (res.status === 401 || res.status === 429 || res.status >= 500) return false
-      if (res.status !== 202) console.error(`splitstream: batch refused (${res.status}): ${body}`)
+      if (res.status !== 202) console.error(`oriel: batch refused (${res.status}): ${body}`)
       return true
     } catch {
       return false

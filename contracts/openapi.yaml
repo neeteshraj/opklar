@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: SplitStream
+  title: Oriel
   version: 1.0.0
   license: { name: MIT, identifier: MIT }
   description: |

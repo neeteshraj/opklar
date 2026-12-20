@@ -13,15 +13,15 @@ const BATCH_ROWS = 1000
 const BATCH_WAIT_MS = 500
 const PARTITIONS = 6
 
-const tracer = trace.getTracer('splitstream')
+const tracer = trace.getTracer('oriel')
 const seconds = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30]
 const advice = { explicitBucketBoundaries: seconds }
-const outcomes = meter.createCounter('splitstream.worker.events', { description: 'Events processed, by outcome' })
+const outcomes = meter.createCounter('oriel.worker.events', { description: 'Events processed, by outcome' })
 // Start at zero: Prometheus cannot see an increase in a series that appears already counted.
 for (const outcome of ['stored', 'retried', 'dead_lettered']) outcomes.add(0, { outcome })
-const flushDuration = meter.createHistogram('splitstream.worker.flush.duration', { unit: 's', advice })
-const insertDuration = meter.createHistogram('splitstream.worker.clickhouse_insert.duration', { unit: 's', advice })
-const flushRows = meter.createHistogram('splitstream.worker.flush.rows', {
+const flushDuration = meter.createHistogram('oriel.worker.flush.duration', { unit: 's', advice })
+const insertDuration = meter.createHistogram('oriel.worker.clickhouse_insert.duration', { unit: 's', advice })
+const flushRows = meter.createHistogram('oriel.worker.flush.rows', {
   advice: { explicitBucketBoundaries: [1, 10, 50, 100, 250, 500, 750, 1000] },
 })
 
@@ -74,7 +74,7 @@ function flush(source: string) {
       .filter((h) => h.traceparent)
       .map((h) => propagation.extract(context.active(), h))
     const links = parents.slice(1, 128).flatMap((c) => trace.getSpanContext(c) ?? []).map((context) => ({ context }))
-    const attributes = { 'splitstream.source': source, 'messaging.batch.message_count': messages.length }
+    const attributes = { 'oriel.source': source, 'messaging.batch.message_count': messages.length }
     await tracer.startActiveSpan('flush_batch', { links, attributes }, parents[0] ?? context.active(), async (span) => {
       try {
         await process(messages)
@@ -125,8 +125,8 @@ async function consume(topic: string, groupId: string) {
 }
 
 const consumers = await Promise.all([
-  consume(TOPICS.raw, 'splitstream-worker'),
-  consume(TOPICS.retry, 'splitstream-worker-retry'),
+  consume(TOPICS.raw, 'oriel-worker'),
+  consume(TOPICS.retry, 'oriel-worker-retry'),
 ])
 log.info('stream worker started')
 

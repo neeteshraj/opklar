@@ -1,8 +1,8 @@
 apiVersion: v2
-name: splitstream
+name: oriel
 description: Event pipeline for any application, with optional A/B testing. Deploys the services; brings no Kafka, ClickHouse or Redis.
 type: application
 version: 0.2.0
 appVersion: "0.2.0"
-home: https://github.com/neeteshraj/splitstream
-sources: [https://github.com/neeteshraj/splitstream]
+home: https://github.com/neeteshraj/oriel
+sources: [https://github.com/neeteshraj/oriel]

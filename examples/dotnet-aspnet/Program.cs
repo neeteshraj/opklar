@@ -1,12 +1,12 @@
 using System.Text.Json;
-using SplitStream;
+using Oriel;
 
 var builder = WebApplication.CreateBuilder(args);
-var url = builder.Configuration["SPLITSTREAM_URL"];
-builder.Services.AddSplitStream(new Uri(url ?? "http://localhost:8080"), builder.Configuration["SPLITSTREAM_API_KEY"] ?? "dev-ingest-key");
+var url = builder.Configuration["ORIEL_URL"];
+builder.Services.AddOriel(new Uri(url ?? "http://localhost:8080"), builder.Configuration["ORIEL_API_KEY"] ?? "dev-ingest-key");
 var app = builder.Build();
 
-app.MapGet("/pricing", (string anonymousId, SplitStreamClient client) =>
+app.MapGet("/pricing", (string anonymousId, OrielClient client) =>
 {
     var variant = Bucketing.Bucket("exp_pricing_v2", anonymousId) < 5000 ? "control" : "variant_b";
     client.Track(new TrackedEvent("$exposure", anonymousId, ExperimentId: "exp_pricing_v2", Variant: variant));
@@ -28,7 +28,7 @@ if (args is ["--verify", var path])
     if (url is not null)
     {
         await app.StartAsync();
-        app.Services.GetRequiredService<SplitStreamClient>().Track(
+        app.Services.GetRequiredService<OrielClient>().Track(
             new TrackedEvent("example_dotnet", "example", Properties: new Dictionary<string, object> { ["ok"] = true }));
         await app.StopAsync();
     }

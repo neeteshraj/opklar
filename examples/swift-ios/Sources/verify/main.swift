@@ -1,5 +1,5 @@
 import Foundation
-import SplitStream
+import Oriel
 
 struct Vectors: Decodable {
     struct Vector: Decodable { let experiment_id, entity_id: String; let hash: UInt32; let bucket: Int }
@@ -15,13 +15,13 @@ for v in vectors {
 }
 print("swift: \(vectors.count) vectors ok")
 
-if let url = ProcessInfo.processInfo.environment["SPLITSTREAM_URL"] {
-    let storage = FileManager.default.temporaryDirectory.appendingPathComponent("splitstream-\(UUID()).json")
+if let url = ProcessInfo.processInfo.environment["ORIEL_URL"] {
+    let storage = FileManager.default.temporaryDirectory.appendingPathComponent("oriel-\(UUID()).json")
     // Offline first: the event must survive in storage and be sent by the next client.
-    let offline = SplitStreamClient(url: URL(string: "http://localhost:1")!, apiKey: "x", storage: storage)
+    let offline = OrielClient(url: URL(string: "http://localhost:1")!, apiKey: "x", storage: storage)
     await offline.track(Event("example_swift", anonymousId: "example", properties: ["ok": true, "count": 1, "plan": "pro"]))
     guard await !offline.flush() else { fatalError("expected the offline send to fail") }
-    let online = SplitStreamClient(url: URL(string: url)!, apiKey: "dev-ingest-key", storage: storage)
+    let online = OrielClient(url: URL(string: url)!, apiKey: "dev-ingest-key", storage: storage)
     guard await online.flush() else { fatalError("could not send") }
     try? FileManager.default.removeItem(at: storage)
 }

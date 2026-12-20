@@ -1,4 +1,4 @@
-package io.splitstream.example;
+package io.oriel.example;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -23,14 +23,14 @@ public class Application {
   }
 
   @Bean
-  SplitStreamClient splitStream(
-      @Value("${SPLITSTREAM_URL:http://localhost:8080}") String url,
-      @Value("${SPLITSTREAM_API_KEY:dev-ingest-key}") String apiKey) {
-    return new SplitStreamClient(url, apiKey); // Spring calls close() on shutdown
+  OrielClient oriel(
+      @Value("${ORIEL_URL:http://localhost:8080}") String url,
+      @Value("${ORIEL_API_KEY:dev-ingest-key}") String apiKey) {
+    return new OrielClient(url, apiKey); // Spring calls close() on shutdown
   }
 
   @RestController
-  record PricingController(SplitStreamClient client) {
+  record PricingController(OrielClient client) {
     @GetMapping("/pricing")
     Map<String, String> pricing(@RequestParam("anonymousId") String anonymousId) {
       var variant = Bucketing.bucket("exp_pricing_v2", anonymousId) < 5000 ? "control" : "variant_b";
@@ -49,9 +49,9 @@ public class Application {
       }
     }
     System.out.println("java: " + vectors.size() + " vectors ok");
-    var url = System.getenv("SPLITSTREAM_URL");
+    var url = System.getenv("ORIEL_URL");
     if (url != null) {
-      try (var client = new SplitStreamClient(url, "dev-ingest-key")) {
+      try (var client = new OrielClient(url, "dev-ingest-key")) {
         client.track("example_java", Map.of("anonymous_id", "example", "properties", Map.of("ok", true)));
       }
     }

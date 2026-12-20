@@ -1,6 +1,6 @@
 {
-  "uid": "splitstream",
-  "title": "SplitStream: golden signals",
+  "uid": "oriel",
+  "title": "Oriel: golden signals",
   "schemaVersion": 41,
   "refresh": "5s",
   "time": {
@@ -36,17 +36,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le, transport) (rate(splitstream_ingest_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le, transport) (rate(oriel_ingest_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p50 {{transport}}"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le, transport) (rate(splitstream_ingest_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le, transport) (rate(oriel_ingest_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p95 {{transport}}"
         },
         {
           "refId": "C",
-          "expr": "histogram_quantile(0.99, sum by (le, transport) (rate(splitstream_ingest_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le, transport) (rate(oriel_ingest_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p99 {{transport}}"
         }
       ]
@@ -79,7 +79,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (transport, result) (rate(splitstream_ingest_events_total[$__rate_interval]))",
+          "expr": "sum by (transport, result) (rate(oriel_ingest_events_total[$__rate_interval]))",
           "legendFormat": "{{transport}} {{result}}"
         }
       ]
@@ -112,12 +112,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (transport, status) (rate(splitstream_ingest_duration_seconds_count{status!=\"202\"}[$__rate_interval]))",
+          "expr": "sum by (transport, status) (rate(oriel_ingest_duration_seconds_count{status!=\"202\"}[$__rate_interval]))",
           "legendFormat": "{{transport}} {{status}}"
         },
         {
           "refId": "B",
-          "expr": "sum(rate(splitstream_ingest_redis_fail_open_total[$__rate_interval]))",
+          "expr": "sum(rate(oriel_ingest_redis_fail_open_total[$__rate_interval]))",
           "legendFormat": "redis fail-open"
         }
       ]
@@ -150,7 +150,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (redpanda_group) (redpanda_kafka_consumer_group_lag_sum{redpanda_group=~\"splitstream.*\"})",
+          "expr": "sum by (redpanda_group) (redpanda_kafka_consumer_group_lag_sum{redpanda_group=~\"oriel.*\"})",
           "legendFormat": "{{redpanda_group}}"
         }
       ]
@@ -183,7 +183,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (outcome) (rate(splitstream_worker_events_total[$__rate_interval]))",
+          "expr": "sum by (outcome) (rate(oriel_worker_events_total[$__rate_interval]))",
           "legendFormat": "{{outcome}}"
         }
       ]
@@ -216,12 +216,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(splitstream_worker_flush_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(oriel_worker_flush_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p50"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(splitstream_worker_flush_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(oriel_worker_flush_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p99"
         }
       ]
@@ -254,12 +254,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(splitstream_worker_clickhouse_insert_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(oriel_worker_clickhouse_insert_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p50"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(splitstream_worker_clickhouse_insert_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(oriel_worker_clickhouse_insert_duration_seconds_bucket[$__rate_interval])))",
           "legendFormat": "p99"
         }
       ]
@@ -292,7 +292,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(splitstream_worker_flush_rows_sum[$__rate_interval])) / sum(rate(splitstream_worker_flush_rows_count[$__rate_interval]))",
+          "expr": "sum(rate(oriel_worker_flush_rows_sum[$__rate_interval])) / sum(rate(oriel_worker_flush_rows_count[$__rate_interval]))",
           "legendFormat": "mean"
         }
       ]

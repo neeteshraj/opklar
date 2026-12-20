@@ -36,7 +36,7 @@ export function sendRest(batch) {
 }
 
 const client = new grpc.Client()
-client.load(['../contracts'], 'splitstream.proto')
+client.load(['../contracts'], 'oriel.proto')
 let connected = false
 export function sendGrpc(batch) {
   if (!connected) {
@@ -44,7 +44,7 @@ export function sendGrpc(batch) {
     connected = true
   }
   const start = Date.now()
-  const res = client.invoke('splitstream.v1.SplitStream/IngestBatch', batch, { metadata: { 'x-api-key': KEY } })
+  const res = client.invoke('oriel.v1.Oriel/IngestBatch', batch, { metadata: { 'x-api-key': KEY } })
   ackLatency.add(Date.now() - start)
   return { status: res.status === grpc.StatusOK ? 202 : res.status, body: res.message }
 }

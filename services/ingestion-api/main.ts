@@ -11,12 +11,12 @@ import { decodeRequest, encodeResponse, exportLogs, type ExportLogsRequest } fro
 const rateLimit = Number(process.env.RATE_LIMIT_EVENTS_PER_SEC ?? 20_000)
 if (!(rateLimit >= MAX_BATCH)) throw new Error(`RATE_LIMIT_EVENTS_PER_SEC must be a number >= ${MAX_BATCH}`)
 
-const eventsTotal = meter.createCounter('splitstream.ingest.events', { description: 'Events received, by outcome' })
-const redisErrors = meter.createCounter('splitstream.ingest.redis_fail_open', {
+const eventsTotal = meter.createCounter('oriel.ingest.events', { description: 'Events received, by outcome' })
+const redisErrors = meter.createCounter('oriel.ingest.redis_fail_open', {
   description: 'Redis failures ignored by ingestion (rate limiting and dedupe skipped)',
 })
 redisErrors.add(0)
-const duration = meter.createHistogram('splitstream.ingest.duration', {
+const duration = meter.createHistogram('oriel.ingest.duration', {
   unit: 's',
   description: 'Time to acknowledge a batch',
   advice: { explicitBucketBoundaries: [0.002, 0.005, 0.01, 0.015, 0.025, 0.05, 0.1, 0.25, 1, 5] },

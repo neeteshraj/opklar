@@ -69,7 +69,7 @@ public struct Event: Codable, Sendable {
 /// Batches events and keeps unsent ones on disk, so they survive being offline and app restarts.
 ///
 /// Call `persist()` when the app enters the background. Use one client per `storage` file.
-public actor SplitStreamClient {
+public actor OrielClient {
     private struct Batch: Encodable {
         let batch_id = UUID()
         let sent_at = Date()
@@ -122,7 +122,7 @@ public actor SplitStreamClient {
         do {
             try encoder.encode(queue).write(to: storage, options: .atomic)
         } catch {
-            print("splitstream: could not save the queue: \(error)")
+            print("oriel: could not save the queue: \(error)")
         }
     }
 
@@ -159,7 +159,7 @@ public actor SplitStreamClient {
             let status = (response as? HTTPURLResponse)?.statusCode,
             status != 401, status != 429, status < 500
         else { return false }
-        if status != 202 { print("splitstream: batch refused (\(status)): \(String(decoding: data, as: UTF8.self))") }
+        if status != 202 { print("oriel: batch refused (\(status)): \(String(decoding: data, as: UTF8.self))") }
         return true
     }
 }

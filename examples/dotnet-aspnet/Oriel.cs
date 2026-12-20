@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
-namespace SplitStream;
+namespace Oriel;
 
 public static class Bucketing
 {
@@ -45,9 +45,9 @@ public sealed record TrackedEvent(
 }
 
 /// <summary>Queues events in memory and sends them in batches from a background service.</summary>
-public sealed class SplitStreamClient(IHttpClientFactory http, ILogger<SplitStreamClient> logger) : BackgroundService
+public sealed class OrielClient(IHttpClientFactory http, ILogger<OrielClient> logger) : BackgroundService
 {
-    public const string HttpClientName = "splitstream";
+    public const string HttpClientName = "oriel";
     private const int MaxBatch = 500;
     private static readonly System.Text.Json.JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -76,7 +76,7 @@ public sealed class SplitStreamClient(IHttpClientFactory http, ILogger<SplitStre
                 failures = 0;
             }
             if (!stopping.IsCancellationRequested) continue;
-            if (batch.Count > 0) logger.LogWarning("SplitStream unreachable at shutdown, events lost");
+            if (batch.Count > 0) logger.LogWarning("Oriel unreachable at shutdown, events lost");
             return;
         }
     }
@@ -101,17 +101,17 @@ public sealed class SplitStreamClient(IHttpClientFactory http, ILogger<SplitStre
     }
 }
 
-public static class SplitStreamExtensions
+public static class OrielExtensions
 {
-    public static IServiceCollection AddSplitStream(this IServiceCollection services, Uri url, string apiKey)
+    public static IServiceCollection AddOriel(this IServiceCollection services, Uri url, string apiKey)
     {
-        services.AddHttpClient(SplitStreamClient.HttpClientName, c =>
+        services.AddHttpClient(OrielClient.HttpClientName, c =>
         {
             c.BaseAddress = url;
             c.Timeout = TimeSpan.FromSeconds(10);
             c.DefaultRequestHeaders.Add("X-API-Key", apiKey);
         });
-        services.AddSingleton<SplitStreamClient>();
-        return services.AddHostedService(p => p.GetRequiredService<SplitStreamClient>());
+        services.AddSingleton<OrielClient>();
+        return services.AddHostedService(p => p.GetRequiredService<OrielClient>());
     }
 }

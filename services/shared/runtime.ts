@@ -30,7 +30,7 @@ export const kafkaLogger: KafkaJS.Logger = {
   setLogLevel: () => {},
 }
 
-export const meter = metrics.getMeter('splitstream')
+export const meter = metrics.getMeter('oriel')
 
 export function env(name: string): string {
   const value = process.env[name]

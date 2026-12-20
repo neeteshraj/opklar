@@ -124,12 +124,12 @@ export function createIngestor({ redis, produce, rateLimit, dedupeTtlSeconds, on
     return result
   }
 
-  const tracer = trace.getTracer('splitstream')
+  const tracer = trace.getTracer('oriel')
   return (projectId: string, body: unknown) =>
-    tracer.startActiveSpan('ingest_batch', { attributes: { 'splitstream.project': projectId } }, async (span) => {
+    tracer.startActiveSpan('ingest_batch', { attributes: { 'oriel.project': projectId } }, async (span) => {
       try {
         const result = await ingest(projectId, body)
-        span.setAttribute('splitstream.accepted', result.accepted)
+        span.setAttribute('oriel.accepted', result.accepted)
         return result
       } catch (err) {
         span.setStatus({ code: SpanStatusCode.ERROR, message: String(err) })

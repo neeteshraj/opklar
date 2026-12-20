@@ -29,7 +29,7 @@ async function read(path: string) {
 const results = (experiment: string, query: string) => read(`/v1/experiments/${experiment}/results?${query}`)
 async function sql(query: string): Promise<string> {
   const res = await fetch('http://localhost:8123/', {
-    method: 'POST', body: query, headers: { 'x-clickhouse-user': 'splitstream', 'x-clickhouse-key': 'splitstream' },
+    method: 'POST', body: query, headers: { 'x-clickhouse-user': 'oriel', 'x-clickhouse-key': 'oriel' },
   })
   const text = (await res.text()).trim()
   assert.ok(res.ok, text)
@@ -46,10 +46,10 @@ async function eventually(check: () => Promise<void>, ms = 20_000) {
     }
   }
 }
-const rowsFor = (id: string) => sql(`SELECT count() FROM splitstream.raw_events FINAL WHERE event_id = '${id}'`)
+const rowsFor = (id: string) => sql(`SELECT count() FROM oriel.raw_events FINAL WHERE event_id = '${id}'`)
 
-const pkg = loadPackageDefinition(loadSync('contracts/splitstream.proto', { keepCase: true })) as any
-const grpc = new pkg.splitstream.v1.SplitStream('localhost:50051', credentials.createInsecure())
+const pkg = loadPackageDefinition(loadSync('contracts/oriel.proto', { keepCase: true })) as any
+const grpc = new pkg.oriel.v1.Oriel('localhost:50051', credentials.createInsecure())
 after(() => grpc.close())
 const ingestBatch = (request: object, key = 'dev-ingest-key') =>
   new Promise<any>((resolve, reject) => {
@@ -91,7 +91,7 @@ test('gzip batch: good events stored, bad ones reported by index, duplicates dro
 
   assert.equal((await post(batch([good]))).body.duplicates, 1)
   await eventually(async () => assert.equal(await rowsFor(good.event_id), '1'))
-  const stored = await sql(`SELECT properties FROM splitstream.raw_events WHERE event_id = '${good.event_id}'`)
+  const stored = await sql(`SELECT properties FROM oriel.raw_events WHERE event_id = '${good.event_id}'`)
   assert.deepEqual(JSON.parse(stored), properties)
 })
 
@@ -99,7 +99,7 @@ test('two same-named events by one person on one day are both kept', async () =>
   const [a, b] = [event('click'), event('click')]
   await post(batch([a, b]))
   await eventually(async () => {
-    assert.equal(await sql(`SELECT count() FROM splitstream.raw_events FINAL WHERE event_id IN ('${a.event_id}', '${b.event_id}')`), '2')
+    assert.equal(await sql(`SELECT count() FROM oriel.raw_events FINAL WHERE event_id IN ('${a.event_id}', '${b.event_id}')`), '2')
   })
 })
 
@@ -145,7 +145,7 @@ test('gRPC stores exactly what REST stores', async () => {
   assert.deepEqual([reply.batch_id, reply.accepted, reply.rejected[0].index], [request.batch_id, 1, 1])
   await assert.rejects(ingestBatch(request, 'nope'), { code: 16 })
   await eventually(async () => {
-    const row = JSON.parse(await sql(`SELECT properties, toUnixTimestamp64Milli(timestamp) AS t FROM splitstream.raw_events WHERE event_id = '${event_id}' FORMAT JSONEachRow`))
+    const row = JSON.parse(await sql(`SELECT properties, toUnixTimestamp64Milli(timestamp) AS t FROM oriel.raw_events WHERE event_id = '${event_id}' FORMAT JSONEachRow`))
     assert.deepEqual(JSON.parse(row.properties), { n: 1.5, zero: 0, no: false, empty: '', list: ['a', null] })
     assert.equal(Number(row.t), now)
   })

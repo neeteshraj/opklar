@@ -2,8 +2,8 @@
 
 import { useSyncExternalStore } from 'react'
 
-// The query key lives in this browser only and is sent only to the SplitStream API.
-const STORAGE = 'splitstream.queryKey'
+// The query key lives in this browser only and is sent only to the Oriel API.
+const STORAGE = 'oriel.queryKey'
 const listeners = new Set<() => void>()
 
 export const getKey = () => localStorage.getItem(STORAGE)

@@ -33,7 +33,7 @@ wait_for_drain
 
 generated=$(cat "$out")
 stored=$(stored_events "$run")
-rows=$(sql "SELECT count() FROM splitstream.raw_events FINAL WHERE startsWith(anonymous_id, '${run}_')")
+rows=$(sql "SELECT count() FROM oriel.raw_events FINAL WHERE startsWith(anonymous_id, '${run}_')")
 poisoned=$(($(dlq_size) - dlq_before))
 step "generated=$generated stored=$stored rows_after_dedupe=$rows dead_lettered=$poisoned"
 fail=0

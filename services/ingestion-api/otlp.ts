@@ -59,7 +59,7 @@ function contentId(event: object, nanos: bigint): string {
 }
 
 /**
- * Maps OTLP log records that are events (they have an event name) to SplitStream events.
+ * Maps OTLP log records that are events (they have an event name) to Oriel events.
  *
  * - Name: `eventName`, or the `event.name` attribute used before that field existed.
  * - `feature_flag.evaluation` events become `$exposure`: key -> experiment_id, result.variant -> variant.

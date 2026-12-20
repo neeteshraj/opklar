@@ -1,4 +1,4 @@
-package io.splitstream.example;
+package io.oriel.example;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;

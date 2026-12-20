@@ -1,4 +1,4 @@
-"""Background batching client for SplitStream. Needs httpx."""
+"""Background batching client for Oriel. Needs httpx."""
 
 import asyncio
 import logging
@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-log = logging.getLogger("splitstream")
+log = logging.getLogger("oriel")
 MASK = 0xFFFFFFFF
 MAX_BATCH = 500
 MAX_BUFFER = 10_000
@@ -44,8 +44,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class SplitStream:
-    """Use as `async with SplitStream(url, key) as client`. Leaving the block sends what is left."""
+class Oriel:
+    """Use as `async with Oriel(url, key) as client`. Leaving the block sends what is left."""
 
     def __init__(self, url: str, api_key: str, interval: float = 1.0):
         self._http = httpx.AsyncClient(base_url=url, headers={"x-api-key": api_key}, timeout=10)
@@ -54,7 +54,7 @@ class SplitStream:
         self._buffer: deque[dict] = deque(maxlen=MAX_BUFFER)
         self._stopping = asyncio.Event()
 
-    async def __aenter__(self) -> "SplitStream":
+    async def __aenter__(self) -> "Oriel":
         self._task = asyncio.create_task(self._run())
         return self
 

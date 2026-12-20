@@ -25,7 +25,7 @@ export function SignIn() {
           setBusy(true)
           setError(null)
           // Check the key before keeping it.
-          localStorage.setItem('splitstream.queryKey', value.trim())
+          localStorage.setItem('oriel.queryKey', value.trim())
           try {
             await api('/v1/whoami')
             setKey(value.trim())
@@ -40,7 +40,7 @@ export function SignIn() {
         <span className="mb-5 grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
           <KeyRound className="size-5" aria-hidden />
         </span>
-        <h1 className="text-xl font-semibold tracking-[-0.02em]">Sign in to SplitStream</h1>
+        <h1 className="text-xl font-semibold tracking-[-0.02em]">Sign in to Oriel</h1>
         <p className="mt-1.5 text-[13px] text-muted-foreground">Use a query API key. It stays in this browser and is sent only to this server.</p>
         <label htmlFor="key" className="mt-6 mb-1.5 block text-[12px] font-medium text-muted-foreground">
           Query key

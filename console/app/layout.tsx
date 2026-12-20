@@ -6,7 +6,7 @@ import { Providers } from '@/components/providers'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: { default: 'SplitStream', template: '%s · SplitStream' },
+  title: { default: 'Oriel', template: '%s · Oriel' },
   description: 'Events, funnels, retention and experiments',
   icons: { icon: '/console/icon.svg' },
 }

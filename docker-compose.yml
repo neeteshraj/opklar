@@ -1,4 +1,4 @@
-name: splitstream
+name: oriel
 
 # Local development and evaluation only: single nodes, default credentials, no TLS.
 # Telemetry export is off unless observability is on: make up OBSERVABILITY=1.
@@ -13,7 +13,7 @@ x-otel: &otel
 
 x-service: &service
   build: { context: ., dockerfile: docker/Dockerfile }
-  image: splitstream
+  image: oriel
   init: true
   restart: unless-stopped
   stop_grace_period: 20s
@@ -51,15 +51,15 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.11
     environment:
-      CLICKHOUSE_USER: splitstream
-      CLICKHOUSE_PASSWORD: splitstream
+      CLICKHOUSE_USER: oriel
+      CLICKHOUSE_PASSWORD: oriel
     ports: ["127.0.0.1:8123:8123"]
     volumes:
       - clickhouse:/var/lib/clickhouse
     ulimits: { nofile: 262144 }
     mem_limit: 2500m
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --user splitstream --password splitstream -q 'SELECT 1'"]
+      test: ["CMD-SHELL", "clickhouse-client --user oriel --password oriel -q 'SELECT 1'"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -81,7 +81,7 @@ services:
     environment:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
-      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
       API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo
     depends_on:
       redpanda: { condition: service_healthy }
@@ -114,7 +114,7 @@ services:
       OTEL_SERVICE_NAME: stream-worker
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
-      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
     depends_on:
       setup: { condition: service_completed_successfully }
 
@@ -127,7 +127,7 @@ services:
       # Set to http://localhost:3000 while developing the console with next dev (see console/README.md).
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       REDIS_URL: redis://redis:6379
-      CLICKHOUSE_URL: http://splitstream:splitstream@clickhouse:8123/splitstream
+      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
     ports: ["8081:8081"]
     depends_on:
       setup: { condition: service_completed_successfully }
@@ -161,7 +161,7 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/splitstream.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/oriel.json
     volumes:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./docker/grafana/dashboards:/dashboards:ro

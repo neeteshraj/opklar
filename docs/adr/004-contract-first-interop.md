@@ -10,7 +10,7 @@ Clients are written in .NET, Java, Go, Python, TypeScript and Swift. Maintaining
 
 `contracts/` is the product's public surface:
 
-- `openapi.yaml` and `splitstream.proto` describe the same events. Both transports feed one validator, so they cannot drift apart in behaviour.
+- `openapi.yaml` and `oriel.proto` describe the same events. Both transports feed one validator, so they cannot drift apart in behaviour.
 - OTLP is accepted too, using the unmodified OpenTelemetry protos in `contracts/otlp`. Services that already emit OpenTelemetry events need no client at all. Their records are mapped to the same events and pass through the same validator.
 - `bucketing-vectors.json` fixes variant assignment: `MurmurHash3_x86_32("{experiment_id}:{entity_id}", seed 0) % 10000`, over UTF-8 bytes. A client that passes all 60 vectors assigns the same variants as every other one, with no network call.
 

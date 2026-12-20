@@ -44,7 +44,7 @@ async function seed(run: string) {
 test('console pages render without errors', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const run = crypto.randomUUID().slice(0, 8)
   await seed(run)
-  const profile = mkdtempSync(join(tmpdir(), 'splitstream-console-'))
+  const profile = mkdtempSync(join(tmpdir(), 'oriel-console-'))
   const port = 9300 + Math.floor(Math.random() * 600)
   const chrome = spawn(CHROME!, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
   try {

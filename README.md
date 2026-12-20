@@ -1,6 +1,6 @@
-# SplitStream
+# Oriel
 
-A self-hosted event pipeline for any application. Web and mobile apps, backend services, jobs and devices send events over REST, gRPC or OpenTelemetry (OTLP). SplitStream queues them in Redpanda, stores them in ClickHouse, and answers questions about them over HTTP.
+A self-hosted event pipeline for any application. Web and mobile apps, backend services, jobs and devices send events over REST, gRPC or OpenTelemetry (OTLP). Oriel queues them in Redpanda, stores them in ClickHouse, and answers questions about them over HTTP.
 
 Use it for product analytics, operational events, audit trails or usage metering. A/B testing is built in, and optional.
 
@@ -36,13 +36,13 @@ curl -s 'localhost:8081/v1/events/stats?event_name=invoice_paid&measure=sum&prop
 | Console | [localhost:8081](http://localhost:8081), sign in with `dev-query-key` |
 | Query API | `localhost:8081/v1/…` |
 
-With `make up OBSERVABILITY=1` you also get SplitStream's own health: Grafana at [localhost:3000](http://localhost:3000), traces in Jaeger at [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) and alerts in Prometheus at [localhost:9090/alerts](http://localhost:9090/alerts).
+With `make up OBSERVABILITY=1` you also get Oriel's own health: Grafana at [localhost:3000](http://localhost:3000), traces in Jaeger at [localhost:16686](http://localhost:16686) (10% sampled; set `TRACE_SAMPLE_RATIO`) and alerts in Prometheus at [localhost:9090/alerts](http://localhost:9090/alerts).
 
 `make help` lists every command.
 
 ## How it behaves
 
-**Sending events.** The contracts are [openapi.yaml](contracts/openapi.yaml) and [splitstream.proto](contracts/splitstream.proto). A 202 means the events are in the log. After a timeout, 429 or 503, resend the same batch: `event_id` makes that safe. Invalid events are listed in the response by position and do not block the valid ones.
+**Sending events.** The contracts are [openapi.yaml](contracts/openapi.yaml) and [oriel.proto](contracts/oriel.proto). A 202 means the events are in the log. After a timeout, 429 or 503, resend the same batch: `event_id` makes that safe. Invalid events are listed in the response by position and do not block the valid ones.
 
 **Who did it.** Add `anonymous_id` (a browser or device), `user_id`, or neither. Events with the same id are processed in order.
 
@@ -78,7 +78,7 @@ Funnels and retention follow people across login: an anonymous visitor who signs
 
 ## From OpenTelemetry
 
-Services already instrumented with OpenTelemetry can send events without a SplitStream client. Point an OTLP logs exporter, or an OpenTelemetry Collector, at the ingestion API:
+Services already instrumented with OpenTelemetry can send events without a Oriel client. Point an OTLP logs exporter, or an OpenTelemetry Collector, at the ingestion API:
 
 ```sh
 OTEL_LOGS_EXPORTER=otlp
@@ -88,7 +88,7 @@ OTEL_EXPORTER_OTLP_LOGS_HEADERS=x-api-key=dev-ingest-key
 
 HTTP/protobuf, HTTP/JSON and gRPC all work. Each log record with an event name becomes an event; plain log lines are not events and are reported back as rejected.
 
-| OpenTelemetry | SplitStream |
+| OpenTelemetry | Oriel |
 |---|---|
 | `eventName`, or the `event.name` attribute | `event_name` |
 | `user.id` attribute | `user_id` |
@@ -101,17 +101,17 @@ Because the id is derived from the content, an exporter that resends a request d
 
 ## Kubernetes
 
-The Helm chart in [charts/splitstream](charts/splitstream) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
+The Helm chart in [charts/oriel](charts/oriel) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
 
 ```sh
-helm install splitstream charts/splitstream \
+helm install oriel charts/oriel \
   --set kafka.brokers=redpanda:9092 \
-  --set clickhouse.url=http://user:password@clickhouse:8123/splitstream \
+  --set clickhouse.url=http://user:password@clickhouse:8123/oriel \
   --set redis.url=redis://redis:6379 \
   --set apiKeys='ingest:CHANGE-ME:my_project\,query:CHANGE-ME-TOO:my_project'
 ```
 
-Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/splitstream/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/splitstream` by the release workflow.
+Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/oriel/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/oriel` by the release workflow.
 
 `make helm-test` installs the chart on a throwaway k3s cluster in Docker and sends events through it. It uses its own kubeconfig and leaves your kubectl context alone.
 

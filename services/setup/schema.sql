@@ -1,7 +1,7 @@
 -- Applied by services/setup on every start, so every statement must be idempotent.
-CREATE DATABASE IF NOT EXISTS splitstream;
+CREATE DATABASE IF NOT EXISTS oriel;
 
-CREATE TABLE IF NOT EXISTS splitstream.raw_events
+CREATE TABLE IF NOT EXISTS oriel.raw_events
 (
     project_id    LowCardinality(String),
     event_id      UUID,
@@ -25,7 +25,7 @@ ORDER BY (project_id, event_name, timestamp, event_id);
 
 -- Unique people, not row counts, so redelivered events cannot inflate the numbers.
 -- uniqExact, not uniq: an approximate count's error is large enough to fake a sample ratio mismatch.
-CREATE TABLE IF NOT EXISTS splitstream.experiment_conversion_rollups
+CREATE TABLE IF NOT EXISTS oriel.experiment_conversion_rollups
 (
     project_id    LowCardinality(String),
     experiment_id String,
@@ -38,8 +38,8 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(hour)
 ORDER BY (project_id, experiment_id, event_name, variant, hour);
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS splitstream.experiment_conversion_rollups_mv
-TO splitstream.experiment_conversion_rollups AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.experiment_conversion_rollups_mv
+TO oriel.experiment_conversion_rollups AS
 SELECT
     project_id,
     a.experiment_id AS experiment_id,
@@ -47,12 +47,12 @@ SELECT
     event_name,
     toStartOfHour(toDateTime(timestamp, 'UTC')) AS hour,
     uniqExactState(a.subject) AS subjects
-FROM (SELECT project_id, event_name, timestamp, arrayJoin(attributions) AS a FROM splitstream.raw_events)
+FROM (SELECT project_id, event_name, timestamp, arrayJoin(attributions) AS a FROM oriel.raw_events)
 GROUP BY project_id, experiment_id, variant, event_name, hour;
 
 -- A queryable copy of the DLQ for the console, per project. Kafka's telemetry.events.dlq stays the source
 -- of truth and is what make replay-dlq reads. Payloads with no readable project_id are only in Kafka.
-CREATE TABLE IF NOT EXISTS splitstream.dead_letters
+CREATE TABLE IF NOT EXISTS oriel.dead_letters
 (
     project_id    LowCardinality(String),
     failed_at     DateTime64(3, 'UTC'),
@@ -68,7 +68,7 @@ TTL toDateTime(failed_at) + INTERVAL 30 DAY;
 
 -- anonymous_id -> user_id, latest link wins, so funnels and retention follow one person across login.
 -- Filled as events arrive; events stored before this table existed are not linked.
-CREATE TABLE IF NOT EXISTS splitstream.identities
+CREATE TABLE IF NOT EXISTS oriel.identities
 (
     project_id   LowCardinality(String),
     anonymous_id String,
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS splitstream.identities
 ENGINE = ReplacingMergeTree(seen_at)
 ORDER BY (project_id, anonymous_id);
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS splitstream.identities_mv TO splitstream.identities AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.identities_mv TO oriel.identities AS
 SELECT project_id, anonymous_id, user_id, timestamp AS seen_at
-FROM splitstream.raw_events
+FROM oriel.raw_events
 WHERE anonymous_id != '' AND user_id != '';

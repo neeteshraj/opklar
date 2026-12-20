@@ -1,0 +1,11 @@
+Oriel is starting. Each pod first runs setup (topics, schema, API keys).
+
+Ingestion (REST, OTLP/HTTP at /v1/logs): http://{{ include "oriel.fullname" . }}-ingestion-api:{{ .Values.ingestionApi.service.httpPort }}
+Ingestion (gRPC, OTLP/gRPC):            {{ include "oriel.fullname" . }}-ingestion-api:{{ .Values.ingestionApi.service.grpcPort }}
+Console and queries:                    http://{{ include "oriel.fullname" . }}-query-api:{{ .Values.queryApi.service.port }}
+
+Both APIs speak plain HTTP and gRPC: put TLS in front of them (an Ingress or a mesh) before exposing them.
+{{- if gt (int .Values.streamWorker.replicas) (int .Values.kafka.partitions) }}
+
+WARNING: streamWorker.replicas ({{ .Values.streamWorker.replicas }}) is above kafka.partitions ({{ .Values.kafka.partitions }}); the extra workers will sit idle.
+{{- end }}

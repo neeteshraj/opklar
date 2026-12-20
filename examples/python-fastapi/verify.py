@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from splitstream import SplitStream, bucket, murmur3
+from oriel import Oriel, bucket, murmur3
 
 vectors = json.loads((Path(__file__).parents[2] / "contracts/bucketing-vectors.json").read_text())["vectors"]
 for v in vectors:
@@ -13,11 +13,11 @@ print(f"python: {len(vectors)} vectors ok")
 
 
 async def send() -> None:
-    async with SplitStream(os.environ["SPLITSTREAM_URL"], "dev-ingest-key") as client:
+    async with Oriel(os.environ["ORIEL_URL"], "dev-ingest-key") as client:
         client.track("example_python", anonymous_id="example", properties={"ok": True})
 
 
-if os.getenv("SPLITSTREAM_URL"):
+if os.getenv("ORIEL_URL"):
     from fastapi.testclient import TestClient
 
     from main import app

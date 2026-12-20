@@ -1,8 +1,8 @@
-{{- define "splitstream.fullname" -}}
+{{- define "oriel.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}{{ .Release.Name | trunc 63 | trimSuffix "-" }}{{- else -}}{{ printf "%s-%s" .Release.Name .Chart.Name | trunc 63 | trimSuffix "-" }}{{- end -}}
 {{- end -}}
 
-{{- define "splitstream.labels" -}}
+{{- define "oriel.labels" -}}
 app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
@@ -10,22 +10,22 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{- define "splitstream.secretName" -}}
-{{- .Values.existingSecret | default (include "splitstream.fullname" .) -}}
+{{- define "oriel.secretName" -}}
+{{- .Values.existingSecret | default (include "oriel.fullname" .) -}}
 {{- end -}}
 
-{{- define "splitstream.image" -}}
+{{- define "oriel.image" -}}
 {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
 {{- end -}}
 
 {{/* Environment shared by every container. */}}
-{{- define "splitstream.env" -}}
+{{- define "oriel.env" -}}
 - name: KAFKA_BROKERS
   value: {{ required "kafka.brokers is required" .Values.kafka.brokers | quote }}
 - name: CLICKHOUSE_URL
-  valueFrom: { secretKeyRef: { name: {{ include "splitstream.secretName" . }}, key: CLICKHOUSE_URL } }
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: CLICKHOUSE_URL } }
 - name: REDIS_URL
-  valueFrom: { secretKeyRef: { name: {{ include "splitstream.secretName" . }}, key: REDIS_URL } }
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: REDIS_URL } }
 {{- if .Values.otel.endpoint }}
 - name: OTEL_EXPORTER_OTLP_ENDPOINT
   value: {{ .Values.otel.endpoint | quote }}

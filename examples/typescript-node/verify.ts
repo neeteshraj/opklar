@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { bucket, murmur3, SplitStream } from './splitstream.ts'
+import { bucket, murmur3, Oriel } from './oriel.ts'
 
 const { vectors } = JSON.parse(readFileSync(new URL('../../contracts/bucketing-vectors.json', import.meta.url), 'utf8'))
 for (const v of vectors) {
@@ -9,8 +9,8 @@ for (const v of vectors) {
 }
 console.log(`typescript: ${vectors.length} vectors ok`)
 
-if (process.env.SPLITSTREAM_URL) {
-  const client = new SplitStream(process.env.SPLITSTREAM_URL, 'dev-ingest-key')
+if (process.env.ORIEL_URL) {
+  const client = new Oriel(process.env.ORIEL_URL, 'dev-ingest-key')
   client.track({ event_name: 'example_typescript', anonymous_id: 'example', properties: { ok: true } })
   await client.flush()
 }

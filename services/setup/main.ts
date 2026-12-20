@@ -34,7 +34,7 @@ async function topics() {
 }
 
 async function schema() {
-  // The URL usually names the splitstream database, which this step creates: connect without it.
+  // The URL usually names the oriel database, which this step creates: connect without it.
   const url = new URL(env('CLICKHOUSE_URL'))
   url.pathname = '/'
   const clickhouse = createClient({ url })

@@ -1,4 +1,4 @@
-# SplitStream console
+# Oriel console
 
 The web console, served by the query API at `/console/`. Next.js 16, Tailwind CSS 4 and shadcn/ui, built as a static export: there is no Next.js server to run.
 

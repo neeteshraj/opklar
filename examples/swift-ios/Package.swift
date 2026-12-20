@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "SplitStream",
+    name: "Oriel",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "SplitStream", targets: ["SplitStream"])],
+    products: [.library(name: "Oriel", targets: ["Oriel"])],
     targets: [
-        .target(name: "SplitStream"),
-        .executableTarget(name: "verify", dependencies: ["SplitStream"]),
+        .target(name: "Oriel"),
+        .executableTarget(name: "verify", dependencies: ["Oriel"]),
     ]
 )

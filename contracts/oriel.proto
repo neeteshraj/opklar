@@ -1,17 +1,17 @@
 syntax = "proto3";
 
-package splitstream.v1;
+package oriel.v1;
 
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option csharp_namespace = "SplitStream.V1";
-option go_package = "splitstream/v1;splitstreamv1";
+option csharp_namespace = "Oriel.V1";
+option go_package = "oriel/v1;orielv1";
 option java_multiple_files = true;
-option java_package = "io.splitstream.v1";
+option java_package = "io.oriel.v1";
 
 // Send the API key as `x-api-key` metadata. W3C `traceparent` metadata is honoured.
-service SplitStream {
+service Oriel {
   // Safe to retry with the same event_ids on UNAVAILABLE and RESOURCE_EXHAUSTED.
   rpc IngestBatch(IngestBatchRequest) returns (IngestBatchResponse);
 }

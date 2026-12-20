@@ -7,7 +7,7 @@
 There are two kinds of thing to look at, and they have different audiences:
 
 1. **The data**: events, funnels, retention, experiments and failed events. Product and engineering teams look at this.
-2. **SplitStream's own health**: latency, consumer lag, errors and traces. The people who operate it look at this.
+2. **Oriel's own health**: latency, consumer lag, errors and traces. The people who operate it look at this.
 
 ## Decision
 
@@ -17,7 +17,7 @@ The first version was three plain files with no framework. It worked, but it did
 
 Security does not regress. Each HTML page is served with a content security policy that allows that page's own inline scripts by hash and nothing else (`services/query-api/console-csp.ts`). Data from events is always rendered as text.
 
-**For SplitStream's health, keep standard tools and make them optional.** All three services emit OpenTelemetry, so teams can send it to whatever they already run. In Docker Compose, Grafana, Prometheus, Jaeger and the Collector start only with `make up OBSERVABILITY=1`.
+**For Oriel's health, keep standard tools and make them optional.** All three services emit OpenTelemetry, so teams can send it to whatever they already run. In Docker Compose, Grafana, Prometheus, Jaeger and the Collector start only with `make up OBSERVABILITY=1`.
 
 ## Consequences
 

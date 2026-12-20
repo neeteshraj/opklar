@@ -1,5 +1,5 @@
 name: Release image
-# Publishes the image the Helm chart runs: ghcr.io/<owner>/splitstream:<chart appVersion> on a v* tag, :main on main.
+# Publishes the image the Helm chart runs: ghcr.io/<owner>/oriel:<chart appVersion> on a v* tag, :main on main.
 on:
   push:
     branches: [main]
