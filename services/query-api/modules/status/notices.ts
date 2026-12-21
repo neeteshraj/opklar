@@ -29,11 +29,14 @@ export function sortNotices(notices: Notice[], now: number) {
   }
 }
 
-/** A component's state: its check down wins; then maintenance under way; then an open incident naming it. */
+/**
+ * A component's state: planned maintenance under way wins (failures are expected then, and the public should
+ * read maintenance, not an outage); then its check down; then an open incident naming it.
+ */
 export function componentStatus(check: 'up' | 'down' | 'unknown', checkId: string, notices: Notice[], now: number): ComponentStatus {
-  if (check === 'down') return 'down'
   const active = notices.filter((n) => n.components.includes(checkId) && isActive(n, now))
   if (active.some((n) => n.kind === 'maintenance')) return 'maintenance'
+  if (check === 'down') return 'down'
   if (active.some((n) => n.kind === 'incident')) return 'degraded'
   return check
 }
