@@ -47,7 +47,7 @@ export function PreferencesPage() {
   return (
     <>
       <PageBar title="Preferences" />
-      <div className="mx-auto grid w-full max-w-5xl gap-10 px-6 py-8">
+      <div className="grid w-full gap-8 px-6 py-8 lg:px-10">
         <header className="flex flex-wrap items-end justify-between gap-6">
           <div className="grid gap-2">
             <h1 className="text-[26px] font-semibold tracking-tight">Make the console yours</h1>
@@ -56,6 +56,8 @@ export function PreferencesPage() {
           <LiveClock zone={p.timezone ?? browserZone} hour12={hour12} />
         </header>
 
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+        <div className="grid gap-6">
         <Section title="Appearance" text="How the console looks: its colours, and how much it fits on a screen.">
           <Choice label="Theme">
             <div className="grid grid-cols-3 gap-3">
@@ -124,6 +126,8 @@ export function PreferencesPage() {
           </Choice>
         </Section>
 
+ </div>
+        <div className="grid gap-6">
         <Section title="Time" text="Every time, table and chart axis follows these.">
           <Choice label="Time zone" hint={`Shown everywhere: ${zoneNow(p.timezone ?? browserZone, hour12)} now.`}>
             <ZonePicker value={p.timezone ?? null} hour12={hour12} onChange={(timezone) => set({ timezone })} />
@@ -175,7 +179,7 @@ export function PreferencesPage() {
               {PAGES.map(([path, label, Icon], i) => {
                 const on = i === 0 ? !p.home || p.home === path : p.home === path
                 return (
-                  <button key={path} type="button" aria-pressed={on} onClick={() => set({ home: i === 0 ? null : path })} className={cn('flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40', on && 'border-primary bg-primary/5 ring-1 ring-primary')}>
+                  <button key={path} type="button" aria-pressed={on} onClick={() => set({ home: i === 0 ? null : path })} className={cn('flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40', on && 'border-primary bg-primary/5 ring-1 ring-primary')}>
                     <Icon className={cn('size-4', on ? 'text-primary' : 'text-faint')} />
                     {label}
                   </button>
@@ -201,7 +205,7 @@ export function PreferencesPage() {
                 <Switch on={!!p.wrap_logs} onChange={(v) => set({ wrap_logs: v })} label="Wrap long log lines" />
                 {p.wrap_logs ? 'Wrapped, in full' : 'Cut at the edge'}
               </div>
-              <div className="num rounded-lg border bg-card px-3 py-2.5 text-[11.5px] leading-relaxed">
+              <div className="num rounded-lg border bg-background px-3 py-2.5 text-[11.5px] leading-relaxed">
                 <span className="text-faint">10:42:07 </span>
                 <span className="text-error">ERROR </span>
                 <span className={cn('text-muted-foreground', p.wrap_logs ? 'break-words' : 'block truncate')}>payments · card declined for order o-9930: issuer returned insufficient_funds after 2 retries; customer u_42 notified by email, order held</span>
@@ -209,6 +213,8 @@ export function PreferencesPage() {
             </div>
           </Choice>
         </Section>
+        </div>
+        </div>
       </div>
     </>
   )
@@ -217,12 +223,12 @@ export function PreferencesPage() {
 /** A settings group: its name and purpose on the left, its choices on the right. */
 function Section({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return (
-    <section className="grid gap-6 border-t pt-8 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
-      <div className="grid content-start gap-1.5">
+    <section className="grid min-w-0 content-start rounded-xl border bg-card">
+      <div className="grid gap-1 border-b px-6 py-4">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         <p className="text-[12.5px] text-muted-foreground">{text}</p>
       </div>
-      <div className="grid gap-7">{children}</div>
+      <div className="grid gap-7 p-6">{children}</div>
     </section>
   )
 }
@@ -243,7 +249,7 @@ function Choice({ label, hint, children }: { label: string; hint?: string; child
 function Tile({ on, onClick, label, children }: { on: boolean; onClick: () => void; label: string; children: ReactNode }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} className="group grid gap-2 text-left">
-      <span className={cn('grid h-24 place-items-center overflow-hidden rounded-lg border bg-card transition-all group-hover:border-primary/40', on && 'border-primary ring-2 ring-primary/30')}>{children}</span>
+      <span className={cn('grid h-24 place-items-center overflow-hidden rounded-lg border bg-background transition-all group-hover:border-primary/40', on && 'border-primary ring-2 ring-primary/30')}>{children}</span>
       <span className={cn('flex items-center gap-2 text-[12.5px]', on ? 'text-foreground' : 'text-muted-foreground')}>
         <i className={cn('grid size-3.5 place-items-center rounded-full border', on && 'border-primary bg-primary')}>{on && <i className="size-1.5 rounded-full bg-white" />}</i>
         {label}
@@ -305,7 +311,7 @@ function ZonePicker({ value, hour12, onChange }: { value: string | null; hour12:
     )
   }
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-hidden rounded-lg border bg-background">
       <label className="relative block border-b">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-faint" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a city or zone" aria-label="Find a time zone" className="h-10 rounded-none border-0 bg-transparent pl-8 text-[13px] shadow-none focus-visible:ring-0" />

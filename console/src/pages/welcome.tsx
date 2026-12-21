@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, ArrowRight, Check, Plus, Search, Trash2 } from '@/components/icons'
+import { ArrowLeft, ArrowRight, BellRing, Check, LayoutDashboard, LayoutGrid, type LucideIcon, Plus, ScrollText, Search, ShieldCheck, Ship, Trash2, Waypoints } from '@/components/icons'
 import { CodeBlock, Secret } from '@/components/setup'
 import { Logo } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -11,19 +11,25 @@ import { api } from '@/lib/api'
 import { compact } from '@/lib/format'
 import { type ComingFrom, usePreferences, useSavePreferences, type Watch } from '@/lib/preferences'
 import { type FreshKey, takeFreshKeys, useCurrentProject } from '@/lib/session'
+import { logoOf } from '@/lib/logos'
 import { CATEGORIES, type Category, SOURCES, type Source } from '@/lib/sources'
 import { cn } from '@/lib/utils'
 
 type Config = { ingest_url: string; grpc_url: string }
 type Usage = { days: { day: string; spans: number; logs: number; metric_points: number; events: number }[]; services: { spans: { service: string; count: number }[]; logs: { service: string; count: number }[] } }
 
-const STEPS = ['Your project', 'Connect data', 'Invite your team', 'Ready'] as const
+const STEPS = [
+  { label: 'Your project', detail: 'Name it, and say what you want to see' },
+  { label: 'Connect data', detail: 'Follow one guide and watch data arrive' },
+  { label: 'Invite your team', detail: 'One-use links, each with a role' },
+  { label: 'Ready', detail: 'Into the console' },
+] as const
 
-const WATCH: { value: Watch; title: string; detail: string }[] = [
-  { value: 'services', title: 'Services and requests', detail: 'Traces, latency, errors, and what calls what.' },
-  { value: 'logs', title: 'Logs', detail: 'Search, patterns, live tail, linked to their traces.' },
-  { value: 'infrastructure', title: 'Kubernetes and hosts', detail: 'Nodes, pods, deployments, machines, events.' },
-  { value: 'product', title: 'Product analytics', detail: 'Events, funnels and retention, beside the telemetry.' },
+const WATCH: { value: Watch; title: string; detail: string; icon: LucideIcon }[] = [
+  { value: 'services', title: 'Services and requests', detail: 'Traces, latency, errors, and what calls what.', icon: Waypoints },
+  { value: 'logs', title: 'Logs', detail: 'Search, patterns, live tail, linked to their traces.', icon: ScrollText },
+  { value: 'infrastructure', title: 'Kubernetes and hosts', detail: 'Nodes, pods, deployments, machines, events.', icon: Ship },
+  { value: 'product', title: 'Product analytics', detail: 'Events, funnels and retention, beside the telemetry.', icon: LayoutGrid },
 ]
 
 const FROM: { value: ComingFrom; label: string }[] = [
@@ -60,61 +66,71 @@ export function WelcomePage() {
   const prefs = usePreferences()
   const save = useSavePreferences()
   const [step, setStep] = useState(0)
-  const finish = async () => {
+  const finish = async (to = '/overview') => {
     await save({ onboarded: true }).catch(() => {})
-    navigate({ to: '/overview' })
+    navigate({ to })
   }
 
   return (
-    <div className="relative min-h-svh overflow-hidden bg-background">
-      <header className="relative flex h-14 items-center gap-2 px-6">
-        <Logo className="size-6" />
-        <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
-        <button type="button" onClick={finish} className="ml-auto text-[12.5px] text-muted-foreground hover:text-foreground">
-          Skip setup
-        </button>
-      </header>
-      <div className="relative mx-auto w-full max-w-4xl px-6 pb-16">
-        <Progress step={step} onPick={(i) => i < step && setStep(i)} />
+    <div className="grid min-h-svh bg-background lg:grid-cols-[300px_minmax(0,1fr)]">
+      <aside className="hidden border-r bg-card/50 lg:sticky lg:top-0 lg:flex lg:h-svh lg:flex-col lg:px-7 lg:py-7">
+        <div className="flex items-center gap-2">
+          <Logo className="size-6" />
+          <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
+        </div>
+        <ol className="mt-12 grid gap-1" aria-label="Setup steps">
+          {STEPS.map((s, i) => (
+            <li key={s.label}>
+              <button type="button" onClick={() => i < step && setStep(i)} disabled={i >= step} aria-current={i === step ? 'step' : undefined} className={cn('grid w-full grid-cols-[28px_minmax(0,1fr)] gap-3 rounded-lg px-2 py-2.5 text-left disabled:cursor-default', i < step && 'hover:bg-secondary', i === step && 'bg-secondary')}>
+                <span className={cn('num grid size-7 place-items-center rounded-full border text-[12px]', i < step && 'border-primary/60 text-primary', i === step && 'border-primary bg-primary text-primary-foreground', i > step && 'text-faint')}>
+                  {i < step ? <Check className="size-3.5" /> : i + 1}
+                </span>
+                <span className="grid gap-0.5">
+                  <span className={cn('text-[13px] font-medium', i > step && 'text-muted-foreground')}>{s.label}</span>
+                  <span className="text-[11.5px] text-faint">{s.detail}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-auto grid gap-3">
+          <div className="flex gap-2.5 rounded-lg border bg-background p-3 text-[11.5px] text-muted-foreground">
+            <ShieldCheck className="mt-0.5 size-4 text-primary" />
+            <span>Self-hosted: everything you send stays on this server, in your own ClickHouse.</span>
+          </div>
+          <button type="button" onClick={() => finish()} className="text-left text-[12.5px] text-muted-foreground hover:text-foreground">
+            Skip setup and open the console
+          </button>
+        </div>
+      </aside>
+      <main className="min-w-0 px-6 pt-6 pb-16 sm:px-10 xl:px-16 xl:pt-14">
+        <div className="mb-8 flex items-center gap-2 lg:hidden">
+          <Logo className="size-6" />
+          <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
+          <span className="num ml-auto text-[12px] text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
+          <button type="button" onClick={() => finish()} className="ml-3 text-[12.5px] text-muted-foreground hover:text-foreground">Skip</button>
+        </div>
         {step === 0 && <ProjectStep project={project} prefs={prefs} save={save} onNext={() => setStep(1)} />}
         {step === 1 && <ConnectStep projectId={project?.id} watch={prefs.watch ?? []} from={prefs.coming_from} keys={freshKeys} onBack={() => setStep(0)} onNext={() => setStep(2)} />}
         {step === 2 && <TeamStep projectId={project?.id} onBack={() => setStep(1)} onNext={() => setStep(3)} />}
         {step === 3 && <ReadyStep onDone={finish} />}
-      </div>
+      </main>
     </div>
-  )
-}
-
-function Progress({ step, onPick }: { step: number; onPick: (i: number) => void }) {
-  return (
-    <ol className="mt-6 mb-10 grid grid-cols-4 gap-3" aria-label="Setup steps">
-      {STEPS.map((label, i) => (
-        <li key={label}>
-          <button type="button" onClick={() => onPick(i)} disabled={i >= step} aria-current={i === step ? 'step' : undefined} className="grid w-full gap-2 text-left disabled:cursor-default">
-            <span className={cn('h-1 rounded-full bg-border transition-colors', i < step && 'bg-primary/60', i === step && 'bg-primary')} />
-            <span className={cn('flex items-center gap-1.5 text-[12px]', i === step ? 'text-foreground' : 'text-faint')}>
-              {i < step ? <Check className="size-3 text-primary" /> : <span className="num text-[11px]">{i + 1}</span>}
-              {label}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ol>
   )
 }
 
 function Heading({ title, lead }: { title: string; lead: ReactNode }) {
   return (
-    <div className="mb-8">
-      <h1 className="text-[28px] font-semibold tracking-[-0.03em]">{title}</h1>
-      <p className="mt-2 max-w-2xl text-[14px] text-muted-foreground">{lead}</p>
+    <div className="mb-10">
+      <h1 className="text-[32px] font-semibold tracking-[-0.03em]">{title}</h1>
+      <p className="mt-2 max-w-3xl text-[14.5px] text-muted-foreground">{lead}</p>
     </div>
   )
 }
 
 function Footer({ onBack, onNext, next = 'Continue', busy, disabled }: { onBack?: () => void; onNext: () => void; next?: string; busy?: boolean; disabled?: boolean }) {
   return (
-    <div className="mt-10 flex items-center gap-3">
+    <div className="mt-12 flex items-center gap-3 border-t pt-6">
       {onBack && (
         <Button variant="ghost" onClick={onBack} className="gap-1.5">
           <ArrowLeft className="size-3.5" /> Back
@@ -154,9 +170,9 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
   return (
     <section>
       <Heading title="Welcome to Oriel" lead="A few questions so the next steps fit what you run. Everything here can be changed later." />
-      <div className="grid gap-8">
+      <div className="grid gap-10">
         {canRename && (
-          <label className="grid max-w-md gap-2">
+          <label className="grid max-w-xl gap-2">
             <span className="text-[13px] font-medium">Name this project</span>
             <span className="text-[12.5px] text-muted-foreground">One project per product or environment: its data, keys and team are its own.</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Checkout (production)" maxLength={80} className="h-9" />
@@ -164,7 +180,7 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
         )}
         <fieldset className="grid gap-3">
           <legend className="mb-1 text-[13px] font-medium">What do you want to see?</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {WATCH.map((w) => {
               const on = watch.includes(w.value)
               return (
@@ -173,11 +189,14 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
                   type="button"
                   aria-pressed={on}
                   onClick={() => setWatch(on ? watch.filter((x) => x !== w.value) : [...watch, w.value])}
-                  className={cn('group flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-colors hover:border-input', on && 'border-primary/60 bg-accent/60 hover:border-primary/60')}
+                  className={cn('group relative grid content-start gap-4 rounded-xl border bg-card p-5 text-left transition-colors hover:border-input', on && 'border-primary/60 bg-accent/60 hover:border-primary/60')}
                 >
-                  <span className={cn('mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border', on && 'border-primary bg-primary text-primary-foreground')}>{on && <Check className="size-3" />}</span>
-                  <span className="grid gap-0.5">
-                    <span className="text-[13.5px] font-medium">{w.title}</span>
+                  <span className={cn('grid size-10 place-items-center rounded-lg border bg-background text-muted-foreground', on && 'border-primary/40 text-primary')}>
+                    <w.icon className="size-5" />
+                  </span>
+                  <span className={cn('absolute top-5 right-5 grid size-4 place-items-center rounded-[4px] border', on && 'border-primary bg-primary text-primary-foreground')}>{on && <Check className="size-3" />}</span>
+                  <span className="grid gap-1">
+                    <span className="text-[14px] font-medium">{w.title}</span>
                     <span className="text-[12.5px] text-muted-foreground">{w.detail}</span>
                   </span>
                 </button>
@@ -187,19 +206,23 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
         </fieldset>
         <fieldset className="grid gap-3">
           <legend className="mb-1 text-[13px] font-medium">What do you use today?</legend>
-          <div className="flex flex-wrap gap-2" role="radiogroup">
-            {FROM.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                role="radio"
-                aria-checked={from === f.value}
-                onClick={() => setFrom(f.value)}
-                className={cn('h-8 rounded-full border bg-card px-3.5 text-[12.5px] text-muted-foreground transition-colors hover:border-input hover:text-foreground', from === f.value && 'border-primary/60 bg-accent/60 text-foreground')}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5" role="radiogroup">
+            {FROM.map((f) => {
+              const logo = logoOf(`from-${f.value}`)
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={from === f.value}
+                  onClick={() => setFrom(f.value)}
+                  className={cn('flex h-14 items-center gap-3 rounded-xl border bg-card px-3.5 text-left text-[13px] text-muted-foreground transition-colors hover:border-input hover:text-foreground', from === f.value && 'border-primary/60 bg-accent/60 text-foreground')}
+                >
+                  {logo ? <LogoTile src={logo} size="size-8" /> : <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-[12px] font-semibold text-faint">{f.value === 'none' ? '—' : f.label[0]}</span>}
+                  <span className="truncate">{f.label}</span>
+                </button>
+              )
+            })}
           </div>
           {from && MOVING[from] && <p className="text-[12.5px] text-muted-foreground">{MOVING[from]}</p>}
         </fieldset>
@@ -264,30 +287,33 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
           </Button>
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <div className="grid content-start gap-3">
-          <label className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sources" aria-label="Search sources" className="h-8 pl-8" />
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {(['All', ...CATEGORIES] as const).map((c) => (
-              <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={cn('h-6 rounded-full border px-2.5 text-[11.5px] text-muted-foreground hover:text-foreground', category === c && 'border-primary/60 bg-accent/60 text-foreground')}>
-                {c}
-              </button>
-            ))}
+      <Arrival />
+      <div className="mt-8 grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
+        <div className="grid min-w-0 content-start gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sources" aria-label="Search sources" className="h-9 pl-8" />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {(['All', ...CATEGORIES] as const).map((c) => (
+                <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={cn('h-7 rounded-full border px-3 text-[12px] text-muted-foreground hover:text-foreground', category === c && 'border-primary/60 bg-accent/60 text-foreground')}>
+                  {c}
+                </button>
+              ))}
+            </div>
           </div>
-          <ul className="grid gap-1.5" aria-label="Sources">
+          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3" aria-label="Sources">
             {shown.map((s) => (
               <li key={s.id}>
-                <button type="button" aria-pressed={picked.id === s.id} onClick={() => setPicked(s)} className={cn('flex w-full items-center gap-3 rounded-lg border border-transparent p-2 text-left hover:bg-card', picked.id === s.id && 'border-border bg-card')}>
-                  <Mark source={s} />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-[13px] font-medium">
-                      {s.label}
-                      {suggested.has(s.id) && s.id !== 'curl' && <span className="text-[10.5px] font-normal text-primary">suggested</span>}
+                <button type="button" aria-pressed={picked.id === s.id} onClick={() => setPicked(s)} className={cn('flex h-full w-full items-center gap-3.5 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-input', picked.id === s.id && 'border-primary/60 bg-accent/60 hover:border-primary/60')}>
+                  <Mark source={s} size="size-11" />
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="truncate text-[13.5px] font-medium">{s.label}</span>
+                    <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-faint">
+                      {suggested.has(s.id) && s.id !== 'curl' && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-[10.5px] text-primary">suggested</span>}
+                      <span className="truncate">{s.signals.join(' · ')}</span>
                     </span>
-                    <span className="truncate text-[11.5px] text-faint">{s.signals.join(' · ')}</span>
                   </span>
                 </button>
               </li>
@@ -295,17 +321,29 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
             {shown.length === 0 && <li className="p-2 text-[12.5px] text-faint">Nothing by that name yet: any OpenTelemetry SDK works with the Node.js steps' variables.</li>}
           </ul>
         </div>
-        <Guide source={picked} target={target} />
+        <div className="min-w-0 xl:sticky xl:top-6">
+          <Guide source={picked} target={target} />
+        </div>
       </div>
-      <Arrival />
       <Footer onBack={onBack} onNext={onNext} />
     </section>
   )
 }
 
-function Mark({ source, size = 'size-8' }: { source: Source; size?: string }) {
+/** A brand's logo on a light tile, so dark marks (Rust, Linux, curl) read in either theme. */
+function LogoTile({ src, size }: { src: string; size: string }) {
   return (
-    <span className={cn('num grid shrink-0 place-items-center rounded-md text-[11px] font-semibold text-white', size)} style={{ background: source.tint }} aria-hidden>
+    <span className={cn('grid shrink-0 place-items-center rounded-lg bg-white ring-1 ring-black/5', size)} aria-hidden>
+      <img src={src} alt="" className="size-[66%] object-contain" />
+    </span>
+  )
+}
+
+function Mark({ source, size = 'size-8' }: { source: Source; size?: string }) {
+  const logo = logoOf(source.id)
+  if (logo) return <LogoTile src={logo} size={size} />
+  return (
+    <span className={cn('num grid shrink-0 place-items-center rounded-lg text-[12px] font-semibold text-white', size)} style={{ background: source.tint }} aria-hidden>
       {source.mark}
     </span>
   )
@@ -313,11 +351,11 @@ function Mark({ source, size = 'size-8' }: { source: Source; size?: string }) {
 
 function Guide({ source, target }: { source: Source; target: Parameters<Source['steps']>[0] }) {
   return (
-    <article className="min-w-0 rounded-xl border bg-card p-5">
-      <div className="mb-5 flex items-start gap-3">
-        <Mark source={source} size="size-10" />
-        <div>
-          <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{source.label}</h2>
+    <article className="min-w-0 rounded-xl border bg-card p-6">
+      <div className="mb-6 flex items-start gap-4 border-b pb-5">
+        <Mark source={source} size="size-12" />
+        <div className="grid gap-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{source.label}</h2>
           <p className="text-[12.5px] text-muted-foreground">{source.blurb}</p>
         </div>
       </div>
@@ -351,7 +389,7 @@ function Arrival() {
   ]
   const any = rows.some((r) => r.n > 0)
   return (
-    <div role="status" aria-live="polite" className="mt-6 rounded-xl border bg-card p-4">
+    <div role="status" aria-live="polite" className="rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center gap-2 text-[13px] font-medium">
         {any ? <span className="size-2 rounded-full bg-ok" /> : <span className="size-2 animate-pulse rounded-full bg-primary" />}
         {any ? 'Data is arriving' : 'Waiting for your first data…'}
@@ -398,13 +436,14 @@ function TeamStep({ projectId, onBack, onNext }: { projectId?: string; onBack: (
   return (
     <section>
       <Heading title="Bring your team" lead="Each person gets a one-use link for their address, with the role you choose. Viewers read; editors build dashboards and alerts; admins also manage keys and people." />
-      <div className="grid gap-2 rounded-xl border bg-card p-5">
-        <div className="grid grid-cols-[minmax(0,1fr)_140px_32px] gap-2 text-[12px] text-faint">
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid gap-2 rounded-xl border bg-card p-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_160px_36px] gap-2 text-[12px] text-faint">
           <span>Email address</span>
           <span>Role</span>
         </div>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,1fr)_140px_32px] gap-2">
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_160px_36px] gap-2">
             <Input type="email" value={r.email} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} placeholder="teammate@company.com" aria-label={`Email address ${i + 1}`} className="h-9" />
             <select aria-label={`Role ${i + 1}`} value={r.role} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} className="h-9 rounded-md border bg-background px-2 text-[13px]">
               {ROLES.map((o) => (
@@ -420,6 +459,21 @@ function TeamStep({ projectId, onBack, onNext }: { projectId?: string; onBack: (
           <Plus className="size-3.5" /> Add another
         </button>
       </div>
+      <aside className="grid gap-2 rounded-xl border bg-card p-6" aria-label="What each role may do">
+        <h2 className="mb-1 text-[13px] font-medium">What each role may do</h2>
+        {[
+          { role: 'Viewer', text: 'Reads everything in the project: traces, logs, dashboards, alerts. Changes nothing.' },
+          { role: 'Editor', text: 'Also builds dashboards, alerts, SLOs and views, triages exceptions and uploads source maps.' },
+          { role: 'Admin', text: 'Also manages API keys, members, roles and the audit trail.' },
+        ].map((r) => (
+          <div key={r.role} className="grid gap-0.5 rounded-lg border bg-background px-3.5 py-3">
+            <span className="text-[13px] font-medium">{r.role}</span>
+            <span className="text-[12px] text-muted-foreground">{r.text}</span>
+          </div>
+        ))}
+        <p className="mt-1 text-[11.5px] text-faint">Custom roles can be made later under Settings, Roles and access.</p>
+      </aside>
+      </div>
       <Footer onBack={onBack} onNext={send} busy={busy} next={filled.length ? `Send ${filled.length === 1 ? 'invitation' : `${filled.length} invitations`}` : 'Skip for now'} />
     </section>
   )
@@ -427,19 +481,42 @@ function TeamStep({ projectId, onBack, onNext }: { projectId?: string; onBack: (
 
 // ---------- 4: ready ----------
 
-function ReadyStep({ onDone }: { onDone: () => void }) {
+const NEXT: { to: string; title: string; text: string; icon: LucideIcon }[] = [
+  { to: '/overview', title: 'Overview', text: 'Services, errors and latency at a glance, filling in as data arrives.', icon: LayoutGrid },
+  { to: '/dashboards', title: 'Dashboards', text: 'Build your own from traces, logs and metrics, or start from a template.', icon: LayoutDashboard },
+  { to: '/alerts', title: 'Alerts', text: 'Be told when error rates, latency or a log pattern cross a line.', icon: BellRing },
+]
+
+function ReadyStep({ onDone }: { onDone: (to?: string) => void }) {
   return (
-    <section className="grid justify-items-center py-10 text-center">
-      <div className="relative mb-6">
-        <Logo className="relative size-16" />
+    <section>
+      <div className="mb-10 flex items-center gap-5">
+        <Logo className="size-14" />
+        <div>
+          <h1 className="text-[32px] font-semibold tracking-[-0.03em]">You're set</h1>
+          <p className="mt-1 max-w-3xl text-[14.5px] text-muted-foreground">A short checklist on the overview covers what is left, ticking itself off as you go. Or start somewhere else:</p>
+        </div>
       </div>
-      <h1 className="text-[28px] font-semibold tracking-[-0.03em]">You're set</h1>
-      <p className="mt-2 max-w-md text-[14px] text-muted-foreground">
-        The overview fills in as data arrives. A short checklist there covers what is left: dashboards, alerts and the rest, ticking itself off as you go.
-      </p>
-      <Button onClick={onDone} className="mt-8 h-10 gap-1.5 px-6">
-        Open Oriel <ArrowRight className="size-3.5" />
-      </Button>
+      <div className="grid gap-3 md:grid-cols-3">
+        {NEXT.map((n) => (
+          <button key={n.to} type="button" onClick={() => onDone(n.to)} className="group grid content-start gap-4 rounded-xl border bg-card p-6 text-left transition-colors hover:border-primary/50">
+            <span className="grid size-10 place-items-center rounded-lg border bg-background text-primary">
+              <n.icon className="size-5" />
+            </span>
+            <span className="grid gap-1">
+              <span className="flex items-center gap-1.5 text-[14px] font-medium">
+                {n.title} <ArrowRight className="size-3.5 text-faint transition-transform group-hover:translate-x-0.5" />
+              </span>
+              <span className="text-[12.5px] text-muted-foreground">{n.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-12 flex border-t pt-6">
+        <Button onClick={() => onDone()} className="ml-auto h-9 gap-1.5 px-5">
+          Open Oriel <ArrowRight className="size-3.5" />
+        </Button>
+      </div>
     </section>
   )
 }
