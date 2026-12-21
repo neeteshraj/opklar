@@ -7,7 +7,9 @@ import { Notifier } from '../alerts/notifier.ts'
 import type { Rule } from '../alerts/schema.ts'
 import { UptimeRepository } from './repository.ts'
 import type { Check, CheckSpec, CheckState } from './schema.ts'
-import { advance, type Change } from './state.ts'
+import { advance, type Change, toAnnounce } from './state.ts'
+import { StatusRepository } from '../status/repository.ts'
+import { inMaintenance } from '../status/notices.ts'
 
 /** How often the runner looks for checks that are due; checks run on their own interval within that. */
 const TICK_SECONDS = 15
@@ -17,13 +19,15 @@ const BARS = 48
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
-@Service(UptimeRepository, Notifier)
+@Service(UptimeRepository, Notifier, StatusRepository)
 export class UptimeService extends BaseService<UptimeRepository> {
   private readonly notifier: Notifier
+  private readonly status: StatusRepository
 
-  constructor(repo: UptimeRepository, notifier: Notifier) {
+  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository) {
     super(repo)
     this.notifier = notifier
+    this.status = status
   }
 
   // ---------- running ----------
@@ -57,11 +61,15 @@ export class UptimeService extends BaseService<UptimeRepository> {
     const results = await Promise.all(checks.map((c) => probe(c)))
     await this.repo.record(checks.map((check, i) => ({ check, result: results[i]!, at })))
     const states = await this.repo.states(checks)
+    // Planned maintenance, per project: its checks' outages wait until the window ends.
+    const projects = [...new Set(checks.map((c) => c.project))]
+    const notices = new Map(await Promise.all(projects.map(async (p) => [p, await this.status.notices(p).catch(() => [])] as const)))
     await Promise.all(
       checks.map(async (check, i) => {
-        const { state, changes } = advance(states[i] ?? null, results[i]!, check, at)
+        const moved = advance(states[i] ?? null, results[i]!, check, at)
+        const { state, send } = toAnnounce(moved.state, moved.changes, inMaintenance(notices.get(check.project) ?? [], check.id, at))
         await this.repo.setState(check, state)
-        for (const change of changes) await this.announce(check, change, state, results[i]!.cert_expires_at)
+        for (const change of send) await this.announce(check, change, state, results[i]!.cert_expires_at)
       }),
     )
     return results

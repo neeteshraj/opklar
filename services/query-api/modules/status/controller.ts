@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
-import { pageSchema } from './schema.ts'
+import { noticeSchema, pageSchema, updateSchema } from './schema.ts'
 import { StatusService } from './service.ts'
 
 type ById = FastifyRequest<{ Params: { id: string } }>
@@ -28,6 +28,27 @@ export class StatusPageController extends BaseController<StatusService> {
   @Delete('/:id', { scope: 'alerts:write' })
   async remove(req: ById) {
     await this.service.remove(req.project, req.params.id)
+  }
+
+  @Get('/:id/notices')
+  async notices(req: ById) {
+    return { notices: await this.service.notices(req.project, req.params.id) }
+  }
+
+  /** Declares an incident or plans maintenance, with its first update. */
+  @Post('/:id/notices', { scope: 'alerts:write', status: 201 })
+  createNotice(req: ById) {
+    return this.service.createNotice(req.project, req.params.id, this.parse(noticeSchema, req.body))
+  }
+
+  @Post('/:id/notices/:notice/updates', { scope: 'alerts:write', status: 201 })
+  addUpdate(req: FastifyRequest<{ Params: { id: string; notice: string } }>) {
+    return this.service.addUpdate(req.project, req.params.id, req.params.notice, this.parse(updateSchema, req.body))
+  }
+
+  @Delete('/:id/notices/:notice', { scope: 'alerts:write' })
+  async removeNotice(req: FastifyRequest<{ Params: { id: string; notice: string } }>) {
+    await this.service.removeNotice(req.project, req.params.id, req.params.notice)
   }
 }
 

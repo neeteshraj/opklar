@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
-import { ArrowLeft, Globe, Pencil, Play, Plus, Trash2 } from '@/components/icons'
+import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip, Switch } from '@/components/kit'
 import { Field } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { ago, clock, duration, percent } from '@/lib/format'
 import { useCan } from '@/lib/session'
@@ -185,6 +186,7 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
   const { data } = useApi<{ pages: StatusPage[] }>('/v1/status-pages')
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<{ id?: string; spec: PageSpec } | null>(null)
+  const [noticesFor, setNoticesFor] = useState<StatusPage | null>(null)
   const pages = data?.pages ?? []
   const address = (slug: string) => `${location.origin}/status/${slug}`
   return (
@@ -214,6 +216,9 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
               <span className="text-[12px] text-muted-foreground">{p.components.length} {p.components.length === 1 ? 'component' : 'components'}</span>
               {canEdit && (
                 <span className="ml-auto flex gap-1">
+                  <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setNoticesFor(p)}>
+                    <BellRing className="size-3.5" /> Incidents and maintenance
+                  </Button>
                   <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components } })}>
                     <Pencil className="size-3.5" /> Edit
                   </Button>
@@ -236,6 +241,7 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
         </ul>
       )}
       {editing && <PageDialog id={editing.id} initial={editing.spec} checks={checks} onClose={() => setEditing(null)} />}
+      {noticesFor && <NoticesDialog page={noticesFor} onClose={() => setNoticesFor(null)} />}
     </Panel>
   )
 }
@@ -303,6 +309,171 @@ function PageDialog({ id, initial, checks, onClose }: { id?: string; initial: Pa
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+type IncidentStatus = 'investigating' | 'identified' | 'monitoring' | 'resolved'
+type Notice = {
+  id: string
+  kind: 'incident' | 'maintenance'
+  title: string
+  impact?: 'minor' | 'major'
+  components: string[]
+  starts_at?: string
+  ends_at?: string
+  created_at: string
+  updates: { at: string; status?: IncidentStatus; message: string }[]
+}
+const STATUSES: { value: IncidentStatus; label: string }[] = [
+  { value: 'investigating', label: 'Investigating' },
+  { value: 'identified', label: 'Identified' },
+  { value: 'monitoring', label: 'Monitoring' },
+  { value: 'resolved', label: 'Resolved' },
+]
+const latest = (n: Notice) => [...n.updates].reverse().find((u) => u.status)?.status ?? 'investigating'
+const isOpen = (n: Notice) => (n.kind === 'incident' ? latest(n) !== 'resolved' : Date.parse(n.ends_at!) > Date.now())
+/** A datetime-local value for a time, in the browser's zone. */
+const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+/** What a status page tells the public beyond its checks: incidents with their updates, and planned maintenance. */
+function NoticesDialog({ page, onClose }: { page: StatusPage; onClose: () => void }) {
+  const path = `/v1/status-pages/${page.id}/notices`
+  const { data } = useApi<{ notices: Notice[] }>(path)
+  const queryClient = useQueryClient()
+  const [mode, setMode] = useState<'list' | 'incident' | 'maintenance'>('list')
+  const [busy, setBusy] = useState(false)
+  const names = new Map(page.components.map((c) => [c.check_id, c.name]))
+  const blank = { title: '', impact: 'minor' as 'minor' | 'major', status: 'investigating' as IncidentStatus, message: '', components: [] as string[], starts: localInput(Date.now() + 86_400_000), ends: localInput(Date.now() + 86_400_000 + 3_600_000) }
+  const [form, setForm] = useState(blank)
+  const notices = [...(data?.notices ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.created_at.localeCompare(a.created_at))
+  const refresh = () => queryClient.invalidateQueries({ queryKey: [path] })
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      await refresh()
+      toast.success(done)
+      return true
+    } catch (e) {
+      toast.error((e as Error).message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const create = () =>
+    run(
+      () =>
+        api(path, {}, {
+          method: 'POST',
+          body:
+            mode === 'incident'
+              ? { kind: 'incident', title: form.title, impact: form.impact, status: form.status, message: form.message, components: form.components }
+              : { kind: 'maintenance', title: form.title, message: form.message, components: form.components, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString() },
+        }),
+      mode === 'incident' ? 'Incident posted on the status page' : 'Maintenance scheduled',
+    ).then((ok) => {
+      if (ok) {
+        setForm(blank)
+        setMode('list')
+      }
+    })
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Incidents and maintenance · {page.title}</DialogTitle>
+          <DialogDescription>What you post here shows on the public page at once. During planned maintenance, its checks' outages wait until the window ends before anyone is notified.</DialogDescription>
+        </DialogHeader>
+        {mode === 'list' ? (
+          <div className="grid max-h-[60vh] gap-3 overflow-y-auto pr-1">
+            <div className="flex gap-2">
+              <Button size="sm" className="h-7 gap-1.5" onClick={() => setMode('incident')}><Plus className="size-3.5" /> Declare an incident</Button>
+              <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setMode('maintenance')}><Plus className="size-3.5" /> Plan maintenance</Button>
+            </div>
+            {notices.length === 0 && <p className="py-6 text-center text-[12.5px] text-muted-foreground">Nothing posted yet.</p>}
+            {notices.map((n) => (
+              <NoticeCard key={n.id} notice={n} names={names} busy={busy} onUpdate={(status, message) => run(() => api(`${path}/${n.id}/updates`, {}, { method: 'POST', body: { status, message } }), 'Update posted')} onDelete={() => window.confirm(`Remove “${n.title}” from the page?`) && run(() => api(`${path}/${n.id}`, {}, { method: 'DELETE' }), 'Removed')} />
+            ))}
+          </div>
+        ) : (
+          <div className="grid max-h-[60vh] gap-3 overflow-y-auto pr-1">
+            <Field label="Title">
+              <Input value={form.title} autoFocus maxLength={200} placeholder={mode === 'incident' ? 'Payments are failing for some cards' : 'Database upgrade'} onChange={(e) => setForm({ ...form, title: e.target.value })} className="h-8 text-[12.5px]" />
+            </Field>
+            {mode === 'incident' ? (
+              <div className="flex flex-wrap gap-4">
+                <Field label="Impact"><Segmented label="Impact" value={form.impact} onChange={(impact) => setForm({ ...form, impact })} options={[{ value: 'minor', label: 'Minor: degraded' }, { value: 'major', label: 'Major: outage' }]} /></Field>
+                <Field label="Status"><Segmented label="Status" value={form.status} onChange={(status) => setForm({ ...form, status })} options={STATUSES.filter((s) => s.value !== 'resolved')} /></Field>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Starts (your time)"><Input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+                <Field label="Ends (your time)"><Input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+              </div>
+            )}
+            <Field label="Affected components">
+              <div className="flex flex-wrap gap-1.5">
+                {page.components.map((c) => {
+                  const on = form.components.includes(c.check_id)
+                  return (
+                    <button key={c.check_id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, components: on ? form.components.filter((x) => x !== c.check_id) : [...form.components, c.check_id] })} className={cn('h-7 rounded-full border px-3 text-[12px] text-muted-foreground', on && 'border-primary/60 bg-accent/60 text-foreground')}>
+                      {c.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </Field>
+            <Field label={mode === 'incident' ? 'What is happening' : 'What will happen'}>
+              <Textarea value={form.message} maxLength={2000} rows={4} placeholder={mode === 'incident' ? 'We are looking into failed card payments. Other payment methods work.' : 'The database moves to a new version. Payments may be slow for a few minutes.'} onChange={(e) => setForm({ ...form, message: e.target.value })} className="text-[12.5px]" />
+            </Field>
+          </div>
+        )}
+        {mode !== 'list' && (
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setMode('list')}>Back</Button>
+            <Button onClick={create} disabled={busy || !form.title.trim() || !form.message.trim()}>{mode === 'incident' ? 'Post incident' : 'Schedule maintenance'}</Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function NoticeCard({ notice: n, names, busy, onUpdate, onDelete }: { notice: Notice; names: Map<string, string>; busy: boolean; onUpdate: (status: IncidentStatus | undefined, message: string) => Promise<boolean>; onDelete: () => void }) {
+  const open = isOpen(n)
+  const [status, setStatus] = useState<IncidentStatus>(latest(n) === 'investigating' ? 'identified' : latest(n) === 'identified' ? 'monitoring' : 'resolved')
+  const [message, setMessage] = useState('')
+  const tone = n.kind === 'maintenance' ? 'border-l-[#2f6fd0]' : !open ? 'border-l-ok' : n.impact === 'major' ? 'border-l-error' : 'border-l-warn'
+  const tag = n.kind === 'maintenance' ? (Date.now() < Date.parse(n.starts_at!) ? 'Scheduled' : open ? 'In progress' : 'Completed') : STATUSES.find((s) => s.value === latest(n))?.label
+  return (
+    <div className={cn('grid gap-2 rounded-lg border border-l-4 bg-card px-3.5 py-3', tone)}>
+      <div className="flex items-baseline gap-2">
+        <span className="text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">{tag}</span>
+        <span className="text-[13px] font-medium">{n.title}</span>
+        <Button size="icon" variant="ghost" className="ml-auto size-6 text-faint hover:text-error" aria-label={`Remove ${n.title}`} onClick={onDelete}><Trash2 className="size-3" /></Button>
+      </div>
+      {n.kind === 'maintenance' && <p className="text-[12px] text-muted-foreground">{clock(n.starts_at!)} to {clock(n.ends_at!)}</p>}
+      {n.components.length > 0 && <p className="text-[12px] text-muted-foreground">Affects {n.components.map((c) => names.get(c) ?? 'a removed component').join(', ')}</p>}
+      <ol className="grid gap-1.5 border-t pt-2">
+        {[...n.updates].reverse().map((u) => (
+          <li key={u.at} className="text-[12.5px]">
+            <span className="font-medium">{u.status ? STATUSES.find((s) => s.value === u.status)?.label : 'Update'}</span> <span className="text-faint">{ago(u.at)}</span>
+            <p className="whitespace-pre-wrap text-muted-foreground">{u.message}</p>
+          </li>
+        ))}
+      </ol>
+      {open && (
+        <div className="grid gap-2 border-t pt-2">
+          {n.kind === 'incident' && <Segmented label="New status" value={status} onChange={setStatus} options={STATUSES} />}
+          <div className="flex gap-2">
+            <Input value={message} maxLength={2000} placeholder={n.kind === 'incident' ? 'What changed' : 'An update on the work'} onChange={(e) => setMessage(e.target.value)} className="h-8 flex-1 text-[12.5px]" />
+            <Button size="sm" className="h-8" disabled={busy || !message.trim()} onClick={async () => { if (await onUpdate(n.kind === 'incident' ? status : undefined, message)) setMessage('') }}>Post update</Button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 

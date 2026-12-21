@@ -13,3 +13,41 @@ export const pageSchema = z.object({
 })
 export type PageSpec = z.infer<typeof pageSchema>
 export type Page = PageSpec & { id: string; project: string }
+
+// ---------- incidents and maintenance ----------
+
+export const INCIDENT_STATUSES = ['investigating', 'identified', 'monitoring', 'resolved'] as const
+const message = z.string().trim().min(1).max(2000)
+const components = z.array(z.string().max(64)).max(30).default([])
+const iso = z.iso.datetime({ offset: true })
+
+export const incidentSchema = z.object({
+  kind: z.literal('incident'),
+  title: z.string().trim().min(1).max(200),
+  impact: z.enum(['minor', 'major']),
+  components,
+  status: z.enum(INCIDENT_STATUSES).default('investigating'),
+  message,
+})
+export const maintenanceSchema = z
+  .object({ kind: z.literal('maintenance'), title: z.string().trim().min(1).max(200), components, starts_at: iso, ends_at: iso, message })
+  .refine((m) => Date.parse(m.ends_at) > Date.parse(m.starts_at), { path: ['ends_at'], message: 'must be after the start' })
+  .refine((m) => Date.parse(m.ends_at) - Date.parse(m.starts_at) <= 7 * 86_400_000, { path: ['ends_at'], message: 'a window is at most 7 days' })
+export const noticeSchema = z.discriminatedUnion('kind', [incidentSchema, maintenanceSchema])
+/** A later update: an incident's new status and what is known; a maintenance window only says what is happening. */
+export const updateSchema = z.object({ status: z.enum(INCIDENT_STATUSES).optional(), message })
+
+export type Update = { at: string; status?: (typeof INCIDENT_STATUSES)[number]; message: string }
+export type Notice = {
+  id: string
+  page_id: string
+  kind: 'incident' | 'maintenance'
+  title: string
+  impact?: 'minor' | 'major'
+  components: string[]
+  starts_at?: string
+  ends_at?: string
+  created_at: string
+  /** Oldest first. */
+  updates: Update[]
+}

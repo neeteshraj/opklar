@@ -461,3 +461,16 @@ CREATE TABLE IF NOT EXISTS oriel.status_pages
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
+
+-- Incidents and planned maintenance on status pages, each with its dated updates.
+CREATE TABLE IF NOT EXISTS oriel.status_notices
+(
+    project_id LowCardinality(String),
+    page_id    String,
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, page_id, id);

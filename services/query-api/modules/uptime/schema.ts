@@ -27,4 +27,5 @@ export const checkSchema = z.object({
 export type CheckSpec = z.infer<typeof checkSchema>
 export type Check = CheckSpec & { id: string; project: string }
 /** Where a check stands between probes, kept in Redis. */
-export type CheckState = { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string; cert_warned?: boolean }
+/** held: it went down during planned maintenance, and nobody has been told yet. */
+export type CheckState = { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string; cert_warned?: boolean; held?: boolean }

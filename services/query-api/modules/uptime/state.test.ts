@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProbeResult } from '../../lib/probe.ts'
-import { advance } from './state.ts'
+import { advance, toAnnounce } from './state.ts'
 
 const NOW = Date.parse('2026-12-21T12:00:00Z')
 const pass: ProbeResult = { ok: true, status: 200, duration_ms: 40, error: '', cert_expires_at: '2027-06-01T00:00:00Z' }
@@ -44,4 +44,24 @@ test('certificate warning once, cleared after renewal', () => {
   r = advance(r.state, pass, spec, NOW + 120_000)
   assert.deepEqual(r.changes, ['cert_ok'])
   assert.deepEqual(advance(null, soon, { ...spec, cert_warn_days: 0 }, NOW).changes, [])
+})
+
+test('planned maintenance holds a down, and announces it if it outlasts the window', () => {
+  const down = advance(null, fail, { ...spec, failures: 1 }, NOW)
+  let r = toAnnounce(down.state, down.changes, true)
+  assert.deepEqual(r.send, [], 'held during maintenance')
+  assert.equal(r.state.held, true)
+  // Still down after the window: announced now.
+  const still = advance(r.state, fail, spec, NOW + 60_000)
+  r = toAnnounce(still.state, still.changes, false)
+  assert.deepEqual(r.send, ['down'])
+  assert.equal(r.state.held, false)
+  // Recovered inside the window: nothing at all.
+  const held = toAnnounce(down.state, down.changes, true).state
+  const back = advance(held, pass, spec, NOW + 120_000)
+  r = toAnnounce(back.state, back.changes, true)
+  assert.deepEqual(r.send, [])
+  assert.equal(r.state.held, false)
+  // Outside maintenance, nothing changes.
+  assert.deepEqual(toAnnounce(down.state, down.changes, false).send, ['down'])
 })

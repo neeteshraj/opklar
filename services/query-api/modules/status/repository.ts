@@ -1,7 +1,7 @@
 import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
-import type { Page, PageSpec } from './schema.ts'
+import type { Notice, Page, PageSpec } from './schema.ts'
 
 @Repository(DB)
 export class StatusRepository extends BaseRepository {
@@ -22,6 +22,18 @@ export class StatusRepository extends BaseRepository {
   }
   save(project: string, id: string, spec: PageSpec, deleted = false) {
     return this.insert('status_pages', [{ project_id: project, id, slug: spec.slug, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
+  }
+
+  /** A page's notices, or (no page) every notice of the project, newest first. */
+  async notices(project: string, page?: string): Promise<Notice[]> {
+    const rows = await this.rows<{ spec: string }>(
+      `SELECT spec FROM status_notices FINAL WHERE project_id = {project:String} AND ({page:String} = '' OR page_id = {page:String}) AND NOT deleted ORDER BY updated_at DESC LIMIT 500`,
+      { project, page: page ?? '' },
+    )
+    return rows.map((r) => JSON.parse(r.spec) as Notice)
+  }
+  saveNotice(project: string, n: Notice, deleted = false) {
+    return this.insert('status_notices', [{ project_id: project, page_id: n.page_id, id: n.id, spec: JSON.stringify(n), updated_at: chTime(Date.now()), deleted }])
   }
 
   /** Probes and failures per check per day, for the last `days` days. */

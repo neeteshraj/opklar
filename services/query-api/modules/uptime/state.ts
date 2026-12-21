@@ -39,3 +39,24 @@ export function advance(prev: CheckState | null, r: ProbeResult, spec: Pick<Chec
   }
   return { state: s, changes }
 }
+
+/**
+ * Which changes to announce, given whether the check is inside planned maintenance. A check that goes down
+ * during maintenance is held, not announced; if it is still down once the window ends, it is announced then.
+ * Coming back up while held needs no announcement: nobody was told it was down.
+ */
+export function toAnnounce(state: CheckState, changes: Change[], maintenance: boolean): { state: CheckState; send: Change[] } {
+  const s = { ...state }
+  const send: Change[] = []
+  for (const c of changes) {
+    if (c === 'down' && maintenance) s.held = true
+    else if (c === 'up' && s.held) s.held = false
+    else send.push(c)
+  }
+  if (!maintenance && s.held && s.status === 'down') {
+    send.push('down')
+    s.held = false
+  }
+  if (s.status === 'up') s.held = false
+  return { state: s, send }
+}
