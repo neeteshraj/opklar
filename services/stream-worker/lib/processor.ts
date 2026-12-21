@@ -27,7 +27,7 @@ export type DeadLetterRow = {
 export type Queue = { produce: (topic: string, messages: Outgoing[]) => Promise<unknown> }
 /** Where dead letters are copied for the console (ClickHouse). Best effort. */
 export type DeadLetters = { record: (row: DeadLetterRow) => Promise<void> }
-export type Outcome = 'stored' | 'retried' | 'dead_lettered'
+export type Outcome = 'stored' | 'retried' | 'dead_lettered' | 'dropped'
 
 // ClickHouse error codes that mean "this row can never be inserted". Everything else (network, memory,
 // too many parts, missing table, ...) is treated as transient, so an unknown error delays data, never drops it.
@@ -40,7 +40,7 @@ export const schemaError = (message: string) => Object.assign(new Error(message)
 
 const outcomes = metrics.getMeter('oriel').createCounter('oriel.worker.events', { description: 'Rows processed, by signal and outcome' })
 // Start at zero: Prometheus cannot see an increase in a series that appears already counted.
-for (const signal of ['events', 'spans', 'logs', 'metrics']) for (const outcome of ['stored', 'retried', 'dead_lettered']) outcomes.add(0, { outcome, signal })
+for (const signal of ['events', 'spans', 'logs', 'metrics']) for (const outcome of ['stored', 'retried', 'dead_lettered', 'dropped']) outcomes.add(0, { outcome, signal })
 
 function projectOf(payload: string): string | undefined {
   try {
@@ -71,8 +71,11 @@ export abstract class SignalProcessor<T, R> {
 
   /** Validates one decoded message. Throw (ideally a schemaError) to dead-letter it. */
   protected abstract parse(payload: unknown): T
-  /** Turns valid items into rows. Rejecting blocks the partition, so nothing overtakes it. */
-  protected async prepare(items: T[]): Promise<R[]> {
+  /**
+   * Turns valid items into rows: one per item, in the same order, or null for an item deliberately not stored
+   * (a log pipeline dropped it). Rejecting blocks the partition, so nothing overtakes it.
+   */
+  protected async prepare(items: T[]): Promise<(R | null)[]> {
     return items as unknown as R[]
   }
   protected abstract insert(rows: R[]): Promise<void>
@@ -94,7 +97,10 @@ export abstract class SignalProcessor<T, R> {
     }
     if (good.length === 0) return
     const rows = await this.prepare(good.map((g) => g.item))
-    await this.store(good.map(({ message }, i) => ({ message, row: rows[i]! })))
+    if (rows.length !== good.length) throw new Error(`${this.signal}: prepare returned ${rows.length} rows for ${good.length} items`)
+    const kept = good.flatMap(({ message }, i) => (rows[i] === null ? [] : [{ message, row: rows[i]! }]))
+    if (kept.length < good.length) this.report('dropped', good.length - kept.length)
+    await this.store(kept)
   }
 
   private async store(entries: { message: Incoming; row: R }[]): Promise<void> {

@@ -14,7 +14,7 @@ const message = (name: string, headers = {}): Incoming => ({
   })),
 })
 
-function setup(insertError: (rows: Row[]) => unknown) {
+function setup(insertError: (rows: Row[]) => unknown, drop: (r: Row) => boolean = () => false) {
   const stored: string[] = []
   const sent: { topic: string; m: Outgoing }[] = []
   const recorded: DeadLetterRow[] = []
@@ -26,6 +26,9 @@ function setup(insertError: (rows: Row[]) => unknown) {
       const parsed = storedEventSchema.safeParse(payload)
       if (!parsed.success) throw schemaError(issues(parsed.error).join('; '))
       return parsed.data as Row
+    }
+    protected override async prepare(rows: Row[]) {
+      return rows.map((r) => (drop(r) ? null : r))
     }
     protected async insert(rows: Row[]) {
       const err = insertError(rows)
@@ -83,4 +86,12 @@ test('batcher flushes on size or time, and add() settles with its own flush', as
   await Promise.all([b.add([5, 6]), assert.rejects(b.add([13, 14]))])
   await b.add([])
   assert.deepEqual(flushes.slice(2), [[5, 6], [13, 14]])
+})
+
+test('rows a pipeline drops are skipped; the rest stay paired with their messages', async () => {
+  const t = setup((rows) => rows.some((r) => r.event_name === 'bad') && Object.assign(new Error('cannot parse'), { code: '26' }), (r) => r.event_name.startsWith('drop'))
+  await t.process(['a', 'drop-1', 'bad', 'drop-2', 'b'].map((n, i) => ({ ...message(n), offset: String(i) })))
+  assert.deepEqual(t.stored, ['a', 'b'])
+  // The poison row is found by halving and dead-lettered with its own message, not a neighbour's.
+  assert.deepEqual(t.sent.map((s) => s.m.headers['source-offset']), ['2'])
 })

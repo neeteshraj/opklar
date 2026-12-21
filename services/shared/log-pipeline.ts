@@ -182,13 +182,18 @@ function run(row: LogRow, p: Processor): boolean {
  * are left out of the result. Disabled pipelines are skipped.
  */
 export function applyPipelines(rows: LogRow[], pipelines: Pipeline[]): LogRow[] {
+  const apply = pipelineRunner(pipelines)
+  return rows.flatMap((r) => apply(r) ?? [])
+}
+
+/** A function applying the pipelines to one record: the record, changed in place, or null when dropped. */
+export function pipelineRunner(pipelines: Pipeline[]): (row: LogRow) => LogRow | null {
   const active = pipelines.filter((p) => p.enabled).sort((a, b) => a.position - b.position)
-  if (!active.length) return rows
-  return rows.filter((row) => {
+  return (row) => {
     for (const p of active) {
       if (!matches(row, p.filter)) continue
-      for (const step of p.processors) if (!run(row, step)) return false
+      for (const step of p.processors) if (!run(row, step)) return null
     }
-    return true
-  })
+    return row
+  }
 }

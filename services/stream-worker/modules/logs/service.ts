@@ -2,7 +2,7 @@ import { Service } from '../../../shared/di.ts'
 import { issues, TOPICS } from '../../../shared/event.ts'
 import { exceptionsFromLogs } from '../../../shared/exception.ts'
 import { type LogRow, logSchema } from '../../../shared/log.ts'
-import { applyPipelines, type Pipeline } from '../../../shared/log-pipeline.ts'
+import { type Pipeline, pipelineRunner } from '../../../shared/log-pipeline.ts'
 import { log } from '../../../shared/logger.ts'
 import { SignalProcessor, schemaError } from '../../lib/processor.ts'
 import { DeadLetterRepository, MessageQueue, PipelineRepository, TelemetryRepository } from '../../lib/repositories.ts'
@@ -40,16 +40,24 @@ export class LogProcessor extends SignalProcessor<LogRow, LogRow> {
     return this.pipelines
   }
 
+  /** Each record through its project's pipelines, in place: the same order, null where a pipeline dropped it. */
   protected override async prepare(rows: LogRow[]) {
     const pipelines = await this.current()
     if (pipelines.size === 0) return rows
-    const byProject = new Map<string, LogRow[]>()
-    for (const r of rows) {
-      const list = byProject.get(r.project_id)
-      if (list) list.push(r)
-      else byProject.set(r.project_id, [r])
-    }
-    return [...byProject].flatMap(([project, list]) => (pipelines.has(project) ? applyPipelines(list, pipelines.get(project)!) : list))
+    const runners = new Map<string, (row: LogRow) => LogRow | null>()
+    return rows.map((r) => {
+      const list = pipelines.get(r.project_id)
+      if (!list) return r
+      let run = runners.get(r.project_id)
+      if (!run) runners.set(r.project_id, (run = pipelineRunner(list)))
+      // A pipeline that fails on a record must not hold up the partition: store the record as it came.
+      try {
+        return run(structuredClone(r))
+      } catch (err) {
+        log.warn({ err, project: r.project_id }, 'a log pipeline failed on a record; stored it unchanged')
+        return r
+      }
+    })
   }
 
   protected parse(payload: unknown) {
