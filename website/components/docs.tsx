@@ -472,7 +472,7 @@ done
     slug: 'alerts',
     group: 'Using Oriel',
     title: 'Alerts and on-call',
-    lead: 'Rules on metrics, traces, logs, exceptions and web vitals, sent where your team is, to whoever is on call.',
+    lead: 'Rules on metrics, traces, logs, exceptions, web vitals and profiles, sent where your team is, to whoever is on call.',
     body: (
       <>
         <H2 id="rules">Rules</H2>
