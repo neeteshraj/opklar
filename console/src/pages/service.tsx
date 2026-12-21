@@ -207,7 +207,8 @@ function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['o
           header: 'Operation',
           cell: (r) => (
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="num truncate">{r.name}</span>
+              {/* Table cells grow to fit; a cap keeps a long URL from pushing the numbers out of sight. */}
+              <span className="num max-w-[min(60ch,38vw)] truncate" title={r.name}>{r.name}</span>
               {r.protocol && r.protocol !== 'http' && r.protocol_label && <ProtocolBadge protocol={r.protocol} label={r.protocol_label} />}
             </span>
           ),

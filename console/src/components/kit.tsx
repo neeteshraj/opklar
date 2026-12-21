@@ -53,12 +53,42 @@ export function ErrorBox({ error }: { error: unknown }) {
   )
 }
 
+// Widths for placeholder rows: uneven, like the names and numbers they stand in for.
+const WIDTHS = [62, 48, 71, 55, 66, 43, 58, 69, 51, 60, 46, 64]
+
+/** Rows that stand in for a table or list while it loads, fading towards the bottom. */
 export function Loading({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="flex flex-col gap-px p-2" aria-busy>
+    <div className="flex flex-col p-2" aria-busy aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-7 animate-pulse rounded-sm bg-muted/70" style={{ opacity: 1 - i * 0.12 }} />
+        <div key={i} className="flex h-8 items-center gap-4 px-2" style={{ opacity: 1 - i * (0.6 / rows) }}>
+          <div className="shimmer h-2.5 rounded-full" style={{ width: `${WIDTHS[i % WIDTHS.length]! * 0.45}%` }} />
+          <div className="ml-auto shimmer h-2.5 w-14 rounded-full" />
+          <div className="shimmer h-2.5 w-10 rounded-full" />
+        </div>
       ))}
+    </div>
+  )
+}
+
+/** A chart's place while its series load: a faint grid and a ghost of a line, shimmering. */
+export function ChartSkeleton({ height = 180 }: { height?: number }) {
+  return (
+    <div className="relative px-1 pt-6" style={{ height: height + 24 }} aria-busy aria-label="Loading chart">
+      <div className="absolute inset-x-1 top-6 bottom-5 grid grid-rows-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="border-t border-grid" />
+        ))}
+      </div>
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="absolute inset-x-1 top-6 bottom-5 h-[calc(100%-44px)] w-[calc(100%-8px)]" aria-hidden>
+        <path d="M0 30 C 10 28, 15 18, 25 22 S 40 12, 50 20 S 65 26, 75 14 S 90 18, 100 10" fill="none" stroke="var(--muted)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="shimmer absolute inset-x-1 top-6 bottom-5 rounded-md opacity-40" />
+      <div className="absolute inset-x-1 bottom-0 flex justify-between">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="shimmer h-2 w-9 rounded-full" />
+        ))}
+      </div>
     </div>
   )
 }

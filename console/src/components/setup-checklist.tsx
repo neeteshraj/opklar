@@ -42,8 +42,7 @@ export function SetupChecklist() {
   if (done === items.length) return null
 
   return (
-    <section aria-labelledby="setup" className="relative overflow-hidden rounded-xl border bg-card">
-      <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-[image:var(--brand)]" />
+    <section aria-labelledby="setup" className="rounded-lg border bg-card">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4">
         <div className="grid gap-0.5">
           <h2 id="setup" className="text-[14px] font-semibold tracking-[-0.01em]">Finish setting up</h2>
@@ -51,7 +50,7 @@ export function SetupChecklist() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <div className="h-1.5 w-40 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done} aria-label="Setup progress">
-            <div className="h-full rounded-full bg-[image:var(--brand)] transition-[width] duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
+            <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
           </div>
           <Link to="/welcome" className="text-[12px] text-primary hover:underline">Setup guide</Link>
           <button type="button" aria-label="Hide the checklist" onClick={() => save({ checklist_hidden: true })} className="grid size-6 place-items-center rounded-md text-faint hover:bg-secondary hover:text-foreground">

@@ -144,7 +144,7 @@ function SignedIn({ account }: { account: Account }) {
                 aria-current={active ? 'true' : undefined}
                 className={cn(
                   'relative flex items-center px-3 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground',
-                  active && 'text-foreground after:absolute after:inset-x-3 after:bottom-[-1px] after:h-[2px] after:rounded-full after:bg-[image:var(--brand)]',
+                  active && 'text-foreground after:absolute after:inset-x-3 after:bottom-[-1px] after:h-[2px] after:bg-foreground',
                 )}
               >
                 {area.label}
@@ -227,7 +227,7 @@ function UserMenu({ account }: { account: Account }) {
   return (
     <>
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`Account: ${account.user.name}`} className="grid size-7 place-items-center rounded-full bg-[image:var(--brand)] text-[11.5px] font-semibold text-white uppercase outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
+      <DropdownMenuTrigger aria-label={`Account: ${account.user.name}`} className="grid size-7 place-items-center rounded-full bg-primary text-[11.5px] font-semibold text-white uppercase outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
         {account.user.name[0]}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">

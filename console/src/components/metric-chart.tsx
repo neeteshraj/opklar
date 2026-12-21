@@ -1,6 +1,6 @@
 import { ChevronDown, LineChart } from '@/components/icons'
 import { type ChartSeries, TimeSeries } from '@/components/chart'
-import { DataTable, Empty, ErrorBox, Loading, seriesColor } from '@/components/kit'
+import { DataTable, Empty, ErrorBox, ChartSkeleton, Loading, seriesColor } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ApiError, type MetricKeys, type MetricPanelQuery, type MetricResult, type PanelQuery, type PanelView, type Params, useApi } from '@/lib/api'
@@ -87,7 +87,7 @@ export function MetricView({
   threshold,
 }: { query: AnyQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
   const m = useMetric(query, range)
-  if (m.result.isLoading) return <Loading rows={4} />
+  if (m.result.isLoading) return view === 'table' ? <Loading rows={4} /> : <ChartSkeleton height={height} />
   if (m.missing || (m.result.data && m.series.length === 0))
     return <Empty icon={<LineChart className="size-5" />} title={`No ${queryLabel(query)} data`}>{empty ?? 'Nothing reported in this time range.'}</Empty>
   if (m.result.error) return <ErrorBox error={m.result.error} />

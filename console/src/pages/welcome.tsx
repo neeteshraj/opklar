@@ -67,7 +67,6 @@ export function WelcomePage() {
 
   return (
     <div className="relative min-h-svh overflow-hidden bg-background">
-      <Backdrop />
       <header className="relative flex h-14 items-center gap-2 px-6">
         <Logo className="size-6" />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
@@ -86,22 +85,13 @@ export function WelcomePage() {
   )
 }
 
-/** Oriel's mark, drawn large and faded into the corner behind the page. */
-function Backdrop() {
-  return (
-    <div aria-hidden className="pointer-events-none absolute -top-40 -right-40 size-[560px] opacity-[0.07] [mask-image:radial-gradient(closest-side,black,transparent)]">
-      <Logo className="size-full" />
-    </div>
-  )
-}
-
 function Progress({ step, onPick }: { step: number; onPick: (i: number) => void }) {
   return (
     <ol className="mt-6 mb-10 grid grid-cols-4 gap-3" aria-label="Setup steps">
       {STEPS.map((label, i) => (
         <li key={label}>
           <button type="button" onClick={() => onPick(i)} disabled={i >= step} aria-current={i === step ? 'step' : undefined} className="grid w-full gap-2 text-left disabled:cursor-default">
-            <span className={cn('h-1 rounded-full bg-border transition-colors', i < step && 'bg-primary/60', i === step && 'bg-[image:var(--brand)]')} />
+            <span className={cn('h-1 rounded-full bg-border transition-colors', i < step && 'bg-primary/60', i === step && 'bg-primary')} />
             <span className={cn('flex items-center gap-1.5 text-[12px]', i === step ? 'text-foreground' : 'text-faint')}>
               {i < step ? <Check className="size-3 text-primary" /> : <span className="num text-[11px]">{i + 1}</span>}
               {label}
@@ -441,7 +431,6 @@ function ReadyStep({ onDone }: { onDone: () => void }) {
   return (
     <section className="grid justify-items-center py-10 text-center">
       <div className="relative mb-6">
-        <div className="absolute inset-0 rounded-full bg-[image:var(--brand)] opacity-25 blur-2xl" aria-hidden />
         <Logo className="relative size-16" />
       </div>
       <h1 className="text-[28px] font-semibold tracking-[-0.03em]">You're set</h1>
