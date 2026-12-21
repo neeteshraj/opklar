@@ -417,7 +417,8 @@ export class TraceRepository extends BaseRepository {
          FROM ${from} GROUP BY time ORDER BY time`,
         params,
       ),
-      this.rows<{ name: string } & ApdexCounts>(`SELECT name, ${apdexCounts()} FROM ${from} GROUP BY name LIMIT 500`, params),
+      // The busiest names, like the operations list (which shows the top 200 by calls).
+      this.rows<{ name: string } & ApdexCounts>(`SELECT name, ${apdexCounts()} FROM ${from} GROUP BY name ORDER BY n DESC LIMIT 1000`, params),
     ])
     return { series, operations }
   }

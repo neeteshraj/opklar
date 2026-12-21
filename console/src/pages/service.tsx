@@ -142,7 +142,7 @@ export function ServicePage() {
                     </Empty>
                   )}
                 </Panel>
-                <Panel title="Top operations by time spent" bodyClassName="p-1" className="xl:col-span-2">
+                <Panel title="Top operations by time spent" bodyClassName="p-1">
                   <OperationsTable rows={[...ops].sort((a, b) => b.calls * b.p50_ms - a.calls * a.p50_ms).slice(0, 8)} onOpen={(name) => toTraces({ operation: name })} onStar={star} compactView />
                 </Panel>
               </div>
