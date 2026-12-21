@@ -1,8 +1,9 @@
 # OpenTelemetry Collector for a Kubernetes cluster, the standard way (it is what SigNoz and others install):
-#   otel-agent    a DaemonSet, one per node: node, pod and container metrics from the kubelet, and the
-#                 apps' traces, logs and metrics, tagged with their pod, deployment, namespace and node.
+#   otel-agent    a DaemonSet, one per node: node, pod and container metrics from the kubelet, the machine's
+#                 own CPU, memory, disks and network (hostmetrics), and the apps' traces, logs and
+#                 metrics, tagged with their pod, deployment, namespace and node.
 #   otel-cluster  one replica: what only the API server knows: pod phases, restarts, deployments,
-#                 node readiness and allocatable CPU and memory.
+#                 node readiness and allocatable CPU and memory, and the cluster's events.
 # Both send to Oriel over OTLP with an ingest key. up.sh fills in ORIEL_OTLP_URL and the key's Secret.
 apiVersion: v1
 kind: Namespace
@@ -52,6 +53,23 @@ data:
         endpoint: https://${env:K8S_NODE_IP}:10250
         insecure_skip_verify: true
         metric_groups: [node, pod, container]
+      # The machine itself, read from the host's /proc and /sys mounted at /hostfs.
+      hostmetrics:
+        collection_interval: 20s
+        root_path: /hostfs
+        scrapers:
+          cpu:
+            metrics: { system.cpu.utilization: { enabled: true } }
+          load: {}
+          memory:
+            metrics: { system.memory.utilization: { enabled: true } }
+          filesystem:
+            exclude_fs_types:
+              match_type: strict
+              fs_types: [autofs, binfmt_misc, bpf, cgroup2, configfs, debugfs, devpts, devtmpfs, fusectl, hugetlbfs, mqueue, nsfs, overlay, proc, procfs, pstore, rpc_pipefs, securityfs, selinuxfs, squashfs, sysfs, tracefs, tmpfs]
+            metrics: { system.filesystem.utilization: { enabled: true } }
+          network: {}
+          disk: {}
     processors:
       k8sattributes:
         auth_type: serviceAccount
@@ -66,6 +84,13 @@ data:
         attributes:
           - { key: k8s.cluster.name, value: "${env:CLUSTER_NAME}", action: upsert }
           - { key: k8s.node.name, value: "${env:K8S_NODE_NAME}", action: insert }
+      # The machine's metrics are the node's: named after it, not after this pod.
+      resource/host:
+        attributes:
+          - { key: host.name, value: "${env:K8S_NODE_NAME}", action: upsert }
+          - { key: os.type, value: linux, action: upsert }
+          - { key: k8s.node.name, value: "${env:K8S_NODE_NAME}", action: upsert }
+          - { key: k8s.cluster.name, value: "${env:CLUSTER_NAME}", action: upsert }
       batch: {}
     exporters:
       otlphttp:
@@ -76,6 +101,7 @@ data:
         traces: { receivers: [otlp], processors: [k8sattributes, resource, batch], exporters: [otlphttp] }
         logs: { receivers: [otlp], processors: [k8sattributes, resource, batch], exporters: [otlphttp] }
         metrics: { receivers: [otlp, kubeletstats], processors: [k8sattributes, resource, batch], exporters: [otlphttp] }
+        metrics/host: { receivers: [hostmetrics], processors: [resource/host, batch], exporters: [otlphttp] }
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -103,8 +129,12 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 500m, memory: 384Mi }
-          volumeMounts: [{ name: conf, mountPath: /conf }]
-      volumes: [{ name: conf, configMap: { name: otel-agent } }]
+          volumeMounts:
+            - { name: conf, mountPath: /conf }
+            - { name: hostfs, mountPath: /hostfs, readOnly: true }
+      volumes:
+        - { name: conf, configMap: { name: otel-agent } }
+        - { name: hostfs, hostPath: { path: / } }
 ---
 # Apps send to the agent on their own node.
 apiVersion: v1
@@ -128,6 +158,9 @@ data:
         collection_interval: 20s
         node_conditions_to_report: [Ready, MemoryPressure, DiskPressure]
         allocatable_types_to_report: [cpu, memory, pods]
+      # Scheduling, image pulls, kills, back-offs: each event a log record, Warning ones at warn level.
+      k8s_events:
+        auth_type: serviceAccount
     processors:
       resource:
         attributes:
@@ -140,6 +173,7 @@ data:
     service:
       pipelines:
         metrics: { receivers: [k8s_cluster], processors: [resource, batch], exporters: [otlphttp] }
+        logs: { receivers: [k8s_events], processors: [resource, batch], exporters: [otlphttp] }
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1175,3 +1175,52 @@ test('Kubernetes: nodes, pods and deployments from the collector, each its own s
   assert.ok(node.pods.some((p: any) => p.name === 'web-7d4b9c8f6d-x2kpq'))
   assert.equal((await read('/v1/infra/kubernetes/nodes/nowhere?range=15m')).status, 404)
 })
+
+test('hosts and Kubernetes events: machine figures from hostmetrics, events from the k8s_events receiver', async () => {
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const host = `host-${run}`
+  const t = (secondsAgo: number) => String((Date.now() - secondsAgo * 1000) * 1_000_000)
+  const point = (value: number, attrs: Record<string, string>, ago = 0) => ({ timeUnixNano: t(ago), asDouble: value, attributes: Object.entries(attrs).map(([k, v]) => kv(k, v)) })
+  const metrics = [
+    { name: 'system.cpu.utilization', gauge: { dataPoints: [0, 1].flatMap((cpu) => [point(0.75, { cpu: `cpu${cpu}`, state: 'idle' }), point(0.25, { cpu: `cpu${cpu}`, state: 'user' })]) } },
+    { name: 'system.memory.usage', sum: { aggregationTemporality: 2, dataPoints: [point(3 * 2 ** 30, { state: 'used' }), point(2 ** 30, { state: 'free' })] } },
+    { name: 'system.cpu.load_average.1m', gauge: { dataPoints: [point(1.5, {})] } },
+    { name: 'system.filesystem.usage', sum: { aggregationTemporality: 2, dataPoints: [point(90, { device: '/dev/sda1', mountpoint: '/', state: 'used', type: 'ext4' }), point(10, { device: '/dev/sda1', mountpoint: '/', state: 'free', type: 'ext4' })] } },
+    // Cumulative bytes: 6000 more received over 60 seconds is 100 a second.
+    { name: 'system.network.io', sum: { aggregationTemporality: 2, isMonotonic: true, dataPoints: [point(1000, { device: 'eth0', direction: 'receive' }, 60), point(7000, { device: 'eth0', direction: 'receive' })] } },
+  ]
+  const res = await fetch('http://localhost:8080/v1/metrics', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' },
+    body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('host.name', host), kv('os.type', 'linux')] }, scopeMetrics: [{ metrics }] }] }),
+  })
+  assert.equal(res.status, 200)
+  await eventually(async () => {
+    const h = (await read('/v1/infra/hosts?range=15m')).body.hosts.find((x: any) => x.name === host)
+    assert.ok(h, 'host listed')
+    assert.deepEqual([h.os, h.cpus, h.cpu, h.load.m1, h.memory.used / 2 ** 30, h.memory.total / 2 ** 30, h.filesystem.utilization], ['linux', 2, 0.25, 1.5, 3, 4, 0.9])
+    assert.equal(Math.round(h.network.receive), 100)
+  })
+  assert.equal((await read(`/v1/infra/hosts/${host}?range=15m`)).body.name, host)
+  assert.equal((await read('/v1/infra/hosts/nowhere?range=15m')).status, 404)
+
+  // One event recurring: Kubernetes updates it (same uid, higher count); it is listed once, at its latest.
+  const pod = `crashy-${run}`
+  const event = (count: number, ago: number) => ({
+    timeUnixNano: t(ago),
+    severityNumber: 13,
+    severityText: 'Warning',
+    body: { stringValue: `Back-off restarting failed container app in pod ${pod}` },
+    attributes: [kv('k8s.event.reason', 'BackOff'), kv('k8s.event.uid', `uid-${run}`), kv('k8s.event.count', String(count)), kv('k8s.namespace.name', 'shop')],
+  })
+  const logs = await fetch('http://localhost:8080/v1/logs', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' },
+    body: JSON.stringify({ resourceLogs: [{ resource: { attributes: [kv('k8s.object.kind', 'Pod'), kv('k8s.object.name', pod), kv('k8s.cluster.name', `c-${run}`)] }, scopeLogs: [{ logRecords: [event(3, 40), event(4, 20), event(5, 1)] }] }] }),
+  })
+  assert.equal(logs.status, 200)
+  await eventually(async () => {
+    const { events } = (await read(`/v1/infra/kubernetes/events?range=15m&kind=Pod&name=${pod}&namespace=shop`)).body
+    assert.deepEqual(events.map((e: any) => [e.reason, e.count, e.warning, e.kind, e.object, e.namespace]), [['BackOff', 5, true, 'Pod', pod, 'shop']])
+  })
+})

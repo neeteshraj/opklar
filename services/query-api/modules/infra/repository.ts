@@ -18,6 +18,10 @@ export const K8S_METRICS = [
 
 export type Latest = { metric: string; cluster: string; node: string; namespace: string; pod: string; deployment: string; container: string; value: number; at: number }
 
+const EVENT_KIND = `coalesce(nullIf(resource['k8s.object.kind'], ''), attributes['k8s.object.kind'])`
+const EVENT_OBJECT = `coalesce(nullIf(resource['k8s.object.name'], ''), attributes['k8s.object.name'])`
+const EVENT_NAMESPACE = `coalesce(nullIf(attributes['k8s.namespace.name'], ''), resource['k8s.namespace.name'])`
+
 const RESOURCE = `resource['k8s.cluster.name'] AS cluster, resource['k8s.node.name'] AS node, resource['k8s.namespace.name'] AS namespace,
   resource['k8s.pod.name'] AS pod, resource['k8s.deployment.name'] AS deployment, resource['k8s.container.name'] AS container`
 
@@ -78,6 +82,95 @@ export class InfraRepository extends BaseRepository {
       ),
       this.rows<{ level: string; n: number }>(
         `SELECT level, count() AS n FROM logs WHERE project_id = {project:String} AND resource['k8s.pod.name'] = {pod:String} AND ${between('timestamp')} GROUP BY level`,
+        params,
+      ),
+    ])
+  }
+
+  // ---------- hosts: the collector's hostmetrics receiver, on any machine ----------
+
+  /** Each host's latest gauges, per CPU, state, device and mount point. */
+  hostLatest(project: string, w: Window) {
+    return this.rows<{ host: string; metric: string; state: string; cpu: string; device: string; mountpoint: string; value: number; at: number; os: string; arch: string; node: string; cluster: string }>(
+      `SELECT resource['host.name'] AS host, metric, attributes['state'] AS state, attributes['cpu'] AS cpu, attributes['device'] AS device, attributes['mountpoint'] AS mountpoint,
+              argMax(value, timestamp) AS value, toUnixTimestamp(max(timestamp)) AS at,
+              any(resource['os.type']) AS os, any(resource['host.arch']) AS arch, any(resource['k8s.node.name']) AS node, any(resource['k8s.cluster.name']) AS cluster
+       FROM metric_points
+       WHERE project_id = {project:String} AND resource['host.name'] != '' AND ${between('timestamp')}
+         AND metric IN ('system.cpu.utilization', 'system.cpu.load_average.1m', 'system.cpu.load_average.5m', 'system.cpu.load_average.15m',
+                        'system.memory.usage', 'system.memory.utilization', 'system.filesystem.usage', 'system.filesystem.utilization')
+       GROUP BY host, metric, state, cpu, device, mountpoint
+       LIMIT 100000`,
+      { project, ...windowParams(w) },
+    )
+  }
+
+  /** Bytes a second over the last five minutes of the window, from the cumulative network and disk counters. */
+  hostRates(project: string, w: Window) {
+    return this.rows<{ host: string; metric: string; direction: string; rate: number }>(
+      `SELECT host, metric, direction, sum(rate) AS rate FROM (
+         SELECT resource['host.name'] AS host, metric, attributes['direction'] AS direction, series,
+                (argMax(value, timestamp) - argMin(value, timestamp)) / greatest(1, dateDiff('millisecond', min(timestamp), max(timestamp)) / 1000) AS rate
+         FROM metric_points
+         WHERE project_id = {project:String} AND metric IN ('system.network.io', 'system.disk.io') AND resource['host.name'] != ''
+           AND timestamp >= toDateTime64({to:Float64} - 300, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')
+         GROUP BY host, metric, direction, series HAVING rate >= 0)
+       GROUP BY host, metric, direction`,
+      { project, ...windowParams(w) },
+    )
+  }
+
+  /** CPU busy (1 - idle), memory used and load over time: all hosts, or one. */
+  hostSeries(project: string, w: Window, step: number, host?: string) {
+    return this.rows<{ host: string; bucket: number; cpu: number | null; memory: number | null; load1: number | null }>(
+      `SELECT resource['host.name'] AS host, toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket,
+              1 - avgIf(value, metric = 'system.cpu.utilization' AND attributes['state'] = 'idle') AS cpu,
+              avgIf(value, metric = 'system.memory.utilization' AND attributes['state'] = 'used') AS memory,
+              avgIf(value, metric = 'system.cpu.load_average.1m') AS load1
+       FROM metric_points
+       WHERE project_id = {project:String} AND resource['host.name'] != '' ${host ? "AND resource['host.name'] = {host:String}" : ''} AND ${between('timestamp')}
+         AND metric IN ('system.cpu.utilization', 'system.memory.utilization', 'system.cpu.load_average.1m')
+       GROUP BY host, bucket ORDER BY bucket`,
+      { project, step, host: host ?? '', ...windowParams(w) },
+    )
+  }
+
+  /** Network and disk bytes a second over time for one host. */
+  hostIo(project: string, w: Window, step: number, host: string) {
+    return this.rows<{ metric: string; direction: string; bucket: number; rate: number }>(
+      `SELECT metric, direction, bucket, sum(rate) AS rate FROM (
+         SELECT metric, attributes['direction'] AS direction, series, toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket,
+                (max(value) - min(value)) / greatest(1, dateDiff('millisecond', min(timestamp), max(timestamp)) / 1000) AS rate
+         FROM metric_points
+         WHERE project_id = {project:String} AND metric IN ('system.network.io', 'system.disk.io') AND resource['host.name'] = {host:String} AND ${between('timestamp')}
+         GROUP BY metric, direction, series, bucket)
+       GROUP BY metric, direction, bucket ORDER BY bucket`,
+      { project, step, host, ...windowParams(w) },
+    )
+  }
+
+  // ---------- Kubernetes events: the k8s_events receiver sends each as a log record ----------
+  // The object an event is about is in the record's resource (k8s.object.*), its namespace in the attributes;
+  // either is read from the other place too, for collectors that put them there.
+
+  events(project: string, w: Window, of: { kind?: string; name?: string; namespace?: string; warnings?: boolean } = {}) {
+    const where = [`project_id = {project:String}`, `attributes['k8s.event.reason'] != ''`, between('timestamp')]
+    if (of.kind) where.push(`${EVENT_KIND} = {kind:String}`)
+    if (of.name) where.push(`${EVENT_OBJECT} = {name:String}`)
+    if (of.namespace) where.push(`${EVENT_NAMESPACE} = {namespace:String}`)
+    if (of.warnings) where.push(`level IN ('warn', 'error', 'fatal')`)
+    const params = { project, kind: of.kind ?? '', name: of.name ?? '', namespace: of.namespace ?? '', ...windowParams(w) }
+    return Promise.all([
+      this.rows<{ time: string; level: string; reason: string; kind: string; object: string; namespace: string; node: string; message: string; count: number; cluster: string; uid: string }>(
+        `SELECT formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS time, level, attributes['k8s.event.reason'] AS reason, ${EVENT_KIND} AS kind,
+                ${EVENT_OBJECT} AS object, ${EVENT_NAMESPACE} AS namespace, body AS message, resource['k8s.node.name'] AS node,
+                toUInt32OrZero(attributes['k8s.event.count']) AS count, resource['k8s.cluster.name'] AS cluster, attributes['k8s.event.uid'] AS uid
+         FROM logs WHERE ${where.join(' AND ')} ORDER BY timestamp DESC LIMIT 300`,
+        params,
+      ),
+      this.rows<{ reason: string; level: string; n: number; objects: number }>(
+        `SELECT attributes['k8s.event.reason'] AS reason, any(level) AS level, count() AS n, uniqExact(${EVENT_OBJECT}) AS objects
+         FROM logs WHERE ${where.join(' AND ')} GROUP BY reason ORDER BY n DESC LIMIT 50`,
         params,
       ),
     ])

@@ -35,17 +35,20 @@ else
   docker exec oriel-k8s-server cat /etc/rancher/k3s/k3s.yaml | sed 's#127.0.0.1:6443#127.0.0.1:16444#' > "$KUBECONFIG"
   until [ "$(k get nodes --no-headers 2>/dev/null | grep -c ' Ready')" = 3 ]; do sleep 2; done
 
-  step "load images on every node"
-  images="$COLLECTOR redis:7-alpine oriel-examples-gateway:latest oriel-examples-catalog:latest oriel-examples-orders:latest oriel-examples-payments:latest oriel-examples-shopper:latest"
-  for image in $images; do
-    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
-  done
-  for node in oriel-k8s-server oriel-k8s-agent-1 oriel-k8s-agent-2; do
-    # shellcheck disable=SC2086
-    docker save $images | docker exec -i $node ctr images import - >/dev/null &
-  done
-  wait
 fi
+
+step "load images on every node"
+images="$COLLECTOR redis:7-alpine alpine:3 oriel-examples-gateway:latest oriel-examples-catalog:latest oriel-examples-orders:latest oriel-examples-payments:latest oriel-examples-shopper:latest"
+for image in $images; do
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+done
+for node in oriel-k8s-server oriel-k8s-agent-1 oriel-k8s-agent-2; do
+  # Only what the node does not have yet: a rerun takes seconds.
+  missing=$(for image in $images; do docker exec $node ctr images ls -q | grep -q "${image%%:*}:${image##*:}\$" || echo "$image"; done)
+  # shellcheck disable=SC2086
+  [ -z "$missing" ] || docker save $missing | docker exec -i $node ctr images import - >/dev/null &
+done
+wait
 
 # Pods reach Oriel on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
 HOST_IP=$(docker run --rm --network $NET alpine:3 getent ahostsv4 host.docker.internal | awk 'NR==1 {print $1}')
@@ -63,6 +66,6 @@ NS
 k -n shop create secret generic oriel --from-literal=api-key="$ORIEL_API_KEY" --dry-run=client -o yaml | k apply -f - >/dev/null
 sed "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" shop.yaml | k apply -f - >/dev/null
 k -n observability rollout status ds/otel-agent --timeout=180s >/dev/null
-k -n shop wait --for=condition=Available deploy --all --timeout=300s >/dev/null
+k -n shop wait --for=condition=Available deploy -l 'app notin (report-builder)' --timeout=300s >/dev/null # report-builder fails on purpose
 k get pods -A -o wide
 step "done: the Infrastructure page fills in within a minute. kubeconfig: $KUBECONFIG"

@@ -155,7 +155,8 @@ export class InfraService {
     if (!node) throw fail(404, 'no such node in this window')
     const step = stepOf(w)
     const usage = await this.repo.usage(project, w, step, { node: name, cluster: node.cluster })
-    return { ...node, step, series: usage, pods: all.pods.filter((p) => p.node === name && p.cluster === node.cluster) }
+    const { events } = await this.events(project, w, { kind: 'Node', name })
+    return { ...node, step, series: usage, pods: all.pods.filter((p) => p.node === name && p.cluster === node.cluster), events }
   }
 
   /** One pod: usage over time per container, and what its apps sent. */
@@ -165,6 +166,81 @@ export class InfraService {
     if (!pod) throw fail(404, 'no such pod in this window')
     const step = stepOf(w)
     const [usage, [services, logs]] = await Promise.all([this.repo.usage(project, w, step, { pod: name, namespace, cluster: pod.cluster }), this.repo.podSignals(project, w, name)])
-    return { ...pod, step, series: usage, services, logs }
+    const { events } = await this.events(project, w, { kind: 'Pod', name, namespace })
+    return { ...pod, step, series: usage, services, logs, events }
+  }
+
+  // ---------- hosts ----------
+
+  /** Every machine reporting hostmetrics: CPU, load, memory, the fullest filesystem, network and disk rates. */
+  async hosts(project: string, w: Window) {
+    const step = stepOf(w)
+    const [latest, rates, series] = await Promise.all([this.repo.hostLatest(project, w), this.repo.hostRates(project, w), this.repo.hostSeries(project, w, step)])
+    const fresh = latest.filter((r) => r.at >= w.to / 1000 - STALE_SECONDS)
+    const times: number[] = []
+    for (let t = Math.floor(w.from / 1000 / step) * step; t < w.to / 1000; t += step) times.push(t)
+    const names = [...new Set(fresh.map((r) => r.host))].sort()
+    const hosts = names.map((name) => {
+      const mine = fresh.filter((r) => r.host === name)
+      const of = (metric: string) => mine.filter((r) => r.metric === metric)
+      const idle = of('system.cpu.utilization').filter((r) => r.state === 'idle')
+      const memory = of('system.memory.usage')
+      const memoryTotal = memory.reduce((n, r) => n + r.value, 0)
+      // The fullest filesystem is the one to watch.
+      const filesystems = [...new Set(of('system.filesystem.usage').map((r) => `${r.device}\u0000${r.mountpoint}`))].map((key) => {
+        const [device, mountpoint] = key.split('\u0000') as [string, string]
+        const rows = of('system.filesystem.usage').filter((r) => r.device === device && r.mountpoint === mountpoint)
+        const used = rows.filter((r) => r.state === 'used').reduce((n, r) => n + r.value, 0)
+        const total = rows.reduce((n, r) => n + r.value, 0)
+        return { device, mountpoint, used, total, utilization: total ? used / total : 0 }
+      })
+        // One disk bind-mounted in many places (common in containers) is one filesystem: named by its shortest path.
+        .sort((a, b) => a.mountpoint.length - b.mountpoint.length)
+        .filter((f, i, all) => all.findIndex((g) => g.device === f.device) === i)
+        .sort((a, b) => b.utilization - a.utilization)
+      const rate = (metric: string, direction: string) => rates.find((r) => r.host === name && r.metric === metric && r.direction === direction)?.rate ?? null
+      const at = new Map(series.filter((p) => p.host === name).map((p) => [p.bucket, p]))
+      const load = (m: string) => of(m)[0]?.value ?? null
+      const first = mine[0]!
+      return {
+        name,
+        os: first.os || undefined,
+        arch: first.arch || undefined,
+        k8s_node: first.node || undefined,
+        cluster: first.cluster || undefined,
+        cpus: new Set(of('system.cpu.utilization').map((r) => r.cpu)).size || null,
+        cpu: idle.length ? 1 - idle.reduce((n, r) => n + r.value, 0) / idle.length : null,
+        load: { m1: load('system.cpu.load_average.1m'), m5: load('system.cpu.load_average.5m'), m15: load('system.cpu.load_average.15m') },
+        memory: memory.length ? { used: memory.filter((r) => r.state === 'used').reduce((n, r) => n + r.value, 0), total: memoryTotal } : null,
+        filesystem: filesystems[0] ?? null,
+        filesystems,
+        network: { receive: rate('system.network.io', 'receive'), transmit: rate('system.network.io', 'transmit') },
+        disk: { read: rate('system.disk.io', 'read'), write: rate('system.disk.io', 'write') },
+        cpu_trend: times.map((t) => at.get(t)?.cpu ?? null),
+        memory_trend: times.map((t) => at.get(t)?.memory ?? null),
+        seen_at: Math.max(...mine.map((r) => r.at)),
+      }
+    })
+    return { step, times, hosts }
+  }
+
+  /** One machine: its figures, and CPU, memory, load, network and disk over time. */
+  async host(project: string, name: string, w: Window) {
+    const { hosts, step } = await this.hosts(project, w)
+    const host = hosts.find((h) => h.name === name)
+    if (!host) throw fail(404, 'no such host in this window')
+    const [series, io] = await Promise.all([this.repo.hostSeries(project, w, step, name), this.repo.hostIo(project, w, step, name)])
+    return { ...host, step, series, io }
+  }
+
+  // ---------- events ----------
+
+  /** The cluster's events, newest first, and how often each reason came up. */
+  async events(project: string, w: Window, of: { kind?: string; name?: string; namespace?: string; warnings?: boolean } = {}) {
+    const [events, reasons] = await this.repo.events(project, w, of)
+    // Kubernetes updates one event as it recurs (BackOff x14, x15...): one row each, at its latest count.
+    const seen = new Set<string>()
+    const latest = events.filter((e) => !e.uid || (!seen.has(e.uid) && seen.add(e.uid)))
+    return { events: latest.map(({ uid: _, ...e }) => ({ ...e, warning: e.level === 'warn' || e.level === 'error' || e.level === 'fatal' })), reasons }
   }
 }

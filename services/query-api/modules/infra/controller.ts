@@ -22,4 +22,20 @@ export class InfraController extends BaseController<InfraService> {
   pod(req: FastifyRequest<{ Params: { namespace: string; pod: string } }>) {
     return this.service.pod(req.project, req.params.namespace, req.params.pod, this.parse(windowOf(24 * 7), req.query))
   }
+
+  @Get('/kubernetes/events')
+  events(req: FastifyRequest) {
+    const { kind, name, namespace, warnings, ...window } = req.query as Record<string, string>
+    return this.service.events(req.project, this.parse(windowOf(24 * 7), window), { kind, name, namespace, warnings: warnings === 'true' })
+  }
+
+  @Get('/hosts')
+  hosts(req: FastifyRequest) {
+    return this.service.hosts(req.project, this.parse(windowOf(24 * 7), req.query))
+  }
+
+  @Get('/hosts/:host')
+  host(req: FastifyRequest<{ Params: { host: string } }>) {
+    return this.service.host(req.project, req.params.host, this.parse(windowOf(24 * 7), req.query))
+  }
 }

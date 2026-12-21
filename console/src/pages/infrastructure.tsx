@@ -3,14 +3,15 @@
 // or a pod opens to its usage over time and, for a pod, what its apps sent.
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useMemo } from 'react'
-import { ArrowLeft, Box, ScrollText, Server, Ship, Waypoints } from '@/components/icons'
+import { AlertTriangle, ArrowLeft, Box, Monitor, ScrollText, Server, Ship, Waypoints } from '@/components/icons'
+import { Checkbox } from '@/components/ui/checkbox'
 import { TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, Sparkline, Stat, StatStrip } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Input } from '@/components/ui/input'
 import { useApi } from '@/lib/api'
-import { bytes, compact, LEVEL_COLOR } from '@/lib/format'
+import { ago, bytes, clock, compact, LEVEL_COLOR, percent } from '@/lib/format'
 import { iso, type TimeSearch } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -29,10 +30,13 @@ type K8sNode = {
 type Deployment = { name: string; namespace: string; cluster: string; desired: number | null; available: number | null; pods: number; running: number; cpu: number; memory: number; restarts: number }
 type Namespace = { name: string; cluster: string; pods: number; running: number; failing: number; deployments: number; cpu: number; memory: number; restarts: number }
 type Kubernetes = { step: number; times: number[]; clusters: string[]; nodes: K8sNode[]; pods: Pod[]; deployments: Deployment[]; namespaces: Namespace[] }
+type K8sEvent = { time: string; level: string; warning: boolean; reason: string; kind: string; object: string; namespace: string; node: string; message: string; count: number; cluster: string }
+type Events = { events: K8sEvent[]; reasons: { reason: string; level: string; n: number; objects: number }[] }
 type UsagePoint = { metric: string; container: string; bucket: number; value: number }
 
 /** CPU in cores, read the way Kubernetes writes it: 250m below one core. */
-const cores = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? '–' : v < 1 ? `${Math.round(v * 1000)}m` : `${v.toFixed(2)}`)
+const cores = (v: number | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(v) ? '–' : v >= 1 ? v.toFixed(2) : v >= 0.01 ? `${Math.round(v * 1000)}m` : v > 0 ? `${(v * 1000).toFixed(1)}m` : '0m'
 /** Moving between the list and a node or pod keeps the time range. */
 const keepTime = (s: TimeSearch) => ({ range: s.range, from: s.from, to: s.to })
 const ratioTone = (r: number) => (r >= 0.9 ? 'var(--error)' : r >= 0.75 ? 'var(--warn)' : 'var(--s1)')
@@ -55,11 +59,13 @@ function Usage({ used, total, format, wide }: { used: number | null; total: numb
 }
 
 const PHASE_TONE: Record<string, string> = { Running: 'text-ok', Succeeded: 'text-muted-foreground', Pending: 'text-warn', Failed: 'text-error', Unknown: 'text-error' }
-function Phase({ phase }: { phase: string }) {
+/** A pod's phase; Running with containers not ready (crash looping, failing probes) says so. */
+function Phase({ phase, pod }: { phase: string; pod?: Pick<Pod, 'containers' | 'ready_containers'> }) {
+  const unready = phase === 'Running' && pod && pod.containers > 0 && pod.ready_containers < pod.containers
   return (
-    <span className={cn('inline-flex items-center gap-1.5', PHASE_TONE[phase] ?? 'text-faint')}>
+    <span className={cn('inline-flex items-center gap-1.5', unready ? 'text-warn' : (PHASE_TONE[phase] ?? 'text-faint'))}>
       <span className="size-1.5 rounded-full bg-current" />
-      {phase || 'unknown'}
+      {unready ? 'Running, not ready' : phase || 'unknown'}
     </span>
   )
 }
@@ -77,7 +83,7 @@ function NodeStatus({ n }: { n: K8sNode }) {
   )
 }
 
-type View = 'nodes' | 'pods' | 'deployments' | 'namespaces'
+type View = 'nodes' | 'pods' | 'deployments' | 'namespaces' | 'events'
 
 export function InfrastructurePage() {
   const range = useTimeRange('1h')
@@ -85,7 +91,9 @@ export function InfrastructurePage() {
   const navigate = useNavigate({ from: '/infrastructure' })
   const view: View = search.view ?? 'nodes'
   const set = (s: Partial<typeof search>) => navigate({ search: (old) => ({ ...old, ...s }), replace: true })
-  const { data, error, isLoading } = useApi<Kubernetes>('/v1/infra/kubernetes', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
+  const section = search.section ?? 'kubernetes'
+  const { data, error, isLoading } = useApi<Kubernetes>(section === 'kubernetes' ? '/v1/infra/kubernetes' : null, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
+  const events = useApi<Events>(section === 'kubernetes' && view === 'events' ? '/v1/infra/kubernetes/events' : null, { from: iso(range.from), to: iso(range.to), warnings: search.warnings ? 'true' : undefined }, { refetchInterval: 20_000 })
 
   const cluster = search.cluster && data?.clusters.includes(search.cluster) ? search.cluster : undefined
   const q = (search.q ?? '').toLowerCase()
@@ -111,10 +119,32 @@ export function InfrastructurePage() {
   const times = useMemo(() => data?.times ?? [], [data?.times])
 
   const empty = !isLoading && !error && (data?.nodes.length ?? 0) === 0 && (data?.pods.length ?? 0) === 0
+  const sectionPicker = (
+    <Segmented
+      label="Section"
+      value={section}
+      onChange={(v) => navigate({ search: (old) => ({ range: old.range, from: old.from, to: old.to, section: v === 'kubernetes' ? undefined : v }), replace: true })}
+      options={[
+        { value: 'kubernetes', label: 'Kubernetes' },
+        { value: 'hosts', label: 'Hosts' },
+      ]}
+    />
+  )
+  if (section === 'hosts')
+    return (
+      <>
+        <PageBar title="Infrastructure">
+          {sectionPicker}
+          <TimeRangePicker fallback="1h" />
+        </PageBar>
+        <HostsSection q={search.q} onQuery={(q) => set({ q })} />
+      </>
+    )
 
   return (
     <>
       <PageBar title="Infrastructure">
+        {sectionPicker}
         {(data?.clusters.length ?? 0) > 1 && (
           <Segmented label="Cluster" value={cluster ?? ''} onChange={(c) => set({ cluster: c || undefined })} options={[{ value: '', label: 'All clusters' }, ...data!.clusters.map((c) => ({ value: c, label: c }))]} />
         )}
@@ -160,14 +190,23 @@ export function InfrastructurePage() {
                     { value: 'pods', label: <Count label="Pods" n={allPods.length} /> },
                     { value: 'deployments', label: <Count label="Deployments" n={(data.deployments ?? []).filter((d) => !cluster || d.cluster === cluster).length} /> },
                     { value: 'namespaces', label: <Count label="Namespaces" n={namespaceNames.length} /> },
+                    { value: 'events', label: 'Events' },
                   ]}
                 />
                 {(view === 'pods' || view === 'deployments') && namespaceNames.length > 1 && (
                   <Segmented label="Namespace" value={search.namespace ?? ''} onChange={(n) => set({ namespace: n || undefined })} options={[{ value: '', label: 'All' }, ...namespaceNames.map((n) => ({ value: n, label: n }))]} />
                 )}
+                {view === 'events' && (
+                  <label className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                    <Checkbox checked={!!search.warnings} onCheckedChange={(on) => set({ warnings: on ? true : undefined })} />
+                    Warnings only
+                  </label>
+                )}
                 <Input value={search.q ?? ''} onChange={(e) => set({ q: e.target.value || undefined })} placeholder={`Filter ${view}`} aria-label={`Filter ${view}`} className="ml-auto h-7 w-56 text-[12.5px]" />
               </div>
+              {view === 'events' && events.data && <ReasonStrip reasons={events.data.reasons} />}
               <Panel bodyClassName="p-1">
+                {view === 'events' && <EventsTable rows={(events.data?.events ?? []).filter((e) => (!cluster || e.cluster === cluster) && `${e.object} ${e.reason} ${e.message}`.toLowerCase().includes(q))} loading={events.isLoading} />}
                 {view === 'nodes' && <NodesTable rows={nodes} times={times} />}
                 {view === 'pods' && <PodsTable rows={pods} />}
                 {view === 'deployments' && <DeploymentsTable rows={deployments} onPick={(d) => set({ view: 'pods', namespace: d.namespace, q: d.name })} />}
@@ -232,7 +271,7 @@ function PodsTable({ rows }: { rows: Pod[] }) {
           ),
           sort: (p) => p.name,
         },
-        { key: 'phase', header: 'Phase', cell: (p) => <Phase phase={p.phase} />, sort: (p) => p.phase },
+        { key: 'phase', header: 'Phase', cell: (p) => <Phase phase={p.phase} pod={p} />, sort: (p) => p.phase },
         { key: 'node', header: 'Node', cell: (p) => <span className="num text-muted-foreground">{p.node || '–'}</span>, sort: (p) => p.node },
         { key: 'cpu', header: 'CPU (cores)', cell: (p) => <Usage used={p.cpu} total={p.cpu_limit || p.cpu_request || null} format={cores} />, sort: (p) => p.cpu ?? -1 },
         { key: 'memory', header: 'Memory', cell: (p) => <Usage used={p.memory} total={p.memory_limit || p.memory_request || null} format={bytes} />, sort: (p) => p.memory ?? -1 },
@@ -326,11 +365,14 @@ function BackToList({ view }: { view: View }) {
 export function InfraNodePage() {
   const { node } = useParams({ from: '/infrastructure/nodes/$node' })
   const range = useTimeRange('1h')
-  const { data: n, error } = useApi<K8sNode & { step: number; series: UsagePoint[]; pods: Pod[] }>(`/v1/infra/kubernetes/nodes/${encodeURIComponent(node)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
+  const { data: n, error } = useApi<K8sNode & { step: number; series: UsagePoint[]; pods: Pod[]; events: K8sEvent[] }>(`/v1/infra/kubernetes/nodes/${encodeURIComponent(node)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
   const usage = useUsageSeries(n?.series ?? [], n?.step ?? 60, range)
   return (
     <>
       <PageBar back={<BackToList view="nodes" />} title={<span className="flex items-center gap-2"><Server className="size-3.5 text-faint" /><span className="num">{node}</span>{n && <NodeStatus n={n} />}</span>}>
+        <Link to="/infrastructure/hosts/$host" params={{ host: node }} search={keepTime} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary" title="The machine's own CPU, load, memory, disks and network">
+          <Monitor className="size-3.5" /> Machine
+        </Link>
         <TimeRangePicker fallback="1h" />
       </PageBar>
       <div className="grid gap-3 p-4">
@@ -357,6 +399,9 @@ export function InfraNodePage() {
             <Panel title={`Pods on ${node}`} bodyClassName="p-1">
               <PodsTable rows={n.pods} />
             </Panel>
+            <Panel title={`Events for ${node}`} bodyClassName="p-1">
+              <EventsTable rows={n.events} compact />
+            </Panel>
           </>
         )}
       </div>
@@ -367,7 +412,7 @@ export function InfraNodePage() {
 export function InfraPodPage() {
   const { namespace, pod } = useParams({ from: '/infrastructure/pods/$namespace/$pod' })
   const range = useTimeRange('1h')
-  const { data: p, error } = useApi<Pod & { step: number; series: UsagePoint[]; services: { service: string; spans: number; errors: number }[]; logs: { level: string; n: number }[] }>(
+  const { data: p, error } = useApi<Pod & { step: number; series: UsagePoint[]; services: { service: string; spans: number; errors: number }[]; logs: { level: string; n: number }[]; events: K8sEvent[] }>(
     `/v1/infra/kubernetes/pods/${encodeURIComponent(namespace)}/${encodeURIComponent(pod)}`,
     { from: iso(range.from), to: iso(range.to) },
     { refetchInterval: 20_000 },
@@ -381,7 +426,7 @@ export function InfraPodPage() {
   const logTotal = p?.logs.reduce((n, l) => n + l.n, 0) ?? 0
   return (
     <>
-      <PageBar back={<BackToList view="pods" />} title={<span className="flex items-center gap-2"><Box className="size-3.5 text-faint" /><span className="num">{pod}</span>{p && <Phase phase={p.phase} />}</span>}>
+      <PageBar back={<BackToList view="pods" />} title={<span className="flex items-center gap-2"><Box className="size-3.5 text-faint" /><span className="num">{pod}</span>{p && <Phase phase={p.phase} pod={p} />}</span>}>
         <TimeRangePicker fallback="1h" />
       </PageBar>
       <div className="grid gap-3 p-4">
@@ -438,6 +483,9 @@ export function InfraPodPage() {
                 )}
               </Panel>
             </div>
+            <Panel title={`Events for ${pod}`} bodyClassName="p-1">
+              <EventsTable rows={p.events} compact />
+            </Panel>
           </>
         )}
       </div>
@@ -451,5 +499,247 @@ function Row({ left, children }: { left: ReactNode; children: ReactNode }) {
       <span className="min-w-0 flex-1 truncate">{left}</span>
       {children}
     </div>
+  )
+}
+
+/** What happened in the cluster, newest first; a Warning stands out. Objects open to their page when there is one. */
+function EventsTable({ rows, loading, compact: small }: { rows: K8sEvent[]; loading?: boolean; compact?: boolean }) {
+  if (loading) return <Loading />
+  return (
+    <DataTable
+      rows={rows}
+      rowKey={(e) => `${e.time}${e.object}${e.reason}${e.count}`}
+      empty={<Empty icon={<Ship className="size-5" />} title="No events">Events come from the collector's k8s_events receiver. The API server keeps them for about an hour.</Empty>}
+      columns={[
+        { key: 'time', header: 'When', cell: (e) => <span className="num text-muted-foreground" title={clock(e.time)}>{ago(e.time)}</span>, sort: (e) => e.time },
+        {
+          key: 'reason',
+          header: 'Reason',
+          cell: (e) => (
+            <span className={cn('inline-flex items-center gap-1.5 font-medium', e.warning ? 'text-warn' : 'text-foreground')}>
+              {e.warning && <AlertTriangle className="size-3" />}
+              {e.reason}
+              {e.count > 1 && <span className="num rounded-[3px] bg-secondary px-1 text-[10.5px] font-normal text-muted-foreground">x{e.count}</span>}
+            </span>
+          ),
+          sort: (e) => e.reason,
+        },
+        ...(small
+          ? []
+          : [
+              {
+                key: 'object',
+                header: 'Object',
+                cell: (e: K8sEvent) => {
+                  const label = (
+                    <span className="grid leading-tight">
+                      <span className="num">{e.object}</span>
+                      <span className="text-[11px] text-faint">{e.kind}{e.namespace ? ` · ${e.namespace}` : ''}</span>
+                    </span>
+                  )
+                  if (e.kind === 'Pod' && e.namespace)
+                    return <Link to="/infrastructure/pods/$namespace/$pod" params={{ namespace: e.namespace, pod: e.object }} search={keepTime} className="hover:underline">{label}</Link>
+                  if (e.kind === 'Node') return <Link to="/infrastructure/nodes/$node" params={{ node: e.object }} search={keepTime} className="hover:underline">{label}</Link>
+                  return label
+                },
+                sort: (e: K8sEvent) => e.object,
+              },
+            ]),
+        { key: 'message', header: 'Message', cell: (e) => <span className="block max-w-[560px] truncate text-muted-foreground" title={e.message}>{e.message}</span> },
+      ]}
+    />
+  )
+}
+
+/** How often each reason came up: a quick read on what the cluster is going through. */
+function ReasonStrip({ reasons }: { reasons: Events['reasons'] }) {
+  if (!reasons.length) return null
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {reasons.map((r) => (
+        <span key={r.reason} className={cn('inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[12px]', r.level === 'warn' || r.level === 'error' ? 'border-warn/40 bg-warn/10 text-warn' : 'text-muted-foreground')}>
+          {r.reason}
+          <span className="num text-[11px] opacity-80">{compact(r.n)}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// ---------- hosts ----------
+
+type Filesystem = { device: string; mountpoint: string; used: number; total: number; utilization: number }
+type Host = {
+  name: string; os?: string; arch?: string; k8s_node?: string; cluster?: string; cpus: number | null; cpu: number | null
+  load: { m1: number | null; m5: number | null; m15: number | null }
+  memory: { used: number; total: number } | null; filesystem: Filesystem | null; filesystems: Filesystem[]
+  network: { receive: number | null; transmit: number | null }; disk: { read: number | null; write: number | null }
+  cpu_trend: (number | null)[]; memory_trend: (number | null)[]; seen_at: number
+}
+const perSecond = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${bytes(v)}/s`)
+
+function HostsSection({ q, onQuery }: { q?: string; onQuery: (q: string | undefined) => void }) {
+  const range = useTimeRange('1h')
+  const navigate = useNavigate()
+  const { data, error, isLoading } = useApi<{ hosts: Host[] }>('/v1/infra/hosts', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
+  const hosts = (data?.hosts ?? []).filter((h) => h.name.toLowerCase().includes((q ?? '').toLowerCase()))
+  const all = data?.hosts ?? []
+  const avg = (v: (number | null)[]) => {
+    const n = v.filter((x): x is number => x !== null)
+    return n.length ? n.reduce((a, b) => a + b, 0) / n.length : null
+  }
+  const memUsed = all.reduce((n, h) => n + (h.memory?.used ?? 0), 0)
+  const memTotal = all.reduce((n, h) => n + (h.memory?.total ?? 0), 0)
+  const busiest = all.reduce<Host | null>((m, h) => (!m || (h.cpu ?? 0) > (m.cpu ?? 0) ? h : m), null)
+  const fullest = all.reduce<Host | null>((m, h) => (!m || (h.filesystem?.utilization ?? 0) > (m.filesystem?.utilization ?? 0) ? h : m), null)
+  return (
+    <div className="grid gap-3 p-4">
+      <ErrorBox error={error} />
+      {isLoading ? (
+        <Loading />
+      ) : all.length === 0 ? (
+        <Panel>
+          <Empty icon={<Monitor className="size-5" />} title="No hosts yet">
+            <span className="grid max-w-xl gap-2 text-left">
+              <span>
+                Run the OpenTelemetry Collector on each machine with the <span className="num text-foreground">hostmetrics</span> receiver (the cpu, load, memory, filesystem, network and disk scrapers) and the{' '}
+                <span className="num text-foreground">resourcedetection</span> processor for host.name, exporting OTLP here with an ingest key.
+              </span>
+              <span>On Kubernetes, <span className="num text-foreground">examples/kubernetes/collector.yaml</span> already does it on every node.</span>
+            </span>
+          </Empty>
+        </Panel>
+      ) : (
+        <>
+          <StatStrip>
+            <Stat label="Hosts" value={all.length} hint={[...new Set(all.map((h) => h.os).filter(Boolean))].join(', ') || undefined} />
+            <Stat label="CPU, average" value={percent(avg(all.map((h) => h.cpu)))} hint={busiest ? `busiest ${busiest.name} at ${percent(busiest.cpu)}` : undefined} />
+            <Stat label="Memory" value={memTotal ? `${Math.round((memUsed / memTotal) * 100)}%` : '–'} hint={`${bytes(memUsed)} of ${bytes(memTotal)}`} />
+            <Stat label="Fullest disk" value={percent(fullest?.filesystem?.utilization)} tone={(fullest?.filesystem?.utilization ?? 0) >= 0.9 ? 'error' : (fullest?.filesystem?.utilization ?? 0) >= 0.8 ? 'warn' : undefined} hint={fullest?.filesystem ? `${fullest.name} ${fullest.filesystem.mountpoint}` : undefined} />
+          </StatStrip>
+          <div className="flex">
+            <Input value={q ?? ''} onChange={(e) => onQuery(e.target.value || undefined)} placeholder="Filter hosts" aria-label="Filter hosts" className="ml-auto h-7 w-56 text-[12.5px]" />
+          </div>
+          <Panel bodyClassName="p-1">
+            <DataTable
+              rows={hosts}
+              rowKey={(h) => h.name}
+              initialSort={{ key: 'cpu', desc: true }}
+              onRowClick={(h) => navigate({ to: '/infrastructure/hosts/$host', params: { host: h.name }, search: keepTime })}
+              columns={[
+                {
+                  key: 'name',
+                  header: 'Host',
+                  cell: (h) => (
+                    <span className="grid leading-tight">
+                      <span className="flex items-center gap-2"><Monitor className="size-3.5 text-faint" /><span className="num font-medium">{h.name}</span></span>
+                      <span className="pl-[22px] text-[11px] text-faint">{[h.os, h.arch, h.cpus && `${h.cpus} CPUs`, h.k8s_node && 'Kubernetes node'].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  ),
+                  sort: (h) => h.name,
+                },
+                { key: 'cpu', header: 'CPU', cell: (h) => <Usage used={h.cpu === null ? null : h.cpu * 100} total={100} format={(v) => `${v.toFixed(0)}%`} />, sort: (h) => h.cpu ?? -1 },
+                { key: 'load', header: 'Load 1 · 5 · 15m', align: 'right', cell: (h) => <span className="num text-muted-foreground">{[h.load.m1, h.load.m5, h.load.m15].map((v) => (v === null ? '–' : v.toFixed(2))).join(' · ')}</span>, sort: (h) => h.load.m1 ?? 0 },
+                { key: 'memory', header: 'Memory', cell: (h) => <Usage used={h.memory?.used ?? null} total={h.memory?.total ?? null} format={bytes} />, sort: (h) => (h.memory ? h.memory.used / h.memory.total : 0) },
+                { key: 'disk', header: 'Fullest disk', cell: (h) => (h.filesystem ? <span title={`${h.filesystem.device} on ${h.filesystem.mountpoint}`}><Usage used={h.filesystem.used} total={h.filesystem.total} format={bytes} /></span> : <span className="text-faint">–</span>), sort: (h) => h.filesystem?.utilization ?? 0 },
+                { key: 'network', header: 'Network in · out', align: 'right', cell: (h) => <span className="num text-muted-foreground">{perSecond(h.network.receive)} · {perSecond(h.network.transmit)}</span>, sort: (h) => (h.network.receive ?? 0) + (h.network.transmit ?? 0) },
+                { key: 'trend', header: 'CPU, over the window', cell: (h) => <Sparkline values={h.cpu_trend} height={20} className="w-28" /> },
+              ]}
+            />
+          </Panel>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function InfraHostPage() {
+  const { host } = useParams({ from: '/infrastructure/hosts/$host' })
+  const range = useTimeRange('1h')
+  const { data: h, error } = useApi<Host & { step: number; series: { bucket: number; cpu: number | null; memory: number | null; load1: number | null }[]; io: { metric: string; direction: string; bucket: number; rate: number }[] }>(
+    `/v1/infra/hosts/${encodeURIComponent(host)}`,
+    { from: iso(range.from), to: iso(range.to) },
+    { refetchInterval: 20_000 },
+  )
+  const times = useMemo(() => {
+    const t: number[] = []
+    if (h) for (let x = Math.floor(range.from / 1000 / h.step) * h.step; x < range.to / 1000; x += h.step) t.push(x)
+    return t
+  }, [h, range.from, range.to])
+  const at = new Map((h?.series ?? []).map((p) => [p.bucket, p]))
+  const io = (metric: string, direction: string) => {
+    const m = new Map((h?.io ?? []).filter((p) => p.metric === metric && p.direction === direction).map((p) => [p.bucket, p.rate]))
+    return times.map((t) => m.get(t) ?? null) as number[]
+  }
+  return (
+    <>
+      <PageBar
+        back={
+          <Link to="/infrastructure" search={(s: TimeSearch) => ({ ...keepTime(s), section: 'hosts' as const })} aria-label="All hosts" className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </Link>
+        }
+        title={<span className="flex items-center gap-2"><Monitor className="size-3.5 text-faint" /><span className="num">{host}</span>{h?.os && <span className="rounded-[3px] bg-secondary px-1.5 text-[11px] text-muted-foreground">{[h.os, h.arch].filter(Boolean).join(' ')}</span>}</span>}
+      >
+        {h?.k8s_node && (
+          <Link to="/infrastructure/nodes/$node" params={{ node: h.k8s_node }} search={keepTime} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
+            <Ship className="size-3.5" /> Kubernetes node
+          </Link>
+        )}
+        <TimeRangePicker fallback="1h" />
+      </PageBar>
+      <div className="grid gap-3 p-4">
+        <ErrorBox error={error} />
+        {!h ? (
+          !error && <Loading />
+        ) : (
+          <>
+            <StatStrip>
+              <Stat label="CPU" value={percent(h.cpu)} hint={h.cpus ? `${h.cpus} CPUs` : undefined} />
+              <Stat label="Load" value={h.load.m1?.toFixed(2) ?? '–'} hint={`5m ${h.load.m5?.toFixed(2) ?? '–'} · 15m ${h.load.m15?.toFixed(2) ?? '–'}`} tone={h.cpus && (h.load.m5 ?? 0) > h.cpus ? 'warn' : undefined} />
+              <Stat label="Memory" value={h.memory ? `${Math.round((h.memory.used / h.memory.total) * 100)}%` : '–'} hint={h.memory ? `${bytes(h.memory.used)} of ${bytes(h.memory.total)}` : undefined} />
+              <Stat label="Network" value={perSecond((h.network.receive ?? 0) + (h.network.transmit ?? 0))} hint={`in ${perSecond(h.network.receive)} · out ${perSecond(h.network.transmit)}`} />
+              <Stat label="Disk I/O" value={perSecond((h.disk.read ?? 0) + (h.disk.write ?? 0))} hint={`read ${perSecond(h.disk.read)} · write ${perSecond(h.disk.write)}`} />
+            </StatStrip>
+            <div className="grid gap-3 xl:grid-cols-2">
+              <Panel title="CPU busy" bodyClassName="p-3">
+                <TimeSeries times={times} height={180} area format={(v) => percent(v)} series={[{ label: 'busy', color: 'var(--s1)', values: times.map((t) => at.get(t)?.cpu ?? null) as number[] }]} />
+              </Panel>
+              <Panel title="Memory used" bodyClassName="p-3">
+                <TimeSeries times={times} height={180} area format={(v) => percent(v)} series={[{ label: 'used', color: 'var(--s3)', values: times.map((t) => at.get(t)?.memory ?? null) as number[] }]} />
+              </Panel>
+              <Panel title="Load average (1m)" bodyClassName="p-3">
+                <TimeSeries times={times} height={180} format={(v) => v.toFixed(2)} series={[{ label: 'load', color: 'var(--s4)', values: times.map((t) => at.get(t)?.load1 ?? null) as number[] }, ...(h.cpus ? [{ label: 'CPUs', color: 'var(--faint)', values: times.map(() => h.cpus!) }] : [])]} />
+              </Panel>
+              <Panel title="Network and disk" bodyClassName="p-3">
+                <TimeSeries
+                  times={times}
+                  height={180}
+                  format={perSecond}
+                  series={[
+                    { label: 'net in', color: 'var(--s1)', values: io('system.network.io', 'receive') },
+                    { label: 'net out', color: 'var(--s2)', values: io('system.network.io', 'transmit') },
+                    { label: 'disk read', color: 'var(--s5)', values: io('system.disk.io', 'read') },
+                    { label: 'disk write', color: 'var(--s6)', values: io('system.disk.io', 'write') },
+                  ]}
+                />
+              </Panel>
+            </div>
+            <Panel title="Filesystems" bodyClassName="p-1">
+              <DataTable
+                rows={h.filesystems}
+                rowKey={(f) => `${f.device}${f.mountpoint}`}
+                initialSort={{ key: 'used', desc: true }}
+                columns={[
+                  { key: 'mountpoint', header: 'Mounted on', cell: (f) => <span className="num">{f.mountpoint}</span>, sort: (f) => f.mountpoint },
+                  { key: 'device', header: 'Device', cell: (f) => <span className="num text-muted-foreground">{f.device}</span> },
+                  { key: 'used', header: 'Used', cell: (f) => <Usage used={f.used} total={f.total} format={bytes} wide />, sort: (f) => f.utilization },
+                ]}
+              />
+            </Panel>
+          </>
+        )}
+      </div>
+    </>
   )
 }

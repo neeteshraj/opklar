@@ -194,3 +194,24 @@ spec:
           resources:
             requests: { cpu: 20m, memory: 32Mi }
             limits: { memory: 128Mi }
+---
+# A nightly report job squeezed into too little memory: it is killed for it (OOMKilled), restarts, and backs
+# off. What the Infrastructure page's restarts and events are for.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: report-builder, namespace: shop }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: report-builder } }
+  template:
+    metadata: { labels: { app: report-builder } }
+    spec:
+      containers:
+        - name: report-builder
+          image: alpine:3
+          imagePullPolicy: IfNotPresent
+          # Builds the report in memory: about 20 seconds in, it needs more than its limit.
+          command: [sh, -c, "echo building report; sleep 20; tail /dev/zero"]
+          resources:
+            requests: { cpu: 10m, memory: 24Mi }
+            limits: { memory: 48Mi }

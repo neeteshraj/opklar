@@ -125,16 +125,24 @@ const infrastructure = createRoute({
   getParentRoute: () => root,
   path: '/infrastructure',
   component: page(() => import('@/pages/infrastructure'), 'InfrastructurePage'),
-  validateSearch: timeSearch.extend({ view: z.enum(['pods', 'deployments', 'namespaces']).optional().catch(undefined), cluster: str, namespace: str, q: str }),
+  validateSearch: timeSearch.extend({
+    section: z.enum(['hosts']).optional().catch(undefined),
+    view: z.enum(['pods', 'deployments', 'namespaces', 'events']).optional().catch(undefined),
+    cluster: str,
+    namespace: str,
+    q: str,
+    warnings: z.boolean().optional().catch(undefined),
+  }),
 })
 const infraNode = createRoute({ getParentRoute: () => root, path: '/infrastructure/nodes/$node', component: page(() => import('@/pages/infrastructure'), 'InfraNodePage'), validateSearch: timeSearch })
+const infraHost = createRoute({ getParentRoute: () => root, path: '/infrastructure/hosts/$host', component: page(() => import('@/pages/infrastructure'), 'InfraHostPage'), validateSearch: timeSearch })
 const infraPod = createRoute({ getParentRoute: () => root, path: '/infrastructure/pods/$namespace/$pod', component: page(() => import('@/pages/infrastructure'), 'InfraPodPage'), validateSearch: timeSearch })
 const external = createRoute({ getParentRoute: () => root, path: '/external', component: page(() => import('@/pages/external'), 'ExternalApisPage'), validateSearch: timeSearch.extend({ show: z.enum(['internal', 'all']).optional().catch(undefined) }) })
 const externalApi = createRoute({ getParentRoute: () => root, path: '/external/$target', component: page(() => import('@/pages/external'), 'ExternalApiPage'), validateSearch: timeSearch })
 const usage = createRoute({ getParentRoute: () => root, path: '/usage', component: page(() => import('@/pages/usage'), 'UsagePage') })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraPod, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, usage, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, usage, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
 
