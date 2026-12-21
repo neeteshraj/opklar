@@ -895,5 +895,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 /** The trail of this project; the server's owner can also switch to sign-ins and server settings. */
 function AuditSection() {
   const owner = useApi<{ can_edit: boolean }>('/v1/server/security').data?.can_edit ?? false
-  return <AuditLog owner={owner} />
+  const allowed = useCan('audit:read')
+  if (!allowed && !owner) return <p className="rounded-md border bg-card px-3 py-2 text-[12.5px] text-muted-foreground">Your role in this project does not include reading the audit trail. Admins can, and can grant it to other roles under Roles and access.</p>
+  return <AuditLog owner={owner} project={allowed} />
 }

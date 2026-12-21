@@ -91,8 +91,8 @@ const COLUMNS: Column<Entry>[] = [
 ]
 
 /** The audit trail: a project's, or (for the server's owner) sign-ins and server settings, which belong to no project. */
-export function AuditLog({ owner }: { owner: boolean }) {
-  const [scope, setScope] = useState<'project' | 'server'>('project')
+export function AuditLog({ owner, project }: { owner: boolean; project: boolean }) {
+  const [scope, setScope] = useState<'project' | 'server'>(project ? 'project' : 'server')
   const [range, setRange] = useState<Range>('7d')
   const [outcome, setOutcome] = useState<'' | Entry['outcome']>('')
   const [who, setWho] = useState('')
@@ -109,7 +109,7 @@ export function AuditLog({ owner }: { owner: boolean }) {
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {owner && <Segmented label="Whose entries" value={scope} onChange={setScope} options={[{ value: 'project', label: 'This project' }, { value: 'server', label: 'Sign-ins and server' }]} />}
+        {owner && project && <Segmented label="Whose entries" value={scope} onChange={setScope} options={[{ value: 'project', label: 'This project' }, { value: 'server', label: 'Sign-ins and server' }]} />}
         <Segmented label="Period" value={range} onChange={setRange} options={Object.keys(RANGES).map((r) => ({ value: r as Range, label: r }))} />
         <Segmented label="Outcome" value={outcome} onChange={setOutcome} options={[{ value: '', label: 'All' }, { value: 'denied', label: 'Refused' }, { value: 'failed', label: 'Failed' }]} />
         <Input value={who} onChange={(e) => setWho(e.target.value)} placeholder="Who: email, user or key id" className="h-7 w-56 text-[12.5px]" aria-label="Filter by who" />

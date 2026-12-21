@@ -155,7 +155,8 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     const status = reply.statusCode
     const params = (req.params ?? {}) as Record<string, string>
     auditor.record({
-      project_id: req.project || params.project || '',
+      // Server settings cover every project: they belong to the server-wide trail, like sign-ins.
+      project_id: route.startsWith('/v1/server/') ? '' : req.project || params.project || '',
       at: chTime(Date.now()),
       actor_kind: req.user ? 'user' : req.keyId ? 'api_key' : 'anonymous',
       actor_id: req.user || req.keyId || '',
