@@ -407,3 +407,38 @@ export function ReplayShot() {
     </Frame>
   )
 }
+
+export function VitalsShot() {
+  const cards: [string, string, string][] = [['LCP', '1.9 s', 'ok'], ['INP', '240 ms', 'warn'], ['CLS', '0.04', 'ok']]
+  const pages: [string, string, string, string][] = [['/', '1.4 s', '120 ms', '0.02'], ['/products/:id', '2.1 s', '180 ms', '0.05'], ['/checkout', '3.2 s', '540 ms', '0.18']]
+  const tone = (m: string, v: string) => {
+    const n = Number.parseFloat(v) * (v.endsWith(' s') ? 1000 : 1)
+    const [good, poor] = m === 'LCP' ? [2500, 4000] : m === 'INP' ? [200, 500] : [0.1, 0.25]
+    return n <= good ? 'good' : n <= poor ? 'mid' : 'bad'
+  }
+  return (
+    <Frame crumb={['Observe', 'Web vitals']} right={<Pill>75th percentile</Pill>}>
+      <div className="fs-vitals">
+        <div className="cards">
+          {cards.map(([m, v, t]) => (
+            <div key={m} className={t}>
+              <span>{m}</span>
+              <b className="num">{v}</b>
+              <i><em style={{ width: t === 'ok' ? '82%' : '58%' }} /></i>
+            </div>
+          ))}
+        </div>
+        <div className="rows">
+          {pages.map(([p, l, i, c]) => (
+            <div key={p}>
+              <span className="num">{p}</span>
+              <span className={`num ${tone('LCP', l)}`}>{l}</span>
+              <span className={`num ${tone('INP', i)}`}>{i}</span>
+              <span className={`num ${tone('CLS', c)}`}>{c}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Frame>
+  )
+}

@@ -119,6 +119,12 @@ const AREAS: Area[] = [
         points: ['Form fields masked in the browser, before anything is sent', 'Each request carries the trace the backend continues', 'Errors and failed requests marked on the timeline', 'Rage clicks and dead clicks found for you, by element'],
         shot: <Shot.ReplayShot />,
       },
+      {
+        title: 'Web vitals',
+        text: 'How fast each page loads, answers and settles for the people who use it: Core Web Vitals from real visits, page by page.',
+        points: ['LCP, INP, CLS, FCP and TTFB at the 75th percentile', "Judged by Google's own thresholds", 'Per page, with ids folded: /orders/:id', 'Mobile, tablet and desktop apart'],
+        shot: <Shot.VitalsShot />,
+      },
     ],
   },
   {

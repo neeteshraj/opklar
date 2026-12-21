@@ -846,3 +846,18 @@ section.block.area { padding: 110px 0 40px; }
 .fs-replay .rp-scrub i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--c-primary); }
 .fs-replay .rp-scrub b { position: absolute; top: -6px; width: 3px; height: 6px; border-radius: 2px; background: var(--c-warn); }
 @media (max-width: 560px) { .fs-replay { grid-template-columns: 1fr; } }
+
+/* Feature shot: web vitals */
+.fs-vitals { display: grid; gap: 12px; }
+.fs-vitals .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fs-vitals .cards div { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); }
+.fs-vitals .cards span { font-size: 11px; color: var(--c-muted); }
+.fs-vitals .cards b { font-size: 20px; font-weight: 500; }
+.fs-vitals .cards .ok b { color: var(--c-ok); } .fs-vitals .cards .warn b { color: var(--c-warn); }
+.fs-vitals .cards i { display: block; height: 4px; border-radius: 4px; background: var(--c-err); overflow: hidden; }
+.fs-vitals .cards em { display: block; height: 100%; background: var(--c-ok); }
+.fs-vitals .rows { border: 1px solid var(--c-border); border-radius: 8px; }
+.fs-vitals .rows div { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px 10px; font-size: 11.5px; border-bottom: 1px solid var(--c-border); }
+.fs-vitals .rows div:last-child { border-bottom: 0; }
+.fs-vitals .rows span:not(:first-child) { text-align: right; }
+.fs-vitals .good { color: var(--c-ok); } .fs-vitals .mid { color: var(--c-warn); } .fs-vitals .bad { color: var(--c-err); }
