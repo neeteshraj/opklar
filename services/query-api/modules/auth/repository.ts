@@ -6,6 +6,7 @@
 // invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)},
 // project:{id}:roles (user id -> role id; absent: admin, as every member was before roles),
 // project:{id}:roledefs (role id -> JSON role: custom ones, and changes to the built-in viewer and editor).
+import type { CacheProvider } from '@node-saml/node-saml'
 import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
@@ -189,6 +190,21 @@ export class AccountRepository {
   takeLink(kind: 'reset' | 'verify' | 'mfa' | 'sso', digest: string) {
     return this.redis.getdel(`${kind}:${digest}`)
   }
+  /** SAML: the ids of requests this server made (each answered once) and of assertions seen (each accepted once). */
+  samlCache(ttlSeconds: number): CacheProvider {
+    const k = (key: string) => `saml:${key}`
+    return {
+      saveAsync: async (key, value) => {
+        await this.redis.set(k(key), value, 'EX', ttlSeconds)
+        return { value, createdAt: Date.now() }
+      },
+      getAsync: (key) => this.redis.get(k(key)),
+      removeAsync: async (key) => (key ? this.redis.getdel(k(key)) : null),
+      consumeAsync: (key) => this.redis.getdel(k(key)),
+      saveIfAbsentAsync: async (key, value, expiresAtMs) => (await this.redis.set(k(key), value, 'PXAT', Math.ceil(expiresAtMs), 'NX')) === 'OK',
+    }
+  }
+
   /** The user a link is for, leaving it in place (a wrong code may be retried). */
   peekLink(kind: 'mfa', digest: string) {
     return this.redis.get(`${kind}:${digest}`)

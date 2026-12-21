@@ -21,7 +21,7 @@ import { ReplayController } from './modules/replays/controller.ts'
 import { VitalsController } from './modules/vitals/controller.ts'
 import { DeploymentController } from './modules/deployments/controller.ts'
 import { ProfileController } from './modules/profiles/controller.ts'
-import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
+import { AuthController, ProjectController, SamlAnswerController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
 import { NOTIFIER_CONFIG, type NotifierConfig } from './modules/alerts/notifier.ts'
@@ -205,6 +205,12 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
     })
     mount(open, container, [AuthController])
+  })
+
+  // SAML answers, posted from the identity provider's site as a plain HTML form.
+  await app.register(async (saml) => {
+    saml.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 1024 * 1024 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))))
+    mount(saml, container, [SamlAnswerController])
   })
 
   // Public status pages: open to anyone, their forms included (see PublicStatusController), sent as plain HTML forms.

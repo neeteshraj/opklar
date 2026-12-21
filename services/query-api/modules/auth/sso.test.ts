@@ -89,7 +89,7 @@ const service = (over: Partial<SsoConfig> = {}) => new AuthService(repo as never
 
 /** What a browser and the provider do between start and finish: the provider issues a code for these claims. */
 async function signIn(s: AuthService, claims: Record<string, unknown>, o: { binding?: string; next?: string } = {}) {
-  const { url, binding } = await s.ssoStart(o.next ?? '/', 'https://oriel.example/v1/auth/sso/callback')
+  const { url, binding } = await s.ssoStart(o.next ?? '/', 'https://oriel.example/v1/auth/sso/callback', 'https://oriel.example')
   const q = new URL(url).searchParams
   assert.equal(q.get('code_challenge_method'), 'S256')
   const code = `c-${Math.random()}`

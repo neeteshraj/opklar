@@ -29,7 +29,26 @@ const app = await createApp({
       grpcUrl: process.env.ORIEL_GRPC_URL ?? 'localhost:50051',
       trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
       selfProject: process.env.SELF_PROJECT ? { id: process.env.SELF_PROJECT, access: process.env.SELF_PROJECT_ACCESS === 'all' ? 'all' : 'first' } : undefined,
-      sso: process.env.OIDC_ISSUER
+      sso: process.env.SAML_ENTRY_POINT
+        ? {
+            name: process.env.SAML_NAME || 'single sign-on',
+            saml: {
+              entryPoint: process.env.SAML_ENTRY_POINT,
+              idpCert: env('SAML_IDP_CERT'),
+              idpIssuer: process.env.SAML_IDP_ENTITY_ID || undefined,
+              spEntityId: process.env.SAML_SP_ENTITY_ID || undefined,
+              acsUrl: process.env.SAML_ACS_URL || undefined,
+            },
+            issuer: '',
+            clientId: '',
+            clientSecret: '',
+            domains: (process.env.SAML_ALLOWED_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+            project: process.env.SAML_DEFAULT_PROJECT || undefined,
+            role: (['viewer', 'editor', 'admin'] as const).find((r) => r === process.env.SAML_DEFAULT_ROLE) ?? 'viewer',
+            trustMfa: process.env.SAML_TRUST_MFA === 'true',
+            only: process.env.SAML_ONLY === 'true',
+          }
+        : process.env.OIDC_ISSUER
         ? {
             name: process.env.OIDC_NAME || 'single sign-on',
             issuer: process.env.OIDC_ISSUER,

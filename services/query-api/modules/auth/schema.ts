@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { Token } from '../../../shared/di.ts'
+import type { SamlSettings } from './saml.ts'
 
 export type AuthConfig = {
   /** open: anyone may sign up. first: only while no account exists (then invite-only). closed: never. */
@@ -15,13 +16,15 @@ export type AuthConfig = {
   selfProject?: { id: string; access: 'first' | 'all' }
   /** Per client address: sign-ups an hour, sign-in attempts a minute. */
   limits: { signupsPerHour: number; signinsPerMinute: number }
-  /** Single sign-on with an OpenID Connect provider, when configured (OIDC_* settings). */
+  /** Single sign-on with an OpenID Connect provider (OIDC_* settings) or a SAML one (SAML_* settings), when configured. */
   sso?: SsoConfig
 }
 
 export type SsoConfig = {
   /** What the sign-in button says: "Continue with <name>". */
   name: string
+  /** Set for a SAML provider; the OpenID Connect fields below are then unused. */
+  saml?: SamlSettings
   issuer: string
   clientId: string
   clientSecret: string

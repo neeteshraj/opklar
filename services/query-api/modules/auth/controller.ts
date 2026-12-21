@@ -44,7 +44,7 @@ export class AuthController extends BaseController<AuthService> {
   @Get('/sso/start')
   async ssoStart(req: FastifyRequest<{ Querystring: { next?: string } }>, reply: FastifyReply) {
     try {
-      const { url, binding } = await this.service.ssoStart(consolePath(req.query.next), this.ssoRedirect(req))
+      const { url, binding } = await this.service.ssoStart(consolePath(req.query.next), this.ssoRedirect(req), originOf(req))
       return reply.header('set-cookie', this.service.ssoCookie(binding)).redirect(url)
     } catch (err) {
       const e = err as Error & { statusCode?: number }
@@ -71,6 +71,27 @@ export class AuthController extends BaseController<AuthService> {
       reply.header('set-cookie', this.service.ssoCookie(null))
       return onward(reply, e.statusCode ?? 500, `/console/sign-in?sso_error=${encodeURIComponent(e.statusCode ? e.message : 'sign-in failed; try again')}`)
     }
+  }
+
+  /** SAML, second step: back on this site (so the binding cookie comes), the checked answer becomes a session. */
+  @Get('/sso/saml/finish')
+  async samlFinish(req: FastifyRequest<{ Querystring: { handoff?: string } }>, reply: FastifyReply) {
+    try {
+      const { user, token, next } = await this.service.samlFinish(req.query.handoff ?? '', sessionToken(req, 'oriel_sso'), req.headers['user-agent'] ?? '')
+      actedAs(req, user)
+      reply.header('set-cookie', [this.service.cookie(token), this.service.ssoCookie(null)])
+      return onward(reply, 200, `/console${next}`)
+    } catch (err) {
+      const e = err as Error & { statusCode?: number }
+      reply.header('set-cookie', this.service.ssoCookie(null))
+      return onward(reply, e.statusCode ?? 500, `/console/sign-in?sso_error=${encodeURIComponent(e.statusCode ? e.message : 'sign-in failed; try again')}`)
+    }
+  }
+
+  /** This server as a SAML service provider, for the identity provider's setup. */
+  @Get('/sso/saml/metadata')
+  samlMetadata(req: FastifyRequest, reply: FastifyReply) {
+    return reply.type('application/samlmetadata+xml; charset=utf-8').send(this.service.samlMetadata(originOf(req)))
   }
 
   private ssoRedirect(req: FastifyRequest) {
@@ -334,6 +355,30 @@ function actedAs(req: FastifyRequest, user: { id: string; email: string }) {
 /** Where to go in the console after signing in: a console page, never another site or the sign-in page. */
 function consolePath(next: string | undefined) {
   return next && /^\/(?![/\\])[^\s]*$/.test(next) && !next.startsWith('/sign-in') ? next.slice(0, 500) : '/'
+}
+
+/** This server as the browser reached it. */
+const originOf = (req: FastifyRequest) => `${req.protocol}://${req.host}`
+
+/**
+ * SAML's answer, posted by the browser from the identity provider's site: so mounted apart from the auth routes,
+ * which refuse cross-site posts. The signed response is all it trusts; it carries no session and changes nothing
+ * but a one-time handoff, which the browser then brings back to /v1/auth/sso/saml/finish.
+ */
+@Controller('/v1/auth/sso/saml', AuthService)
+export class SamlAnswerController extends BaseController<AuthService> {
+  @Post('', { bodyLimit: 1024 * 1024 })
+  async answer(req: FastifyRequest, reply: FastifyReply) {
+    const form = (req.body ?? {}) as Record<string, string | undefined>
+    try {
+      if (!form.SAMLResponse) throw Object.assign(new Error('no SAMLResponse in the request'), { statusCode: 400 })
+      const handoff = await this.service.samlAnswer(form.SAMLResponse, form.RelayState ?? '', originOf(req), req.ip)
+      return onward(reply, 200, `/v1/auth/sso/saml/finish?handoff=${handoff}`)
+    } catch (err) {
+      const e = err as Error & { statusCode?: number }
+      return onward(reply, e.statusCode ?? 500, `/console/sign-in?sso_error=${encodeURIComponent(e.statusCode ? e.message : 'sign-in failed; try again')}`)
+    }
+  }
 }
 
 /** A page that sends the browser on to the console at once. */

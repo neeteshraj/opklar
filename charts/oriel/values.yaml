@@ -42,6 +42,21 @@ oidc:
   trustMfa: false # count the provider's sign-in as two-factor
   only: false # turn off password sign-in for all but the server owner
 
+# Single sign-on with a SAML 2.0 identity provider (instead of OpenID Connect). Give the provider this server's
+# metadata, https://<your host>/v1/auth/sso/saml/metadata; it posts its answers to https://<your host>/v1/auth/sso/saml.
+saml:
+  entryPoint: "" # empty: no SAML. The provider's single sign-on URL (HTTP-Redirect binding)
+  idpCert: "" # the provider's signing certificate, PEM or its base64 body
+  idpEntityId: "" # checked when set
+  spEntityId: "" # this server's entity id; default: its metadata URL
+  acsUrl: "" # only when the answer address differs from the one Oriel sees
+  name: ""
+  allowedDomains: ""
+  defaultProject: ""
+  defaultRole: viewer
+  trustMfa: false
+  only: false
+
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:
   endpoint: ""

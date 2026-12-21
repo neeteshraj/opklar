@@ -62,7 +62,8 @@ Do these before any regulated data arrives:
      hours).
    - Turn on **Record reads of data too** if your telemetry can hold protected health information.
 5. **Optionally, sign in through your identity provider.** Set the `OIDC_*` settings (Helm: `oidc.*`) for
-   Okta, Entra ID, Google Workspace, Keycloak or any OpenID Connect provider. With `OIDC_ONLY=true`, only
+   Okta, Entra ID, Google Workspace, Keycloak or any OpenID Connect provider, or the `SAML_*` settings
+   (Helm: `saml.*`) for a SAML 2.0 one; the `SAML_` forms of the settings below work the same. With `OIDC_ONLY=true`, only
    the server owner can still use a password, as the way in when the provider is down. With
    `OIDC_TRUST_MFA=true`, a sign-in through the provider counts as two-factor; turn it on only if the
    provider requires multi-factor authentication itself.
@@ -158,6 +159,12 @@ auditor tests your controls; these are the parts Oriel supplies.
   email address must be verified by the provider, or belong to a domain the server names. New accounts are
   made only for those domains (`OIDC_ALLOWED_DOMAINS`), in a set project and role, or in a project of
   their own; anyone else must be invited first. Sign-ins through the provider are in the audit trail.
+- **SAML single sign-on:** requests by HTTP-Redirect, answers by HTTP-POST, checked by @node-saml/node-saml:
+  every assertion must carry the provider's signature (by the configured certificate), answer a request this
+  server made (each request answered once), name this server as its audience and destination, be within
+  its validity window, and not have been seen before. The answer arrives from the provider's site, so it is
+  checked there and the sign-in finishes on the next, same-site request, which must come from the browser
+  that started it (the same short-lived cookie as above).
 - **Automatic sign-out:** set by the server owner. The time a browser was last used is recorded to the
   nearest five minutes, so the idle limit applies within five minutes of its setting.
 
@@ -282,7 +289,7 @@ These are what an auditor should hear from you before finding them.
   - ClickHouse keeps the text of its last 100 finished mutations per table (`system.mutations`) and its query
     log, and both can contain the erased ids until they age out. Clear them, or shorten their retention, if
     that matters to you.
-- **Single sign-on is OpenID Connect only, without SAML or SCIM provisioning.** Removing someone from your
+- **Single sign-on is without SCIM provisioning.** Removing someone from your
   identity provider stops new sign-ins at once, but a session already open runs until it ends: keep the
   session lifetime short, and remove the account in Oriel too (Settings → Members, per project).
 - **Sign-up should be closed on a regulated server.** Leave it at `first`, so only the first account signs

@@ -14,6 +14,7 @@ import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository, type StoredUser } from './repository.ts'
+import { emailOf, nameOf, samlClient } from './saml.ts'
 import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Preferences, preferenceFields, type Project, type Role, type RoleDef, SCOPES, type Scope, type SsoConfig, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
@@ -202,8 +203,18 @@ export class AuthService {
    * Starts a sign-in with the provider: where to send the browser, and a value for a short-lived cookie that
    * ties the answer to this browser (so nobody can sign someone else in to their own account).
    */
-  async ssoStart(next: string, redirectUri: string) {
+  async ssoStart(next: string, redirectUri: string, origin: string) {
     const sso = this.sso
+    if (sso.saml) {
+      const [state, binding] = [randomToken(), randomToken()]
+      const url = await samlClient(sso.saml, origin, this.repo.samlCache(SSO_TTL), SSO_TTL)
+        .getAuthorizeUrlAsync(state, undefined, {})
+        .catch((e: Error) => {
+          throw fail(502, `${sso.name} sign-in could not start: ${e.message}`)
+        })
+      await this.repo.createLink('sso', sha256(state), JSON.stringify({ next, binding: sha256(binding), saml: true }), SSO_TTL)
+      return { url, binding }
+    }
     const meta = await discover(sso.issuer).catch((e: Error) => {
       throw fail(502, `${sso.name} could not be reached: ${e.message}`)
     })
@@ -234,11 +245,57 @@ export class AuthService {
     // An address the provider has not verified is trusted only for the domains the server names.
     const verified = claims.email_verified === true || claims.email_verified === 'true' || sso.domains.includes(domain)
     if (!verified) throw fail(401, `${sso.name} has not verified ${email}`)
-    const userId = (await this.repo.userIdByEmail(email)) ?? (await this.ssoAccount(sso, email, claims.name))
+    return { ...(await this.ssoSignIn(sso, email, claims.name, userAgent)), next: pending.next }
+  }
+
+  /** Signs in the person a provider vouched for: their account, or a new one where the server allows. */
+  private async ssoSignIn(sso: SsoConfig, email: string, name: string | undefined, userAgent: string) {
+    const userId = (await this.repo.userIdByEmail(email)) ?? (await this.ssoAccount(sso, email, name))
     const user = await this.repo.user(userId)
     if (!user) throw fail(401, 'this account no longer exists')
     const token = await this.startSession(user.id, userAgent, { sso: '1', ...(sso.trustMfa ? { mfa: '1' } : {}) })
-    return { user: this.public(user), token, next: pending.next }
+    return { user: this.public(user), token }
+  }
+
+  /**
+   * SAML: the provider's signed answer, posted from its site. It is checked here, but the browser binding cookie
+   * does not come on a cross-site POST, so the sign-in finishes on the next, same-site request (samlFinish).
+   */
+  async samlAnswer(samlResponse: string, relayState: string, origin: string, ip: string) {
+    const sso = this.sso
+    if (!sso.saml) throw fail(404, 'SAML sign-on is not set up on this server')
+    if ((await this.repo.hit(`signin:ip:${ip}`, 60)) > this.config.limits.signinsPerMinute) throw fail(429, 'too many sign-in attempts from this address; wait a minute')
+    const { profile } = await samlClient(sso.saml, origin, this.repo.samlCache(SSO_TTL), SSO_TTL)
+      .validatePostResponseAsync({ SAMLResponse: samlResponse })
+      .catch((e: Error) => {
+        throw fail(401, `${sso.name} sign-in failed: ${e.message}`)
+      })
+    if (!profile) throw fail(401, `${sso.name} sent no assertion`)
+    const email = emailOf(profile)
+    if (!email) throw fail(401, `${sso.name} did not send an email address: map one to the email attribute or the name id`)
+    const handoff = randomToken()
+    await this.repo.createLink('sso', sha256(`answer:${handoff}`), JSON.stringify({ email, name: nameOf(profile), state: relayState }), 120)
+    return handoff
+  }
+
+  /** SAML, second step: this browser must be the one that started the sign-in. */
+  async samlFinish(handoff: string, binding: string | undefined, userAgent = '') {
+    const sso = this.sso
+    const answer = await this.repo.takeLink('sso', sha256(`answer:${handoff}`))
+    if (!answer) throw fail(400, 'this sign-in has expired or was already used; start again')
+    const { email, name, state } = JSON.parse(answer) as { email: string; name?: string; state: string }
+    const raw = state ? await this.repo.takeLink('sso', sha256(state)) : null
+    if (!raw) throw fail(400, 'this sign-in was not started here, or has expired; start again')
+    const pending = JSON.parse(raw) as { next: string; binding: string }
+    if (!binding || sha256(binding) !== pending.binding) throw fail(400, 'this sign-in was started in another browser; start again')
+    return { ...(await this.ssoSignIn(sso, email, name, userAgent)), next: pending.next }
+  }
+
+  /** This server's SAML metadata, for setting it up at the provider. */
+  samlMetadata(origin: string) {
+    const sso = this.sso
+    if (!sso.saml) throw fail(404, 'SAML sign-on is not set up on this server')
+    return samlClient(sso.saml, origin, this.repo.samlCache(SSO_TTL), SSO_TTL).generateServiceProviderMetadata(null)
   }
 
   /** A first sign-in from an allowed domain: an account, in the configured project or one of its own. */

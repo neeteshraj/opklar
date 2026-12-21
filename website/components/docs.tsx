@@ -809,6 +809,20 @@ service:
             ['OIDC_ONLY', 'false', 'Turn off passwords for all but the server owner.'],
           ]}
         />
+        <p>
+          Or with a SAML 2.0 identity provider (Okta, Entra ID, Google Workspace, ADFS, Keycloak, OneLogin...). Give it this server&apos;s metadata, <code>{CONSOLE}/v1/auth/sso/saml/metadata</code>, or by hand: entity id <code>{CONSOLE}/v1/auth/sso/saml/metadata</code>, assertion consumer service <code>{CONSOLE}/v1/auth/sso/saml</code> (HTTP-POST), name id the person&apos;s email. Then set:
+        </p>
+        <Settings
+          rows={[
+            ['SAML_ENTRY_POINT', '', "The provider's single sign-on URL (HTTP-Redirect binding)."],
+            ['SAML_IDP_CERT', '', "The provider's signing certificate: PEM, or its base64 body. Comma-separated during a rollover."],
+            ['SAML_IDP_ENTITY_ID', '', "The provider's entity id; checked when set."],
+            ['SAML_NAME, SAML_ALLOWED_DOMAINS, SAML_DEFAULT_PROJECT, SAML_DEFAULT_ROLE, SAML_TRUST_MFA, SAML_ONLY', '', 'As the OIDC_ settings above.'],
+          ]}
+        />
+        <p>
+          Every assertion must be signed by the provider, answer a sign-in this server started, be meant for this server, and arrive once; the sign-in also has to finish in the browser that began it. The email comes from the provider&apos;s email attribute (as Okta, Entra ID and Google name it) or the name id.
+        </p>
         <H2 id="sign-out">Automatic sign-out</H2>
         <p>Under Settings, Security: sign out a browser left unused (from 15 minutes) and end every sign-in after a lifetime (up to 7 days).</p>
         <H2 id="audit">Audit trail</H2>

@@ -125,6 +125,18 @@ services:
       OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
       OIDC_TRUST_MFA: ${OIDC_TRUST_MFA:-false}
       OIDC_ONLY: ${OIDC_ONLY:-false}
+      # Or SAML 2.0: see .env.example.
+      SAML_ENTRY_POINT: ${SAML_ENTRY_POINT:-}
+      SAML_IDP_CERT: ${SAML_IDP_CERT:-}
+      SAML_IDP_ENTITY_ID: ${SAML_IDP_ENTITY_ID:-}
+      SAML_SP_ENTITY_ID: ${SAML_SP_ENTITY_ID:-}
+      SAML_ACS_URL: ${SAML_ACS_URL:-}
+      SAML_NAME: ${SAML_NAME:-}
+      SAML_ALLOWED_DOMAINS: ${SAML_ALLOWED_DOMAINS:-}
+      SAML_DEFAULT_PROJECT: ${SAML_DEFAULT_PROJECT:-}
+      SAML_DEFAULT_ROLE: ${SAML_DEFAULT_ROLE:-viewer}
+      SAML_TRUST_MFA: ${SAML_TRUST_MFA:-false}
+      SAML_ONLY: ${SAML_ONLY:-false}
     ports: ["${ORIEL_PORT:-8081}:8081"]
     healthcheck:
       <<: *health

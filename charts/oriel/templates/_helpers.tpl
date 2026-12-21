@@ -84,3 +84,30 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 - name: OIDC_ONLY
   value: {{ .Values.oidc.only | toString | quote }}
 {{- end -}}
+
+
+{{/* SAML single sign-on, for the query API only. */}}
+{{- define "oriel.samlEnv" -}}
+- name: SAML_ENTRY_POINT
+  value: {{ .Values.saml.entryPoint | quote }}
+- name: SAML_IDP_CERT
+  value: {{ required "saml.idpCert is required with saml.entryPoint" .Values.saml.idpCert | quote }}
+- name: SAML_IDP_ENTITY_ID
+  value: {{ .Values.saml.idpEntityId | quote }}
+- name: SAML_SP_ENTITY_ID
+  value: {{ .Values.saml.spEntityId | quote }}
+- name: SAML_ACS_URL
+  value: {{ .Values.saml.acsUrl | quote }}
+- name: SAML_NAME
+  value: {{ .Values.saml.name | quote }}
+- name: SAML_ALLOWED_DOMAINS
+  value: {{ .Values.saml.allowedDomains | quote }}
+- name: SAML_DEFAULT_PROJECT
+  value: {{ .Values.saml.defaultProject | quote }}
+- name: SAML_DEFAULT_ROLE
+  value: {{ .Values.saml.defaultRole | quote }}
+- name: SAML_TRUST_MFA
+  value: {{ .Values.saml.trustMfa | toString | quote }}
+- name: SAML_ONLY
+  value: {{ .Values.saml.only | toString | quote }}
+{{- end -}}
