@@ -65,6 +65,10 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge and dots flowing the way requests go. Each card says what it is: a service (with its language), a gateway or proxy (Kong, NGINX, Envoy, Istio, Traefik, APISIX, Tyk, HAProxy and others are recognised), a front end, a database, a cache, a message broker or an API outside. Group it by Kubernetes namespace or node, draw curved or structured lines, and drag cards where you want them.
 
+**Infrastructure.** Kubernetes as the OpenTelemetry Collector reports it: nodes with their CPU, memory and pods against what each can hold, pods with phase, usage against requests and limits, readiness and restarts, deployments with available against desired, and namespaces. A node opens to its usage over time and its pods; a pod to its usage per container and the traces and logs its apps sent. Use the standard collector setup (kubeletstats and k8sattributes on every node, k8s_cluster once); [examples/kubernetes](examples/kubernetes) has it ready, with a three-node cluster to try it in Docker.
+
+**Databases and caches.** Each one on the service map opens to its operations by table, the services calling it, latency and failures over time, and its slowest statements and recent failures linked to their traces.
+
 **External APIs.** Every API and system your services call, with rate, failures and latency, who calls it, its endpoints, status codes and recent failures linked to their traces.
 
 **Product analytics.** Count or measure any event over time and split it by any property. Funnels show drop-off at each step, and retention is shown in cohorts. People are followed from anonymous visits to logged-in sessions.

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Beaker, Globe, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
+import { Activity, Beaker, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
@@ -29,6 +29,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
       { to: '/slos', label: 'SLOs', icon: Target },
       { to: '/service-map', label: 'Service map', icon: Network },
       { to: '/external', label: 'External APIs', icon: Globe },
+      { to: '/infrastructure', label: 'Infrastructure', icon: Ship },
     ],
   },
   {

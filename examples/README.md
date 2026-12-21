@@ -31,6 +31,18 @@ ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up
 
 Every service reads only the standard variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`), so the same setup sends to any OTLP backend.
 
+## On Kubernetes
+
+`examples/kubernetes/up.sh` starts a three-node cluster (k3s, in Docker) and runs the shop in it with the OpenTelemetry Collector, the way a real cluster would: an agent on every node collecting node, pod and container metrics and tagging the apps' telemetry with their pod, deployment, namespace and node, and one collector for what the API server knows (pod phases, restarts, deployments, node readiness and capacity). Oriel's Infrastructure page then shows the cluster.
+
+```sh
+docker compose -f examples/docker-compose.yml build   # the images the cluster runs
+ORIEL_API_KEY=<your ingest key> examples/kubernetes/up.sh
+examples/kubernetes/down.sh                           # removes the cluster
+```
+
+It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touches your kubectl context. [collector.yaml](kubernetes/collector.yaml) works on any cluster: apply it with your Oriel URL and an ingest key in a Secret named `oriel`.
+
 ## The event clients
 
 The `oriel` files in each directory are small clients for Oriel's product event API: they batch in the background, resend on failure and compute experiment buckets the same way in every language. `sh examples/verify.sh` checks each against the shared vectors in `contracts/`.

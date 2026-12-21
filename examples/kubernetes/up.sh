@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# A three-node Kubernetes cluster (k3s, in Docker) running the example shop and the OpenTelemetry Collector,
+# sending to the Oriel on this machine: what the Infrastructure page shows.
+#   ORIEL_API_KEY=<ingest key> examples/kubernetes/up.sh
+# Uses its own kubeconfig (examples/kubernetes/.kubeconfig); your current kubectl context is never touched.
+# Remove with examples/kubernetes/down.sh.
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${ORIEL_API_KEY:?set ORIEL_API_KEY to an ingest key from Settings}"
+K3S=rancher/k3s:${K3S_VERSION:-v1.34.1-k3s1}
+COLLECTOR=otel/opentelemetry-collector-contrib:0.140.0
+NET=oriel-k8s
+TOKEN=oriel-demo-token
+export KUBECONFIG=$PWD/.kubeconfig
+k() { command kubectl --kubeconfig "$KUBECONFIG" "$@"; }
+step() { echo "[$(date +%T)] $*"; }
+# On cgroup v2 a nested k3s must first move its processes out of the root cgroup, so the kubelet can enable
+# controllers there (what k3d's entrypoint does).
+ENTRY='if [ -f /sys/fs/cgroup/cgroup.controllers ]; then mkdir -p /sys/fs/cgroup/init; xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || :; sed -e "s/ / +/g" -e "s/^/+/" < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control; fi; exec /bin/k3s "$@"'
+k3s() { docker run -d --entrypoint /bin/sh "$@"; }
+
+if [ "$(docker inspect -f '{{.State.Running}}' oriel-k8s-server 2>/dev/null)" = true ] && [ -s "$KUBECONFIG" ] && [ -z "${FRESH:-}" ]; then
+  step "cluster already running: reusing it (FRESH=1 to start over)"
+else
+  step "start a server and two agents"
+  docker network create $NET >/dev/null 2>&1 || true
+  docker rm -f oriel-k8s-server oriel-k8s-agent-1 oriel-k8s-agent-2 >/dev/null 2>&1 || true
+  k3s --name oriel-k8s-server --hostname k8s-server --network $NET --privileged -p 127.0.0.1:16444:6443 -e K3S_TOKEN=$TOKEN \
+    "$K3S" -c "$ENTRY" k3s server --disable=traefik --disable=metrics-server --node-name k8s-server >/dev/null
+  until docker exec oriel-k8s-server kubectl get --raw /readyz >/dev/null 2>&1; do sleep 2; done
+  for i in 1 2; do
+    k3s --name oriel-k8s-agent-$i --hostname k8s-agent-$i --network $NET --privileged -e K3S_URL=https://oriel-k8s-server:6443 -e K3S_TOKEN=$TOKEN \
+      "$K3S" -c "$ENTRY" k3s agent --node-name k8s-agent-$i >/dev/null
+  done
+  docker exec oriel-k8s-server cat /etc/rancher/k3s/k3s.yaml | sed 's#127.0.0.1:6443#127.0.0.1:16444#' > "$KUBECONFIG"
+  until [ "$(k get nodes --no-headers 2>/dev/null | grep -c ' Ready')" = 3 ]; do sleep 2; done
+
+  step "load images on every node"
+  images="$COLLECTOR redis:7-alpine oriel-examples-gateway:latest oriel-examples-catalog:latest oriel-examples-orders:latest oriel-examples-payments:latest oriel-examples-shopper:latest"
+  for image in $images; do
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+  done
+  for node in oriel-k8s-server oriel-k8s-agent-1 oriel-k8s-agent-2; do
+    # shellcheck disable=SC2086
+    docker save $images | docker exec -i $node ctr images import - >/dev/null &
+  done
+  wait
+fi
+
+# Pods reach Oriel on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
+HOST_IP=$(docker run --rm --network $NET alpine:3 getent ahostsv4 host.docker.internal | awk 'NR==1 {print $1}')
+[ -n "$HOST_IP" ] || { echo "could not find this machine's address from the cluster's network" >&2; exit 1; }
+URL=${ORIEL_OTLP_URL:-http://$HOST_IP:8080}
+step "collector and shop, sending to $URL"
+until k get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+sed "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" collector.yaml | k apply -f - >/dev/null
+k -n observability create secret generic oriel --from-literal=api-key="$ORIEL_API_KEY" --dry-run=client -o yaml | k apply -f - >/dev/null
+k apply -f - >/dev/null <<NS
+apiVersion: v1
+kind: Namespace
+metadata: { name: shop }
+NS
+k -n shop create secret generic oriel --from-literal=api-key="$ORIEL_API_KEY" --dry-run=client -o yaml | k apply -f - >/dev/null
+sed "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" shop.yaml | k apply -f - >/dev/null
+k -n observability rollout status ds/otel-agent --timeout=180s >/dev/null
+k -n shop wait --for=condition=Available deploy --all --timeout=300s >/dev/null
+k get pods -A -o wide
+step "done: the Infrastructure page fills in within a minute. kubeconfig: $KUBECONFIG"

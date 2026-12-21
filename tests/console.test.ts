@@ -135,8 +135,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     const password = 'console test passphrase'
     await send('Page.navigate', { url: `${BASE}/` })
     await until(`!!document.querySelector('#email')`, 'the sign-in form')
-    await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Create an account')).click()`)
-    await until(`!!document.querySelector('#name')`, 'the sign-up form')
+    // Clicked again until the form shows: a click while the page finishes loading can land on a screen about to be replaced.
+    await until(`!!document.querySelector('#name') || ([...document.querySelectorAll('button')].find((b) => b.textContent.includes('Create an account'))?.click(), false)`, 'the sign-up form')
     await type('#name', 'Console Test')
     await type('#email', email)
     await type('#password', password)

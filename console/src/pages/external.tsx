@@ -1,7 +1,7 @@
 // The APIs and other systems the project's services call: every target from client and producer spans,
 // with its rate, errors and latency, who calls it, and for one target its endpoints and failures.
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Globe, Server } from '@/components/icons'
+import { ArrowLeft, Database, Globe, MemoryStick, Server } from '@/components/icons'
 import { TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, Segmented, ServiceName, Sparkline, Stat, StatStrip } from '@/components/kit'
 import { PageBar } from '@/components/shell'
@@ -217,6 +217,133 @@ export function ExternalApiPage() {
                 ]}
               />
             </Panel>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+type DatastoreDetail = {
+  target: string
+  system: string
+  step: number
+  operations: (Stats & { operation: string; collection: string })[]
+  callers: (Stats & { service: string })[]
+  series: { time: number; calls: number; errors: number; p95_ms: number }[]
+  statements: (Stats & { statement: string; trace_id: string })[]
+  failures: HostDetail['failures']
+}
+
+/** A database or cache, from the client spans calling it: operations, callers, slow statements, failures. */
+export function DatastorePage() {
+  const { target } = useParams({ from: '/datastores/$target' })
+  const range = useTimeRange()
+  const { data: d, error } = useApi<DatastoreDetail>(`/v1/external/datastores/${encodeURIComponent(target)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
+  const calls = d?.operations.reduce((n, o) => n + o.calls, 0) ?? 0
+  const errors = d?.operations.reduce((n, o) => n + o.errors, 0) ?? 0
+  const minutes = (range.to - range.from) / 60_000
+  const times: number[] = []
+  if (d) for (let t = Math.floor(range.from / 1000 / d.step) * d.step; t < range.to / 1000; t += d.step) times.push(t)
+  const at = new Map((d?.series ?? []).map((p) => [p.time, p]))
+  const cache = /^(redis|memcached|valkey|dragonfly)$/i.test(d?.system ?? '')
+  const Icon = cache ? MemoryStick : Database
+  return (
+    <>
+      <PageBar
+        back={
+          <Link to="/service-map" search={{}} aria-label="Service map" className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </Link>
+        }
+        title={
+          <span className="flex items-center gap-2">
+            <Icon className="size-3.5 text-faint" />
+            <span className="num">{target}</span>
+            {d?.system && <span className="rounded-[3px] bg-secondary px-1.5 text-[11px] text-muted-foreground">{d.system}</span>}
+          </span>
+        }
+      >
+        <TimeRangePicker />
+      </PageBar>
+      <div className="grid gap-3 p-4">
+        <ErrorBox error={error} />
+        {!d ? (
+          !error && <Loading />
+        ) : (
+          <>
+            <StatStrip>
+              <Stat label={cache ? 'Commands' : 'Queries'} value={compact(calls)} hint={perMinute(calls / minutes)} />
+              <Stat label="Failed" value={percent(calls ? errors / calls : 0)} tone={errors / Math.max(1, calls) >= 0.05 ? 'error' : errors ? 'warn' : undefined} hint={`${compact(errors)} calls`} />
+              <Stat label="Slowest p95" value={d.operations.length ? duration(Math.max(...d.operations.map((o) => o.p95_ms))) : '–'} />
+              <Stat label="Called by" value={d.callers.length} hint={d.callers.map((c) => c.service).join(', ')} />
+            </StatStrip>
+            <div className="grid gap-3 xl:grid-cols-2">
+              <Panel title="Calls and failures" bodyClassName="p-3">
+                <TimeSeries times={times} height={180} format={(v) => compact(v)} series={[{ label: 'calls', color: 'var(--s1)', values: times.map((t) => at.get(t)?.calls ?? 0) }, { label: 'failed', color: 'var(--error)', values: times.map((t) => at.get(t)?.errors ?? 0) }]} />
+              </Panel>
+              <Panel title="p95 latency" bodyClassName="p-3">
+                <TimeSeries times={times} height={180} area format={(v) => duration(v)} series={[{ label: 'p95', color: 'var(--s3)', values: times.map((t) => at.get(t)?.p95_ms ?? null) as number[] }]} />
+              </Panel>
+            </div>
+            <Panel title={cache ? 'Commands' : 'Operations by table'} bodyClassName="p-1">
+              <DataTable
+                rows={d.operations}
+                rowKey={(o) => `${o.operation} ${o.collection}`}
+                initialSort={{ key: 'calls', desc: true }}
+                columns={[
+                  { key: 'operation', header: 'Operation', cell: (o) => <span className="num">{o.operation}</span>, sort: (o) => o.operation },
+                  ...(cache ? [] : [{ key: 'collection', header: 'Table', cell: (o: DatastoreDetail['operations'][number]) => <span className="num text-muted-foreground">{o.collection || '–'}</span>, sort: (o: DatastoreDetail['operations'][number]) => o.collection }]),
+                  { key: 'calls', header: 'Calls', align: 'right', cell: (o) => <span className="num">{compact(o.calls)}</span>, sort: (o) => o.calls },
+                  { key: 'errors', header: 'Failed', align: 'right', cell: (o) => <span className={cn('num', errorTone(o.error_rate))}>{percent(o.error_rate)}</span>, sort: (o) => o.error_rate },
+                  { key: 'p50', header: 'p50', align: 'right', cell: (o) => <span className="num">{duration(o.p50_ms)}</span>, sort: (o) => o.p50_ms },
+                  { key: 'p95', header: 'p95', align: 'right', cell: (o) => <span className="num">{duration(o.p95_ms)}</span>, sort: (o) => o.p95_ms },
+                  { key: 'p99', header: 'p99', align: 'right', cell: (o) => <span className="num">{duration(o.p99_ms)}</span>, sort: (o) => o.p99_ms },
+                ]}
+              />
+            </Panel>
+            <Panel title="Slowest statements" bodyClassName="p-1">
+              <DataTable
+                rows={d.statements}
+                rowKey={(s) => s.statement}
+                initialSort={{ key: 'p95', desc: true }}
+                columns={[
+                  { key: 'statement', header: 'Statement', cell: (s) => <span className="num block max-w-[640px] truncate" title={s.statement}>{s.statement}</span> },
+                  { key: 'calls', header: 'Calls', align: 'right', cell: (s) => <span className="num">{compact(s.calls)}</span>, sort: (s) => s.calls },
+                  { key: 'p95', header: 'p95', align: 'right', cell: (s) => <span className="num">{duration(s.p95_ms)}</span>, sort: (s) => s.p95_ms },
+                  { key: 'p99', header: 'p99', align: 'right', cell: (s) => <span className="num">{duration(s.p99_ms)}</span>, sort: (s) => s.p99_ms },
+                  { key: 'trace', header: 'Slowest', align: 'right', cell: (s) => <Link to="/traces/$traceId" params={{ traceId: s.trace_id }} search={{}} className="num text-primary hover:underline">{s.trace_id.slice(0, 12)}</Link> },
+                ]}
+              />
+            </Panel>
+            <div className="grid gap-3 xl:grid-cols-2">
+              <Panel title="Called by" bodyClassName="p-1">
+                <DataTable
+                  rows={d.callers}
+                  rowKey={(c) => c.service}
+                  initialSort={{ key: 'calls', desc: true }}
+                  columns={[
+                    { key: 'service', header: 'Service', cell: (c) => <Link to="/services/$service" params={{ service: c.service }} search={{ tab: 'dependencies' }} className="hover:underline"><ServiceName name={c.service} /></Link>, sort: (c) => c.service },
+                    { key: 'calls', header: 'Calls', align: 'right', cell: (c) => <span className="num">{compact(c.calls)}</span>, sort: (c) => c.calls },
+                    { key: 'errors', header: 'Failed', align: 'right', cell: (c) => <span className={cn('num', errorTone(c.error_rate))}>{percent(c.error_rate)}</span>, sort: (c) => c.error_rate },
+                    { key: 'p95', header: 'p95', align: 'right', cell: (c) => <span className="num">{duration(c.p95_ms)}</span>, sort: (c) => c.p95_ms },
+                  ]}
+                />
+              </Panel>
+              <Panel title="Recent failures" bodyClassName="p-1">
+                <DataTable
+                  rows={d.failures}
+                  rowKey={(f) => `${f.trace_id}${f.time}`}
+                  empty={<Empty icon={<Icon className="size-5" />} title="No failed calls">Nothing failed in this window.</Empty>}
+                  columns={[
+                    { key: 'time', header: 'Time', cell: (f) => <span className="num text-muted-foreground">{clock(f.time)}</span> },
+                    { key: 'service', header: 'From', cell: (f) => <ServiceName name={f.service} /> },
+                    { key: 'error', header: 'Error', cell: (f) => <span className="text-error">{f.message || f.name}</span> },
+                    { key: 'trace', header: 'Trace', align: 'right', cell: (f) => <Link to="/traces/$traceId" params={{ traceId: f.trace_id }} search={{}} className="num text-primary hover:underline">{f.trace_id.slice(0, 12)}</Link> },
+                  ]}
+                />
+              </Panel>
+            </div>
           </>
         )}
       </div>

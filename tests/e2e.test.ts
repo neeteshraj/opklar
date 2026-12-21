@@ -1139,3 +1139,39 @@ test('alerts on exceptions: counts over time, a new kind of exception, a regress
   })
   assert.equal(dash.status, 201)
 })
+
+test('Kubernetes: nodes, pods and deployments from the collector, each its own series even when reported at once', async () => {
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const cluster = `c-${run}`
+  const now = String(Date.now() * 1_000_000)
+  const gauge = (name: string, value: number) => ({ name, gauge: { dataPoints: [{ timeUnixNano: now, asDouble: value }] } })
+  // As the k8s_cluster receiver sends them: one resource per object, every point at the same moment.
+  const resource = (attrs: Record<string, string>, metrics: object[]) => ({
+    resource: { attributes: Object.entries({ 'k8s.cluster.name': cluster, ...attrs }).map(([k, v]) => kv(k, v)) },
+    scopeMetrics: [{ metrics }],
+  })
+  const body = JSON.stringify({
+    resourceMetrics: [
+      ...['n1', 'n2'].map((n) => resource({ 'k8s.node.name': n }, [gauge('k8s.node.condition_ready', 1), gauge('k8s.node.allocatable_cpu', 4), gauge('k8s.node.cpu.usage', 0.5), gauge('k8s.node.memory.working_set', 2 ** 30)])),
+      ...['web', 'api'].map((d) => resource({ 'k8s.namespace.name': 'shop', 'k8s.deployment.name': d }, [gauge('k8s.deployment.desired', 2), gauge('k8s.deployment.available', d === 'web' ? 2 : 1)])),
+      resource({ 'k8s.namespace.name': 'shop', 'k8s.node.name': 'n1', 'k8s.pod.name': 'web-7d4b9c8f6d-x2kpq' }, [gauge('k8s.pod.phase', 2), gauge('k8s.pod.cpu.usage', 0.25)]),
+      resource({ 'k8s.namespace.name': 'shop', 'k8s.node.name': 'n2', 'k8s.pod.name': 'api-5f6c7b9d88-abcde' }, [gauge('k8s.pod.phase', 1)]),
+      ...['app', 'sidecar'].map((c) => resource({ 'k8s.namespace.name': 'shop', 'k8s.node.name': 'n1', 'k8s.pod.name': 'web-7d4b9c8f6d-x2kpq', 'k8s.container.name': c }, [gauge('k8s.container.restarts', 1), gauge('k8s.container.ready', 1)])),
+    ],
+  })
+  const res = await fetch('http://localhost:8080/v1/metrics', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
+  assert.equal(res.status, 200)
+  await eventually(async () => {
+    const k = (await read('/v1/infra/kubernetes?range=15m')).body
+    const nodes = k.nodes.filter((n: any) => n.cluster === cluster)
+    assert.deepEqual(nodes.map((n: any) => [n.name, n.ready, n.cpu_allocatable]), [['n1', true, 4], ['n2', true, 4]])
+    const deployments = k.deployments.filter((d: any) => d.cluster === cluster)
+    assert.deepEqual(deployments.map((d: any) => [d.name, d.available, d.desired]).sort(), [['api', 1, 2], ['web', 2, 2]])
+    const web = k.pods.find((p: any) => p.cluster === cluster && p.name === 'web-7d4b9c8f6d-x2kpq')
+    assert.deepEqual([web.phase, web.deployment, web.cpu, web.restarts, web.containers], ['Running', 'web', 0.25, 2, 2])
+    assert.equal(k.pods.find((p: any) => p.cluster === cluster && p.name.startsWith('api-')).phase, 'Pending')
+  })
+  const node = (await read('/v1/infra/kubernetes/nodes/n1?range=15m')).body
+  assert.ok(node.pods.some((p: any) => p.name === 'web-7d4b9c8f6d-x2kpq'))
+  assert.equal((await read('/v1/infra/kubernetes/nodes/nowhere?range=15m')).status, 404)
+})

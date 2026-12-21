@@ -41,6 +41,21 @@ export class ExternalService {
     }
   }
 
+  async datastore(project: string, target: string, w: Window) {
+    const step = stepOf(w)
+    const [operations, callers, series, statements, failures] = await this.repo.datastore(project, target, w, step)
+    return {
+      target,
+      system: operations[0]?.system ?? '',
+      step,
+      operations: operations.map((o) => ({ operation: o.operation, collection: o.collection, ...shape(o) })),
+      callers: callers.map((c) => ({ service: c.service, ...shape(c) })),
+      series: series.map((s) => ({ time: s.bucket, calls: s.n, errors: s.failed, p95_ms: ms(s.p95) })),
+      statements: statements.map((s) => ({ statement: s.statement, trace_id: s.trace_id, ...shape(s) })),
+      failures: failures.map((f) => ({ ...f, duration_ms: ms(f.duration_ns), duration_ns: undefined })),
+    }
+  }
+
   async host(project: string, target: string, w: Window) {
     const step = stepOf(w)
     const [endpoints, callers, codes, series, failures] = await this.repo.host(project, target, w, step)

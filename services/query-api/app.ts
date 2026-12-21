@@ -22,6 +22,7 @@ import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
 import { SloController } from './modules/slos/controller.ts'
 import { ViewController } from './modules/views/controller.ts'
+import { InfraController } from './modules/infra/controller.ts'
 import { ExternalController } from './modules/external/controller.ts'
 import { UsageController } from './modules/usage/controller.ts'
 import { ExperimentController } from './modules/experiments/controller.ts'
@@ -47,6 +48,7 @@ const CONTROLLERS = [
   ViewController,
   UsageController,
   ExternalController,
+  InfraController,
 ]
 
 declare module 'fastify' {

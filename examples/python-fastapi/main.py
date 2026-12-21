@@ -98,7 +98,7 @@ class Reservation(BaseModel):
 
 @app.post("/stock/reserve")
 async def reserve(r: Reservation):
-    with tracer.start_as_current_span("UPDATE stock", kind=trace.SpanKind.CLIENT, attributes={"db.system.name": "postgresql", "db.collection.name": "stock"}):
+    with tracer.start_as_current_span("UPDATE stock", kind=trace.SpanKind.CLIENT, attributes={"db.system.name": "postgresql", "db.collection.name": "stock", "db.query.text": "UPDATE stock SET count = count - $1 WHERE product_id = $2", "server.address": "catalog-db"}):
         await asyncio.sleep(random.uniform(0.005, 0.03))
         # Now and then the row is locked by another order for too long.
         if random.random() < 0.02:

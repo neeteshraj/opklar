@@ -36,6 +36,10 @@ test('every point type maps to a row; series ids ignore attribute order', () => 
   const a = seriesId('m', 's', { x: '1', y: '2' }, { 'k8s.pod.name': 'p', 'telemetry.sdk.version': '1' })
   assert.equal(a, seriesId('m', 's', { y: '2', x: '1' }, { 'k8s.pod.name': 'p', 'telemetry.sdk.version': '2' }))
   assert.notEqual(a, seriesId('m', 's', { x: '1', y: '2' }, { 'k8s.pod.name': 'other' }))
+  // The cluster receiver's objects, reported at the same moment, are series of their own.
+  assert.notEqual(seriesId('k8s.deployment.desired', '', {}, { 'k8s.deployment.name': 'a', 'k8s.namespace.name': 'shop' }), seriesId('k8s.deployment.desired', '', {}, { 'k8s.deployment.name': 'b', 'k8s.namespace.name': 'shop' }))
+  assert.notEqual(seriesId('k8s.node.condition_ready', '', {}, { 'k8s.node.name': 'n1' }), seriesId('k8s.node.condition_ready', '', {}, { 'k8s.node.name': 'n2' }))
+  assert.notEqual(seriesId('k8s.container.restarts', '', {}, { 'k8s.pod.name': 'p', 'k8s.container.name': 'app' }), seriesId('k8s.container.restarts', '', {}, { 'k8s.pod.name': 'p', 'k8s.container.name': 'sidecar' }))
 })
 
 test('exponential buckets become explicit bounds', () => {

@@ -263,6 +263,7 @@ export function ServiceMapPage() {
                 const node = (n.data as CardData).node
                 if (SPANS_OF_THEIR_OWN.includes(node.kind)) navigate({ to: '/services/$service', params: { service: node.id } })
                 else if (node.kind === 'external') navigate({ to: '/external/$target', params: { target: node.id }, search: {} })
+                else if (node.kind === 'database' || node.kind === 'cache') navigate({ to: '/datastores/$target', params: { target: node.id }, search: {} })
               }}
             >
               <Background gap={20} size={1} color="var(--grid)" />
@@ -313,7 +314,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   const stats = s ? { perSecond: s.rate_per_second, errorRate: s.error_rate, p95: s.p95_ms } : inbound ? { perSecond: inbound.calls / Math.max(1, data.seconds), errorRate: inbound.calls ? inbound.errors / inbound.calls : 0, p95: inbound.p95_ms } : null
   const bad = stats && stats.errorRate >= 0.05
   const warn = stats && stats.errorRate >= 0.01
-  const clickable = SPANS_OF_THEIR_OWN.includes(n.kind) || n.kind === 'external'
+  const clickable = n.kind !== 'queue'
   const where: ReactNode[] = []
   if (n.k8s?.namespaces.length) where.push(<span key="ns">ns {n.k8s.namespaces.join(', ')}</span>)
   if (n.k8s?.pods)

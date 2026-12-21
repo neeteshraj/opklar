@@ -38,6 +38,44 @@ export class ExternalRepository extends BaseRepository {
     ])
   }
 
+  /**
+   * A database or cache, named as on the service map (server.address, else db.system): its operations and
+   * tables, who calls it, how it went over time, its slowest statements and its failures.
+   */
+  datastore(project: string, target: string, w: Window, step: number) {
+    const params = { project, target, step, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND kind = 'client' AND db_system != '' AND ${between('timestamp')}
+      AND coalesce(nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''), db_system) = {target:String}`
+    const statement = `coalesce(nullIf(attributes['db.query.text'], ''), nullIf(attributes['db.statement'], ''), name)`
+    return Promise.all([
+      this.rows<Stats & { system: string; operation: string; collection: string }>(
+        `SELECT any(db_system) AS system,
+                coalesce(nullIf(attributes['db.operation.name'], ''), nullIf(attributes['db.operation'], ''), splitByChar(' ', name)[1]) AS operation,
+                coalesce(nullIf(attributes['db.collection.name'], ''), nullIf(attributes['db.sql.table'], ''), nullIf(attributes['db.mongodb.collection'], '')) AS collection,
+                ${STATS}
+         FROM spans WHERE ${scope} GROUP BY operation, collection ORDER BY n DESC LIMIT 100`,
+        params,
+      ),
+      this.rows<Stats & { service: string }>(`SELECT service, ${STATS} FROM spans WHERE ${scope} GROUP BY service ORDER BY n DESC`, params),
+      this.rows<{ bucket: number; n: number; failed: number; p95: number }>(
+        `SELECT toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, count() AS n, countIf(status_code = 2) AS failed, quantile(0.95)(duration_ns) AS p95
+         FROM spans WHERE ${scope} GROUP BY bucket ORDER BY bucket`,
+        params,
+      ),
+      // The slowest statements by their p95, with one example to open.
+      this.rows<Stats & { statement: string; trace_id: string }>(
+        `SELECT ${statement} AS statement, ${STATS}, argMax(trace_id, duration_ns) AS trace_id
+         FROM spans WHERE ${scope} GROUP BY statement ORDER BY q[2] DESC LIMIT 20`,
+        params,
+      ),
+      this.rows<{ time: string; trace_id: string; service: string; name: string; duration_ns: number; code: number; message: string }>(
+        `SELECT formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS time, trace_id, service, name, duration_ns, 0 AS code, status_message AS message
+         FROM spans WHERE ${scope} AND status_code = 2 ORDER BY timestamp DESC LIMIT 20`,
+        params,
+      ),
+    ])
+  }
+
   /** One target: its endpoints, who calls it, the status codes it answers, how it went over time, and recent failures. */
   host(project: string, target: string, w: Window, step: number) {
     const params = { project, target, step, ...windowParams(w) }

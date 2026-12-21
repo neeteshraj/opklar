@@ -73,7 +73,14 @@ const temporalityOf = (t: Temporality): MetricRow['temporality'] => {
 }
 
 // Resource attributes that tell instances apart. Others (sdk version, language...) do not split series.
-const IDENTITY = ['service.instance.id', 'host.name', 'host.id', 'k8s.pod.name', 'k8s.pod.uid', 'container.id', 'process.pid']
+// The Kubernetes objects are here too: the cluster receiver reports every node, deployment and namespace as
+// its own resource, at the same moment, and without them those series would collapse into one.
+const IDENTITY = [
+  'service.instance.id', 'host.name', 'host.id', 'process.pid', 'container.id', 'container.name',
+  'k8s.cluster.name', 'k8s.node.name', 'k8s.node.uid', 'k8s.namespace.name', 'k8s.pod.name', 'k8s.pod.uid', 'k8s.container.name',
+  'k8s.deployment.name', 'k8s.replicaset.name', 'k8s.statefulset.name', 'k8s.daemonset.name', 'k8s.job.name', 'k8s.cronjob.name',
+  'k8s.hpa.name', 'k8s.resourcequota.name',
+]
 
 /** A series is one metric from one instance with one set of attributes, whatever order they arrive in. */
 export function seriesId(metric: string, service: string, attributes: Record<string, string>, resource: Record<string, string>) {
