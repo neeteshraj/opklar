@@ -317,12 +317,13 @@ function RecentErrors({ range }: { range: Range }) {
       {lines.length === 0 ? (
         <Empty icon={<ScrollText className="size-5" />} title="No error logs in this range" />
       ) : (
-        <ul className="num grid text-[12px]">
+        <ul className="num grid min-w-0 text-[12px]">
           {lines.map((l) => (
-            <li key={l.id + l.ns} className="flex items-center gap-3 rounded-[3px] px-2.5 py-1.5 hover:bg-row-hover">
+            <li key={l.id + l.ns} className="flex min-w-0 items-start gap-3 rounded-[3px] px-2.5 py-1.5 hover:bg-row-hover">
               <span className="w-[86px] shrink-0 text-faint">{clock(l.timestamp)}</span>
               <span className="w-32 shrink-0 truncate font-sans text-muted-foreground">{l.service}</span>
-              <span className="min-w-0 flex-1 truncate">{l.body}</span>
+              {/* Bodies are often one long JSON string: wrap anywhere, two lines at most, the rest on hover. */}
+              <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={l.body}>{l.body}</span>
               {l.trace_id && (
                 <Link to="/traces/$traceId" params={{ traceId: l.trace_id }} search={{ span: l.span_id || undefined }} className="shrink-0 text-faint hover:text-primary" aria-label="Open its trace">
                   <Waypoints className="size-3.5" />
