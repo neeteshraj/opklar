@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { CopyButton, DataTable, Empty, Panel, Segmented } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
+import { CodeBlock, Endpoint, Secret } from '@/components/setup'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -639,40 +640,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Endpoint({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-1 rounded-md border bg-panel p-3">
-      <span className="text-[11px] text-faint">{label}</span>
-      <span className="flex items-center justify-between gap-2">
-        <span className="num truncate text-[13px]">{value}</span>
-        <CopyButton value={value} label={label} />
-      </span>
-    </div>
-  )
-}
 
-function Secret({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-1 rounded-md border bg-background p-3">
-      <span className="text-[11px] text-faint">{label}</span>
-      <span className="flex items-center justify-between gap-2">
-        <code className="num text-[12.5px] break-all select-all" data-secret>
-          {value}
-        </code>
-        <CopyButton value={value} label={label} />
-      </span>
-    </div>
-  )
-}
 
-function CodeBlock({ code }: { code: string }) {
-  return (
-    <div className="relative rounded-md border bg-background">
-      <pre className="num overflow-x-auto p-3 pr-10 text-[12px] leading-[1.6]">{code}</pre>
-      <div className="absolute top-2 right-2">
-        <CopyButton value={code} label="snippet" />
-      </div>
-    </div>
-  )
-}
 

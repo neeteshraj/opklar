@@ -1,6 +1,8 @@
 **/node_modules
 .git
 examples
+# The console serves the cluster collector manifest from its setup guide.
+!examples/kubernetes/collector.yaml
 docs
 console/.next
 console/dist

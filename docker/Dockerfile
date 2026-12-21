@@ -4,6 +4,8 @@ WORKDIR /console
 COPY console/package.json console/package-lock.json ./
 RUN npm ci
 COPY console ./
+# The cluster collector the console's Kubernetes setup guide applies, served with the console.
+COPY examples/kubernetes/collector.yaml ./public/setup/kubernetes-collector.yaml
 RUN npm run build
 
 # The services: TypeScript compiled to dist/ (the query API's decorators need compiling).

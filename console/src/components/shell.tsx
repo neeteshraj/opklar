@@ -94,7 +94,7 @@ export function Shell() {
         onDone={async (welcome) => {
           queryClient.clear()
           await account.refetch()
-          if (welcome) navigate({ to: '/settings', search: { welcome: true } })
+          if (welcome) navigate({ to: '/welcome' })
         }}
       />
     )
@@ -123,6 +123,8 @@ function SignedIn({ account }: { account: Account }) {
   const [palette, setPalette] = useState(false)
   const path = useRouterState({ select: (r) => r.location.pathname })
   const here = placeOf(path)
+  // The getting-started journey has the screen to itself.
+  if (path === '/welcome') return <main className="h-svh overflow-y-auto"><Outlet /></main>
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <header className="relative z-30 flex h-11 shrink-0 items-center gap-1 border-b bg-chrome px-3">

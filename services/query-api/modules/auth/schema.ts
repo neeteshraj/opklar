@@ -108,6 +108,12 @@ export const preferenceFields = {
   home: z.string().max(160).regex(/^\/[A-Za-z0-9/_-]*$/, 'a console path such as /services'),
   wrap_logs: z.boolean(),
   density: z.enum(['comfortable', 'compact']),
+  // The getting-started journey: what the person wants to watch and moves from, where they got to, and
+  // whether they put the setup checklist away.
+  watch: z.array(z.enum(['services', 'logs', 'infrastructure', 'product'])).max(4),
+  coming_from: z.enum(['datadog', 'new-relic', 'grafana', 'elastic', 'signoz', 'cloudwatch', 'honeycomb', 'other', 'none']),
+  onboarded: z.boolean(),
+  checklist_hidden: z.boolean(),
 }
 export const preferencesSchema = z.strictObject(preferenceFields).partial()
 export type Preferences = z.infer<typeof preferencesSchema>

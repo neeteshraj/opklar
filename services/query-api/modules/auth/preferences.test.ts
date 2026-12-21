@@ -12,4 +12,6 @@ test('preferences: real zones and console paths only; null clears; unknown field
   assert.ok(!ok({ home: '/logs?x=<script>' }))
   assert.ok(!ok({ range: '90d' }))
   assert.ok(!ok({ font: 'Comic Sans' }))
+  assert.ok(ok({ watch: ['services', 'product'], coming_from: 'grafana', onboarded: true, checklist_hidden: false }))
+  assert.ok(!ok({ watch: ['everything'] }))
 })

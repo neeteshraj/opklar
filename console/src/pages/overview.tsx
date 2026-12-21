@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { DataTable, Delta, Empty, Panel, ServiceName, Sparkline } from '@/components/kit'
 import { useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
+import { SetupChecklist } from '@/components/setup-checklist'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { type AlertRule, type ExceptionGroup, type LogPage, type ServiceSummary, useApi } from '@/lib/api'
@@ -37,6 +38,7 @@ export function OverviewPage() {
         <TimeRangePicker />
       </PageBar>
       <div className="grid gap-3 p-4">
+        <SetupChecklist />
         {empty ? (
           <Onboarding />
         ) : (
@@ -349,8 +351,8 @@ function Onboarding() {
         Point any OpenTelemetry SDK at Oriel with this project's ingest key: traces, logs, metrics and exceptions start arriving within seconds. Every language works.
       </p>
       <Button asChild size="sm" className="mt-5 h-8 gap-1.5 rounded-md">
-        <Link to="/settings">
-          Get your endpoint and key <ArrowRight className="size-3.5" />
+        <Link to="/welcome">
+          Open the setup guide <ArrowRight className="size-3.5" />
         </Link>
       </Button>
     </section>

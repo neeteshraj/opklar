@@ -15,7 +15,13 @@ export type Preferences = {
   home?: string
   wrap_logs?: boolean
   density?: 'comfortable' | 'compact'
+  watch?: Watch[]
+  coming_from?: ComingFrom
+  onboarded?: boolean
+  checklist_hidden?: boolean
 }
+export type Watch = 'services' | 'logs' | 'infrastructure' | 'product'
+export type ComingFrom = 'datadog' | 'new-relic' | 'grafana' | 'elastic' | 'signoz' | 'cloudwatch' | 'honeycomb' | 'other' | 'none'
 
 export const usePreferences = (): Preferences => useAccount().data?.preferences ?? {}
 
