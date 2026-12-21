@@ -1,4 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { PersonReplaysLink } from '@/components/replay-links'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowLeft, Copy, Search, Trash2, UserRound } from '@/components/icons'
@@ -139,6 +140,7 @@ export function PersonPage() {
         }
       >
         <TimeRangePicker fallback="7d" max="30d" />
+        <PersonReplaysLink person={data?.id ?? id} />
         <ErasePerson id={data?.id ?? id} />
       </PageBar>
       {!missing && error && <div className="px-4 pt-4"><ErrorBox error={error} /></div>}

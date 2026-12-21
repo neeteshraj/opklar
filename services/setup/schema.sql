@@ -478,3 +478,33 @@ ORDER BY (project_id, page_id, id);
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS location LowCardinality(String) DEFAULT 'server';
 -- Probes inside planned maintenance: kept, but left out of availability.
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS maintenance Bool DEFAULT false;
+
+-- ---------- Session replay ----------
+
+-- A browser's recording, in chunks as the page sent them (gzipped rrweb events, base64), with what is needed to
+-- find them: the session, the person, the page, counts, and the trace ids of the requests made meanwhile.
+CREATE TABLE IF NOT EXISTS oriel.replay_chunks
+(
+    project_id   LowCardinality(String),
+    session_id   String,
+    chunk        UInt32,
+    started_at   DateTime64(3, 'UTC'),
+    ended_at     DateTime64(3, 'UTC'),
+    url          String,
+    user_id      String,
+    anonymous_id String,
+    user_agent   String,
+    clicks       UInt32,
+    errors       UInt32,
+    requests     UInt32,
+    traces       Array(String),
+    bytes        UInt32,
+    payload      String CODEC(NONE),
+    INDEX trace_bloom traces TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX user_bloom user_id TYPE bloom_filter(0.01) GRANULARITY 1
+)
+-- A resent chunk replaces the first.
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(started_at)
+ORDER BY (project_id, session_id, chunk)
+TTL toDateTime(started_at) + INTERVAL 30 DAY;

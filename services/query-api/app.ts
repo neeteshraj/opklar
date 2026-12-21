@@ -17,6 +17,7 @@ import { AuditController } from './modules/audit/controller.ts'
 import { ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
+import { ReplayController } from './modules/replays/controller.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -72,6 +73,7 @@ const CONTROLLERS = [
   AuditController,
   UptimeController,
   StatusPageController,
+  ReplayController,
 ]
 
 declare module 'fastify' {
@@ -117,8 +119,11 @@ const CONSOLE_CSP = [
   "script-src 'self'",
   // Style attributes come from the charts and the UI library; they cannot run code.
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
+  // Session replays redraw customers' pages, whose images and fonts are on their own sites. Scripts stay 'self'
+  // only, and the replay's frame is sandboxed without scripts, so a recorded page can show but never run.
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data: https:",
+  "media-src 'self' https:",
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
@@ -280,6 +285,8 @@ async function serveConsole(app: FastifyInstance, dir: string) {
       res.header('referrer-policy', 'no-referrer')
       res.header('content-security-policy', CONSOLE_CSP)
       res.header('cache-control', file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
+      // The session replay script runs on customers' own pages, on other origins.
+      if (file.endsWith('oriel-replay.js')) res.header('cross-origin-resource-policy', 'cross-origin')
     },
   })
   app.setNotFoundHandler((req, reply) => {

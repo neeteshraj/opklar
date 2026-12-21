@@ -40,7 +40,7 @@ export const schemaError = (message: string) => Object.assign(new Error(message)
 
 const outcomes = metrics.getMeter('oriel').createCounter('oriel.worker.events', { description: 'Rows processed, by signal and outcome' })
 // Start at zero: Prometheus cannot see an increase in a series that appears already counted.
-for (const signal of ['events', 'spans', 'logs', 'metrics']) for (const outcome of ['stored', 'retried', 'dead_lettered', 'dropped']) outcomes.add(0, { outcome, signal })
+for (const signal of ['events', 'spans', 'logs', 'metrics', 'replay']) for (const outcome of ['stored', 'retried', 'dead_lettered', 'dropped']) outcomes.add(0, { outcome, signal })
 
 function projectOf(payload: string): string | undefined {
   try {

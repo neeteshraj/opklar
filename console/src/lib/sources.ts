@@ -1,7 +1,7 @@
 // Where data can come from, and how to send it: the catalog behind the setup guide. Every step is built
 // from this server's own addresses and the project's key, so it can be pasted as it is.
 
-export type Signal = 'traces' | 'logs' | 'metrics' | 'events'
+export type Signal = 'traces' | 'logs' | 'metrics' | 'events' | 'replay'
 export type Category = 'Try it' | 'Languages' | 'Browser' | 'Platforms' | 'Logs' | 'Metrics' | 'Cloud' | 'Product events'
 export type Target = { url: string; grpc: string; key: string; consoleUrl: string }
 export type Step = { title: string; note?: string; code?: string }
@@ -249,6 +249,37 @@ export const SOURCES: Source[] = [
       {
         title: 'Run this anywhere',
         code: `curl -X POST ${t.url}/v1/logs \\\n  -H 'content-type: application/json' -H 'x-api-key: ${t.key}' \\\n  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeLogs":[{"logRecords":[{"severityNumber":9,"body":{"stringValue":"hello from curl"}}]}]}]}'`,
+      },
+    ],
+  },
+  {
+    id: 'replay',
+    label: 'Session replay',
+    category: 'Browser',
+    mark: 'Rp',
+    tint: '#7262ff',
+    signals: ['replay'],
+    blurb: 'What people saw and did on your web app, played back, with each request linked to its backend trace.',
+    steps: (t) => [
+      {
+        title: 'Add the script to your pages',
+        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, add data-mask-text="true" to mask all text as well. The key is an ingest key: it can only send.',
+        code: `<script src="${t.consoleUrl}/oriel-replay.js"
+        data-key="${t.key}"
+        data-endpoint="${t.url}" defer></script>`,
+      },
+      {
+        title: 'Tie sessions to people (optional)',
+        note: 'Once someone signs in, so their replays show on their page under Product, People.',
+        code: 'window.oriel.replay.identify(user.id)',
+      },
+      {
+        title: 'Link requests to backend traces',
+        note: 'Requests to your page\u2019s own origin carry a traceparent header, so services instrumented with OpenTelemetry continue the trace and each request in a replay opens its trace. For an API on another origin, list it (and allow the traceparent header in its CORS settings). If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.',
+        code: `<script src="${t.consoleUrl}/oriel-replay.js"
+        data-key="${t.key}"
+        data-endpoint="${t.url}"
+        data-propagate="https://shop.example.com https://api.example.com" defer></script>`,
       },
     ],
   },

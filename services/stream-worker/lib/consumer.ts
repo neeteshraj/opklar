@@ -9,14 +9,14 @@ import { log, meter } from '../../shared/runtime.ts'
 import { createBatcher } from './batcher.ts'
 import type { Incoming } from './processor.ts'
 
-type Subscription = { topic: string; group: string; handler: string | symbol }
+type Subscription = { topic: string; group: string; handler: string | symbol; batchRows?: number }
 const SUBSCRIPTIONS = Symbol('subscriptions')
 
 /** A class of Kafka handlers. */
 export const Consumer = (...deps: Dependency[]) => Injectable('consumer', deps)
 /** Hands this topic's messages to the method, in batches, as consumer group `group`. */
-export const Subscribe = (topic: string, group: string) => (_handler: unknown, context: ClassMethodDecoratorContext) =>
-  remember<Subscription>(context, SUBSCRIPTIONS, { topic, group, handler: context.name })
+export const Subscribe = (topic: string, group: string, o: { batchRows?: number } = {}) => (_handler: unknown, context: ClassMethodDecoratorContext) =>
+  remember<Subscription>(context, SUBSCRIPTIONS, { topic, group, handler: context.name, ...o })
 
 export type ConsumerOptions = { batchRows: number; batchWaitMs: number; partitions: number }
 
@@ -50,10 +50,12 @@ function traced(source: string, handle: (messages: Incoming[]) => Promise<void>)
 }
 
 async function subscribe(kafka: KafkaJS.Kafka, s: Subscription, handle: (messages: Incoming[]) => Promise<void>, o: ConsumerOptions) {
-  const batcher = createBatcher(traced(s.topic, handle), o.batchRows, o.batchWaitMs)
+  // Large rows (replay chunks) set a smaller batch of their own.
+  const rows = s.batchRows ?? o.batchRows
+  const batcher = createBatcher(traced(s.topic, handle), rows, o.batchWaitMs)
   const consumer = kafka.consumer({
     kafkaJS: { groupId: s.group, fromBeginning: true, autoCommit: true, autoCommitInterval: 1000 },
-    'js.consumer.max.batch.size': o.batchRows,
+    'js.consumer.max.batch.size': rows,
   })
   await consumer.connect()
   await consumer.subscribe({ topics: [s.topic] })

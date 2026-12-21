@@ -8,9 +8,10 @@ import { EventConsumer } from './modules/events/consumer.ts'
 import { LogConsumer } from './modules/logs/consumer.ts'
 import { MetricConsumer } from './modules/metrics/consumer.ts'
 import { SpanConsumer } from './modules/spans/consumer.ts'
+import { ReplayConsumer } from './modules/replay/consumer.ts'
 
 /** Every signal's consumer: each subscribes to its topic and its retry topic. */
-const CONSUMERS = [EventConsumer, SpanConsumer, LogConsumer, MetricConsumer]
+const CONSUMERS = [EventConsumer, SpanConsumer, LogConsumer, MetricConsumer, ReplayConsumer]
 
 const clickhouse = createClient({
   url: env('CLICKHOUSE_URL'),

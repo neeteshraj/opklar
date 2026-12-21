@@ -15,13 +15,14 @@ import { otlpDefinition } from './modules/logs/otlp.ts'
 import { MetricController } from './modules/metrics/controller.ts'
 import { metricsDefinition } from './modules/metrics/otlp.ts'
 import { TraceController } from './modules/traces/controller.ts'
+import { ReplayController } from './modules/replay/controller.ts'
 import { traceDefinition } from './modules/traces/otlp.ts'
 
 /** What a web page may send to from another origin. */
-const BROWSER_PATHS = new Set(['/v1/traces', '/v1/logs', '/v1/metrics', '/v1/events/batch'])
+const BROWSER_PATHS = new Set(['/v1/traces', '/v1/logs', '/v1/metrics', '/v1/events/batch', '/v1/replay'])
 
 /** Every module's controller: each answers over HTTP and gRPC. */
-const CONTROLLERS = [EventController, LogsController, TraceController, MetricController, ElasticController, PrometheusController]
+const CONTROLLERS = [EventController, LogsController, TraceController, MetricController, ElasticController, PrometheusController, ReplayController]
 
 export function createHttpServer(container: Container): FastifyInstance {
   const app: FastifyInstance = Fastify({
@@ -50,6 +51,8 @@ export function createHttpServer(container: Container): FastifyInstance {
   })
   // OTLP/HTTP protobuf arrives raw; each route decodes its own message type.
   app.addContentTypeParser('application/x-protobuf', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
+  // Session replay chunks: gzipped JSON, kept compressed (the route unpacks only to check them).
+  app.addContentTypeParser('application/x-oriel-replay', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     const status = err instanceof IngestError ? err.status : (err.statusCode ?? 500)

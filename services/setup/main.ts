@@ -38,6 +38,9 @@ async function topics() {
       topic(TOPICS.logsRetry, partitions, 3 * DAY),
       topic(TOPICS.metrics, partitions, 3 * DAY),
       topic(TOPICS.metricsRetry, partitions, 3 * DAY),
+      // Replay chunks only pass through on their way to ClickHouse: a day is plenty.
+      topic(TOPICS.replay, partitions, DAY),
+      topic(TOPICS.replayRetry, partitions, DAY),
       topic(TOPICS.dlq, 1, 30 * DAY),
     ],
   })

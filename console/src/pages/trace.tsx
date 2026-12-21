@@ -1,4 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { ReplayLink } from '@/components/replay-links'
 import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, Route, ScrollText, X } from '@/components/icons'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -93,6 +94,7 @@ export function TracePage() {
           </span>
         }
       >
+        <ReplayLink traceId={traceId} />
         <Link to="/logs" search={{ trace_id: traceId }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
           <ScrollText className="size-3.5" /> Logs
         </Link>

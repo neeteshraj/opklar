@@ -137,6 +137,7 @@ export class PeopleRepository extends BaseRepository {
     { table: 'spans', who: 'enduser_id IN {ids:Array(String)}' },
     { table: 'logs', who: 'enduser_id IN {ids:Array(String)}' },
     { table: 'exceptions', who: "coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}" },
+    { table: 'replay_chunks', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
   ]
 
   /** How many rows of each table are the person's. */

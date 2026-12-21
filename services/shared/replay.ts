@@ -1,0 +1,84 @@
+// Session replay: a browser's recording, sent in chunks. Each chunk is gzipped JSON from the page; it is kept
+// as sent (base64), with what is needed to find it: the session, the person, the page, counts, and the trace
+// ids of the requests made during it.
+import { gunzipSync } from 'node:zlib'
+import { z } from 'zod'
+
+/** The most a chunk may weigh, compressed: Kafka's default message size, with room for the rest of the row. */
+export const MAX_CHUNK_BYTES = 512 * 1024
+/** And unpacked, against a small upload that expands enormously. */
+const MAX_UNPACKED = 16 * 1024 * 1024
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
+const traceId = z.string().regex(/^[0-9a-f]{32}$/)
+/** What the page sends, once unpacked. Events are rrweb's; Oriel only counts them. */
+export const chunkSchema = z.object({
+  session_id: id,
+  chunk: z.number().int().min(0).max(100_000),
+  started_at: z.number().int(),
+  ended_at: z.number().int(),
+  url: z.string().max(2048).default(''),
+  user_id: z.string().max(200).default(''),
+  anonymous_id: z.string().max(200).default(''),
+  events: z.array(z.unknown()).max(200_000),
+  requests: z
+    .array(z.object({ at: z.number(), method: z.string().max(10), url: z.string().max(2048), status: z.number().int().min(0).max(999), duration_ms: z.number().min(0), trace_id: traceId.optional() }))
+    .max(5000)
+    .default([]),
+  errors: z.array(z.object({ at: z.number(), message: z.string().max(2000) })).max(1000).default([]),
+  clicks: z.number().int().min(0).max(100_000).default(0),
+})
+
+export const replaySchema = z.object({
+  project_id: z.string().min(1),
+  session_id: id,
+  chunk: z.number().int(),
+  started_at: z.string(),
+  ended_at: z.string(),
+  url: z.string(),
+  user_id: z.string(),
+  anonymous_id: z.string(),
+  user_agent: z.string(),
+  clicks: z.number().int(),
+  errors: z.number().int(),
+  requests: z.number().int(),
+  traces: z.array(traceId),
+  bytes: z.number().int(),
+  payload: z.string(),
+})
+export type ReplayRow = z.infer<typeof replaySchema>
+
+const iso = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, -1)
+
+/** A chunk as uploaded (gzipped JSON) to the row stored, or a reason it is refused. */
+export function toReplayRow(project: string, gz: Buffer, userAgent: string): ReplayRow {
+  if (gz.length > MAX_CHUNK_BYTES) throw new Error(`a chunk is at most ${MAX_CHUNK_BYTES} bytes compressed`)
+  let json: unknown
+  try {
+    json = JSON.parse(gunzipSync(gz, { maxOutputLength: MAX_UNPACKED }).toString('utf8'))
+  } catch {
+    throw new Error('the body must be gzipped JSON, at most 16 MB unpacked')
+  }
+  const c = chunkSchema.parse(json)
+  const now = Date.now()
+  // A page's clock may be off; a chunk is placed no later than now, and its end not before its start.
+  const started = Math.min(c.started_at, now)
+  const ended = Math.min(Math.max(c.ended_at, started), now)
+  return {
+    project_id: project,
+    session_id: c.session_id,
+    chunk: c.chunk,
+    started_at: iso(started),
+    ended_at: iso(ended),
+    url: c.url,
+    user_id: c.user_id,
+    anonymous_id: c.anonymous_id,
+    user_agent: userAgent.slice(0, 300),
+    clicks: c.clicks,
+    errors: c.errors.length,
+    requests: c.requests.length,
+    traces: [...new Set(c.requests.map((r) => r.trace_id).filter((t): t is string => !!t))].slice(0, 1000),
+    bytes: gz.length,
+    payload: gz.toString('base64'),
+  }
+}
