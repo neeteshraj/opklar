@@ -6,21 +6,107 @@ import { multiOf } from '../uptime/service.ts'
 import { componentStatus, latestStatus, overallOf, sortNotices } from './notices.ts'
 import { type Day, type PublicNotice, renderPage, type Summary } from './render.ts'
 import { StatusRepository } from './repository.ts'
-import type { Notice, noticeSchema, PageSpec, updateSchema } from './schema.ts'
-import type { z } from 'zod'
+import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import { log } from '../../../shared/runtime.ts'
+import { Notifier } from '../alerts/notifier.ts'
+import { confirmation, update } from './emails.ts'
+import type { Notice, noticeSchema, Page, PageSpec, updateSchema } from './schema.ts'
 
 const DAYS = 90
 /** Public pages are computed at most this often, however often they are loaded. */
 const FRESH_MS = 30_000
 
-@Service(StatusRepository, UptimeRepository)
+@Service(StatusRepository, UptimeRepository, Notifier)
 export class StatusService extends BaseService<StatusRepository> {
   private readonly uptime: UptimeRepository
+  private readonly mailer: Notifier
   private readonly cache = new Map<string, { at: number; summary: Summary | null }>()
 
-  constructor(repo: StatusRepository, uptime: UptimeRepository) {
+  constructor(repo: StatusRepository, uptime: UptimeRepository, mailer: Notifier) {
     super(repo)
     this.uptime = uptime
+    this.mailer = mailer
+  }
+
+  // ---------- subscribers ----------
+
+  /** Subscriptions need the page to allow them, this server to send email, and its public address for links. */
+  private takes(page: { subscriptions?: boolean }) {
+    return !!page.subscriptions && this.mailer.email && this.mailer.link('/') !== undefined
+  }
+
+  /** Whether this server could send subscribers' email at all, for the console. */
+  get canEmail() {
+    return this.mailer.email && this.mailer.link('/') !== undefined
+  }
+
+  /**
+   * Asks an address to confirm. The answer is the same whether or not it was already subscribed, so the form
+   * says nothing about who is; nothing more is sent until the link in the email is opened.
+   */
+  async subscribe(slug: string, raw: string, ip: string) {
+    const page = await this.repo.bySlug(slug)
+    if (!page || !this.takes(page)) throw fail(404, 'this page does not take subscriptions')
+    const email = raw.trim().toLowerCase()
+    if (!z.email().max(254).safeParse(email).success) throw fail(400, 'that is not an email address')
+    if ((await this.repo.hit(`status-sub:ip:${ip}`, 3600)) > 10) throw fail(429, 'too many subscriptions from this address; try again in an hour')
+    // At most three confirmation emails an hour to one address, however the form is used.
+    if ((await this.repo.hit(`status-sub:to:${page.id}:${email}`, 3600)) > 3) return
+    const existing = await this.repo.subscriber(page.id, email)
+    if (existing?.confirmed) return
+    if (!existing && (await this.repo.subscribers(page.id)).length >= 10_000) throw fail(400, 'this page has as many subscribers as it can take')
+    const s = existing ?? { email, token: randomBytes(24).toString('base64url'), confirmed: false, created_at: new Date().toISOString() }
+    await this.repo.saveSubscriber(page.id, s)
+    const m = confirmation(page.title, this.mailer.link(`/status/${page.slug}/confirm?t=${s.token}`)!)
+    await this.mailer.mail(email, m.subject, m)
+  }
+
+  private async bySubscriber(slug: string, token: string) {
+    const found = token.length <= 64 ? await this.repo.bySubscriberToken(token) : null
+    const page = found ? await this.repo.byId(found.pageId) : null
+    const s = found && page?.slug === slug ? await this.repo.subscriber(page.id, found.email) : null
+    if (!page || !s || s.token !== token) throw fail(404, 'this link is no longer valid')
+    return { page, s }
+  }
+
+  async confirm(slug: string, token: string) {
+    const { page, s } = await this.bySubscriber(slug, token)
+    if (!s.confirmed) await this.repo.saveSubscriber(page.id, { ...s, confirmed: true })
+    return page
+  }
+
+  async unsubscribe(slug: string, token: string) {
+    const { page, s } = await this.bySubscriber(slug, token)
+    await this.repo.removeSubscriber(page.id, s)
+    return page
+  }
+
+  /** How many confirmed subscribers each page has, for the console (never who they are). */
+  async subscriberCounts(pageIds: string[]) {
+    return Object.fromEntries(await Promise.all(pageIds.map(async (id) => [id, (await this.repo.subscribers(id)).filter((s) => s.confirmed).length] as const)))
+  }
+
+  /** Emails confirmed subscribers about a post, five at a time, in the background. */
+  private tell(page: Page, n: Notice) {
+    if (!this.takes(page)) return
+    const names = new Map(page.components.map((c) => [c.check_id, c.name]))
+    const last = n.updates.at(-1)!
+    const post = { kind: n.kind, title: n.title, status: last.status, message: last.message, starts_at: n.starts_at, ends_at: n.ends_at, components: n.components.map((id) => names.get(id)).filter((x): x is string => !!x) }
+    void (async () => {
+      const to = (await this.repo.subscribers(page.id)).filter((s) => s.confirmed)
+      let failed = 0
+      for (let i = 0; i < to.length; i += 5)
+        await Promise.all(
+          to.slice(i, i + 5).map(async (s) => {
+            const unsubscribe = this.mailer.link(`/status/${page.slug}/unsubscribe?t=${s.token}`)!
+            const m = update(page.title, post, { page: this.mailer.link(`/status/${page.slug}`)!, unsubscribe })
+            // One-click unsubscribe for mail apps (RFC 8058).
+            await this.mailer.mail(s.email, m.subject, m, { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }).catch(() => failed++)
+          }),
+        )
+      log.info({ page: page.id, sent: to.length - failed, failed }, 'status page subscribers emailed')
+    })()
   }
 
   // ---------- managing pages ----------
@@ -107,6 +193,7 @@ export class StatusService extends BaseService<StatusRepository> {
       incidents: sorted.incidents.map(show),
       maintenance: sorted.maintenance.map(show),
       past: sorted.past.map(show),
+      subscribe: this.takes(page) ? `/status/${page.slug}/subscribe` : null,
       updated_at: new Date(now).toISOString(),
     }
   }
@@ -136,6 +223,7 @@ export class StatusService extends BaseService<StatusRepository> {
     }
     await this.repo.saveNotice(project, n)
     this.cache.clear()
+    this.tell(page, n)
     return n
   }
 
@@ -146,6 +234,7 @@ export class StatusService extends BaseService<StatusRepository> {
     const updated: Notice = { ...n, updates: [...n.updates, { at: new Date().toISOString(), ...(n.kind === 'incident' ? { status: input.status } : {}), message: input.message }].slice(-100) }
     await this.repo.saveNotice(project, updated)
     this.cache.clear()
+    this.tell(await this.page(project, pageId), updated)
     return updated
   }
 

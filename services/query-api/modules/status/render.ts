@@ -24,6 +24,8 @@ export type Summary = {
   incidents: PublicNotice[]
   maintenance: PublicNotice[]
   past: PublicNotice[]
+  /** Where the subscribe form posts, when the page takes subscriptions. */
+  subscribe: string | null
   updated_at: string
 }
 
@@ -93,6 +95,12 @@ ${s.description ? `<meta name="description" content="${esc(s.description)}">` : 
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 860px; margin: 0 auto; padding: 56px 20px 40px; }
 h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; font-weight: 600; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.subscribe { display: grid; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.subscribe div { display: flex; gap: 6px; }
+.subscribe input { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 220px; }
+.subscribe button, .action { font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #5b4bdb; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.subscribe input:focus-visible, .subscribe button:focus-visible, .action:focus-visible { outline: 2px solid #5b4bdb; outline-offset: 2px; }
 .lead { margin: 8px 0 0; color: var(--muted); }
 .banner { margin: 32px 0 24px; padding: 18px 20px; border-radius: 12px; font-weight: 600; font-size: 17px; display: flex; align-items: center; gap: 12px; color: #fff; }
 .banner.operational { background: var(--ok); } .banner.partial, .banner.degraded { background: var(--banner-some); } .banner.major { background: var(--bad); } .banner.maintenance { background: var(--maint); } .banner.unknown { background: var(--muted); }
@@ -129,8 +137,9 @@ footer a { color: inherit; }
 </head>
 <body>
 <main>
-<h1>${esc(s.title)}</h1>
-${s.description ? `<p class="lead">${esc(s.description)}</p>` : ''}
+<header class="top"><div><h1>${esc(s.title)}</h1>
+${s.description ? `<p class="lead">${esc(s.description)}</p>` : ''}</div>
+${s.subscribe ? `<form class="subscribe" method="post" action="${esc(s.subscribe)}"><label for="email">Get incident and maintenance updates by email</label><div><input id="email" name="email" type="email" required maxlength="254" placeholder="you@example.com" autocomplete="email"><button type="submit">Subscribe</button></div></form>` : ''}</header>
 <div class="banner ${s.overall}" role="status">${HEADLINE[s.overall]}</div>
 ${s.incidents.length ? `<section class="notices" aria-label="Current incidents">${s.incidents.map((n) => notice(n, true)).join('')}</section>` : ''}
 ${s.maintenance.length ? `<section class="notices" aria-label="Maintenance">${s.maintenance.map((n) => notice(n, n.status === 'in progress')).join('')}</section>` : ''}
@@ -142,4 +151,12 @@ ${s.past.length ? `<h3 class="past">Past incidents and maintenance</h3><section 
 </main>
 </body>
 </html>`
+}
+
+/** A short page after a form or a link from an email: what happened, and the way back. */
+export function renderMessage(o: { title: string; heading: string; text: string; back?: string; action?: { label: string; to: string } }) {
+  const page = renderPage({ title: o.title, description: '', overall: 'unknown', components: [], incidents: [], maintenance: [], past: [], subscribe: null, updated_at: new Date().toISOString() }, [])
+  const head = page.slice(0, page.indexOf('<body>'))
+  const action = o.action ? `<form method="post" action="${esc(o.action.to)}"><button class="action" type="submit">${esc(o.action.label)}</button></form>` : ''
+  return `${head}<body><main><h1>${esc(o.heading)}</h1><p class="lead">${esc(o.text)}</p>${action}${o.back ? `<p class="lead"><a href="${esc(o.back)}">Back to ${esc(o.title)}</a></p>` : ''}</main></body></html>`
 }

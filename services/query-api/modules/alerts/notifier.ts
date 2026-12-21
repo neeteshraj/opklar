@@ -58,9 +58,9 @@ export class Notifier {
   }
 
   /** Any other email the server sends, such as a password reset. */
-  async mail(to: string, subject: string, body: { text: string; html: string }) {
+  async mail(to: string, subject: string, body: { text: string; html: string }, headers?: Record<string, string>) {
     if (!this.mailer) throw new Error('email is not configured')
-    await this.mailer.sendMail({ from: this.from, to, subject, ...body })
+    await this.mailer.sendMail({ from: this.from, to, subject, ...body, ...(headers ? { headers } : {}) })
   }
 
   /**

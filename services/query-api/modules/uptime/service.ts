@@ -75,10 +75,11 @@ export class UptimeService extends BaseService<UptimeRepository> {
    */
   private async settle(items: { check: Check; result: ProbeResult; at: number; location: string }[]) {
     if (!items.length) return
-    await this.repo.record(items)
-    // Planned maintenance, per project: its checks' outages wait until the window ends.
+    // Planned maintenance, per project: its checks' outages wait until the window ends, and its probes stay out of availability.
     const projects = [...new Set(items.map((x) => x.check.project))]
     const notices = new Map(await Promise.all(projects.map(async (p) => [p, await this.status.notices(p).catch(() => [])] as const)))
+    const planned = (x: { check: Check; at: number }) => inMaintenance(notices.get(x.check.project) ?? [], x.check.id, x.at)
+    await this.repo.record(items.map((x) => ({ ...x, maintenance: planned(x) })))
     // One check's results in order, so a batch from an agent moves its state step by step.
     const byCheck = new Map<string, typeof items>()
     for (const x of items) byCheck.set(`${x.check.project}:${x.check.id}`, [...(byCheck.get(`${x.check.project}:${x.check.id}`) ?? []), x])
@@ -95,7 +96,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
         if (state) await this.repo.setState(check, state)
         // Probed from several places: the check's own outcome after each step, for its availability.
         if (state && (check.locations ?? [SERVER]).length > 1)
-          await this.repo.record(list.map(({ at }) => ({ check, at, location: '*', result: { ok: state!.status !== 'down', status: 0, duration_ms: 0, error: '', cert_expires_at: null } })))
+          await this.repo.record(list.map(({ at }) => ({ check, at, location: '*', maintenance: planned({ check, at }), result: { ok: state!.status !== 'down', status: 0, duration_ms: 0, error: '', cert_expires_at: null } })))
       }),
     )
   }

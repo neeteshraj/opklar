@@ -193,7 +193,13 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     open.addHook('onRequest', async (req) => {
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
     })
-    mount(open, container, [AuthController, PublicStatusController])
+    mount(open, container, [AuthController])
+  })
+
+  // Public status pages: open to anyone, their forms included (see PublicStatusController), sent as plain HTML forms.
+  await app.register(async (pages) => {
+    pages.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))))
+    mount(pages, container, [PublicStatusController])
   })
 
   // Probe agents elsewhere: their location's token opens their checks and their results, and nothing else.

@@ -9,11 +9,11 @@ import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 
 const STATE = 'uptime:state'
 /**
- * Which rows count towards availability. A check probed from several places records its own outcome after each
+ * Which rows count towards availability. Probes inside planned maintenance do not count. A check probed from several places records its own outcome after each
  * step (location "*", following its quorum): those rows decide its availability, and its places' rows only its
  * response times. A check probed from one place counts that place's rows.
  */
-export const AVAILABILITY = `(location = '*') = has({multi:Array(String)}, check_id)`
+export const AVAILABILITY = `(location = '*') = has({multi:Array(String)}, check_id) AND NOT maintenance`
 export const PROBES = `location != '*'`
 const LAST = 'uptime:last'
 
@@ -43,11 +43,12 @@ export class UptimeRepository extends BaseRepository {
     return this.insert('uptime_checks', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
-  record(results: { check: Check; result: ProbeResult; at: number; location: string }[]) {
+  record(results: { check: Check; result: ProbeResult; at: number; location: string; maintenance?: boolean }[]) {
     if (!results.length) return
     return this.insert(
       'uptime_results',
-      results.map(({ check, result, at, location }) => ({
+      results.map(({ check, result, at, location, maintenance }) => ({
+        maintenance: !!maintenance,
         project_id: check.project,
         check_id: check.id,
         location,

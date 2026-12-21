@@ -10,6 +10,8 @@ export const pageSchema = z.object({
     .array(z.object({ check_id: z.string().max(64), name: z.string().trim().min(1).max(120) }))
     .min(1, 'choose at least one check')
     .max(30),
+  /** Whether visitors may subscribe by email to incident and maintenance posts. */
+  subscriptions: z.boolean().default(false),
 })
 export type PageSpec = z.infer<typeof pageSchema>
 export type Page = PageSpec & { id: string; project: string }

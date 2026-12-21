@@ -265,12 +265,12 @@ function Locations({ canEdit }: { canEdit: boolean }) {
 
 // ---------- public status pages ----------
 
-type PageSpec = { title: string; slug: string; description: string; components: { check_id: string; name: string }[] }
-type StatusPage = PageSpec & { id: string }
+type PageSpec = { title: string; slug: string; description: string; components: { check_id: string; name: string }[]; subscriptions: boolean }
+type StatusPage = PageSpec & { id: string; subscribers: number }
 const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50)
 
 function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean }) {
-  const { data } = useApi<{ pages: StatusPage[] }>('/v1/status-pages')
+  const { data } = useApi<{ pages: StatusPage[]; can_email: boolean }>('/v1/status-pages')
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<{ id?: string; spec: PageSpec } | null>(null)
   const [noticesFor, setNoticesFor] = useState<StatusPage | null>(null)
@@ -281,7 +281,7 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
       title="Status pages"
       actions={
         canEdit && checks.length > 0 ? (
-          <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setEditing({ spec: { title: '', slug: '', description: '', components: [] } })}>
+          <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setEditing({ spec: { title: '', slug: '', description: '', components: [], subscriptions: false } })}>
             <Plus className="size-3.5" /> New status page
           </Button>
         ) : undefined
@@ -300,13 +300,16 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
                 <span className="text-[13px] font-medium">{p.title}</span>
                 <a href={address(p.slug)} target="_blank" rel="noopener" className="num truncate text-[12px] text-primary hover:underline">{address(p.slug)}</a>
               </span>
-              <span className="text-[12px] text-muted-foreground">{p.components.length} {p.components.length === 1 ? 'component' : 'components'}</span>
+              <span className="text-[12px] text-muted-foreground">
+                {p.components.length} {p.components.length === 1 ? 'component' : 'components'}
+                {p.subscriptions && ` · ${p.subscribers} ${p.subscribers === 1 ? 'subscriber' : 'subscribers'}`}
+              </span>
               {canEdit && (
                 <span className="ml-auto flex gap-1">
                   <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setNoticesFor(p)}>
                     <BellRing className="size-3.5" /> Incidents and maintenance
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components } })}>
+                  <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components, subscriptions: p.subscriptions } })}>
                     <Pencil className="size-3.5" /> Edit
                   </Button>
                   <Button
@@ -327,13 +330,13 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
           ))}
         </ul>
       )}
-      {editing && <PageDialog id={editing.id} initial={editing.spec} checks={checks} onClose={() => setEditing(null)} />}
+      {editing && <PageDialog id={editing.id} initial={editing.spec} checks={checks} canEmail={data?.can_email ?? false} onClose={() => setEditing(null)} />}
       {noticesFor && <NoticesDialog page={noticesFor} onClose={() => setNoticesFor(null)} />}
     </Panel>
   )
 }
 
-function PageDialog({ id, initial, checks, onClose }: { id?: string; initial: PageSpec; checks: Check[]; onClose: () => void }) {
+function PageDialog({ id, initial, checks, canEmail, onClose }: { id?: string; initial: PageSpec; checks: Check[]; canEmail: boolean; onClose: () => void }) {
   const [p, setP] = useState<PageSpec>(initial)
   const [slugTouched, setSlugTouched] = useState(!!id)
   const [busy, setBusy] = useState(false)
@@ -375,6 +378,17 @@ function PageDialog({ id, initial, checks, onClose }: { id?: string; initial: Pa
           <Field label="Description (optional)">
             <Input value={p.description} maxLength={500} placeholder="Live status of the Acme API and website" onChange={(e) => setP({ ...p, description: e.target.value })} className="h-8 text-[12.5px]" />
           </Field>
+          <label className="flex items-start gap-3">
+            <Switch on={p.subscriptions} disabled={!canEmail} onChange={(subscriptions) => setP({ ...p, subscriptions })} label="Let visitors subscribe by email" />
+            <span className="grid gap-0.5">
+              <span className="text-[12.5px] font-medium">Let visitors subscribe by email</span>
+              <span className="text-[12px] text-muted-foreground">
+                {canEmail
+                  ? 'A form on the page; each address confirms first, and every email has a one-click unsubscribe. Subscribers hear about incidents and maintenance you post, not every failed check.'
+                  : 'Needs email on this server: set SMTP_URL and ORIEL_PUBLIC_URL on the query API.'}
+              </span>
+            </span>
+          </label>
           <Field label="Components">
             <ul className="grid gap-1.5">
               {checks.map((c) => (

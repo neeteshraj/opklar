@@ -1,13 +1,52 @@
+import type { Redis } from 'ioredis'
 import { chTime, type Db } from '../../lib/clickhouse.ts'
-import { BaseRepository, DB } from '../../lib/core.ts'
+import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import { AVAILABILITY } from '../uptime/repository.ts'
 import type { Notice, Page, PageSpec } from './schema.ts'
 
-@Repository(DB)
+export type Subscriber = { email: string; token: string; confirmed: boolean; created_at: string }
+
+@Repository(DB, REDIS)
 export class StatusRepository extends BaseRepository {
-  constructor(db: Db) {
+  private readonly redis: Redis
+
+  constructor(db: Db, redis: Redis) {
     super(db, { max_execution_time: 20, output_format_json_quote_64bit_integers: 0 })
+    this.redis = redis
+  }
+
+  // ---------- subscribers: a hash per page (email -> subscriber), and each token pointing at its subscriber ----------
+  // ponytail: tokens are kept as they are sent, since every email links to unsubscribe with one; they open only
+  // that subscriber's confirm and unsubscribe.
+
+  async subscribers(pageId: string): Promise<Subscriber[]> {
+    return Object.values(await this.redis.hgetall(`status:subs:${pageId}`)).map((v) => JSON.parse(v) as Subscriber)
+  }
+  async subscriber(pageId: string, email: string): Promise<Subscriber | null> {
+    const v = await this.redis.hget(`status:subs:${pageId}`, email)
+    return v ? (JSON.parse(v) as Subscriber) : null
+  }
+  async saveSubscriber(pageId: string, s: Subscriber) {
+    await this.redis.multi().hset(`status:subs:${pageId}`, s.email, JSON.stringify(s)).set(`status:subtoken:${s.token}`, `${pageId}\n${s.email}`).exec()
+  }
+  async bySubscriberToken(token: string): Promise<{ pageId: string; email: string } | null> {
+    const v = await this.redis.get(`status:subtoken:${token}`)
+    if (!v) return null
+    const [pageId, email] = v.split('\n') as [string, string]
+    return { pageId, email }
+  }
+  async removeSubscriber(pageId: string, s: Subscriber) {
+    await this.redis.multi().hdel(`status:subs:${pageId}`, s.email).del(`status:subtoken:${s.token}`).exec()
+  }
+  /** A counter that expires: how often something happened in the last `seconds`. */
+  async hit(key: string, seconds: number) {
+    const [[, n]] = (await this.redis.multi().incr(`limit:${key}`).expire(`limit:${key}`, seconds, 'NX').exec()) as [[unknown, number]]
+    return n
+  }
+  /** The page by id, in any project (for links in a subscriber's emails). */
+  async byId(id: string) {
+    return StatusRepository.parse(await this.rows(`SELECT project_id, id, spec FROM status_pages FINAL WHERE id = {id:String} AND NOT deleted LIMIT 1`, { id }))[0] ?? null
   }
 
   private static parse(rows: { project_id: string; id: string; spec: string }[]): Page[] {

@@ -476,3 +476,5 @@ ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, page_id, id);
 -- Where each probe ran: this server, or a probe agent's location.
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS location LowCardinality(String) DEFAULT 'server';
+-- Probes inside planned maintenance: kept, but left out of availability.
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS maintenance Bool DEFAULT false;
