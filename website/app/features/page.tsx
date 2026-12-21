@@ -92,7 +92,7 @@ const AREAS: Area[] = [
       {
         title: 'Alerts',
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack and webhooks', 'Silence a rule for a while'],
+        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Silence a rule for a while'],
         shot: <Shot.AlertsShot />,
       },
       {

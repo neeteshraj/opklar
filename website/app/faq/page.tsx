@@ -54,7 +54,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
     items: [
       ['Do I have to change my instrumentation?', <>No. Anything that speaks OpenTelemetry works: set the endpoint and add the <code>x-api-key</code> header. Prometheus remote write and Elasticsearch bulk shippers (Filebeat, Logstash, Vector, Fluent Bit) point at Oriel unchanged.</>],
       ['Which languages are supported?', 'Every language with an OpenTelemetry SDK. The console shows the exact setup for 26 languages, frameworks and tools, with your server and key filled in.'],
-      ['Where can alerts go?', 'Email, Slack and webhooks. Rules can watch metrics, traces, logs and exceptions, with thresholds, anomalies, new exceptions and regressions, and can be silenced for a while.'],
+      ['Where can alerts go?', 'Email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and webhooks. PagerDuty and Opsgenie incidents resolve themselves when the alert does. Rules can watch metrics, traces, logs and exceptions, with thresholds, anomalies, new exceptions and regressions, and can be silenced for a while.'],
       ['Can I see real code in browser stack traces?', 'Yes. Upload your source maps in your build under the release your app reports; exceptions from that release show the original file, function, line and surrounding code.'],
     ],
   },
