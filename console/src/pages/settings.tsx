@@ -89,8 +89,9 @@ export function SettingsPage() {
   return (
     <>
       <PageBar title="Settings" />
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="Settings" className="lg:sticky lg:top-16 lg:self-start">
+      <div className="grid w-full lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="border-b bg-card/40 lg:border-r lg:border-b-0">
+        <nav aria-label="Settings" className="px-4 py-6 lg:sticky lg:top-16">
           <div className="mb-5 grid gap-1 px-2">
             <span className="truncate text-[14px] font-semibold tracking-[-0.01em]">{project?.name ?? 'No project'}</span>
             <span className="text-[12px] text-muted-foreground">{project?.role ? `You are ${/^[aeiou]/i.test(project.role) ? 'an' : 'a'} ${project.role}` : self ? 'Oriel\u2019s own telemetry' : ''}</span>
@@ -119,7 +120,8 @@ export function SettingsPage() {
             Preferences
           </Link>
         </nav>
-        <section aria-labelledby="settings-title" className="grid min-w-0 content-start gap-5">
+        </div>
+        <section aria-labelledby="settings-title" className="grid min-w-0 content-start gap-5 px-6 py-8 lg:px-10">
           <header className="grid gap-1.5 border-b pb-5">
             <h2 id="settings-title" className="text-[22px] font-semibold tracking-[-0.02em]">{title}</h2>
             <p className="max-w-2xl text-[13px] text-muted-foreground">{lead}</p>

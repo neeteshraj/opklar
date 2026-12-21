@@ -22,7 +22,8 @@ export type AuditRow = {
 @Repository(DB)
 export class AuditRepository extends BaseRepository {
   constructor(db: Db) {
-    super(db, { max_execution_time: 20 })
+    // The formatted time is aliased `at`, as the column it formats: filters and sorting must read the column.
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1 })
   }
 
   list(f: AuditFilter) {
