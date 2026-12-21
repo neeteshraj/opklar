@@ -11,7 +11,7 @@ import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository } from './repository.ts'
-import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Project, type Role, type RoleDef, SCOPES, type Scope, type User } from './schema.ts'
+import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Preferences, preferenceFields, type Project, type Role, type RoleDef, SCOPES, type Scope, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
 const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
@@ -152,6 +152,28 @@ export class AuthService {
   }
 
   /** Changes the password and ends every other session. */
+  /** What was stored, read back through the schema: a field from an older version that no longer fits is dropped. */
+  async preferences(identity: Identity): Promise<Preferences> {
+    const stored = await this.repo.preferences(identity.user.id)
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(stored)) {
+      const field = preferenceFields[k as keyof typeof preferenceFields]
+      if (field?.safeParse(v).success) out[k] = v
+    }
+    return out as Preferences
+  }
+
+  /** Merges a change into what is stored: fields not named stay, null clears one. */
+  async updatePreferences(identity: Identity, change: Record<string, unknown>) {
+    const next: Record<string, unknown> = { ...(await this.preferences(identity)) }
+    for (const [k, v] of Object.entries(change)) {
+      if (v === null) delete next[k]
+      else if (v !== undefined) next[k] = v
+    }
+    await this.repo.setPreferences(identity.user.id, next)
+    return next as Preferences
+  }
+
   async changePassword(identity: Identity, current: string, next: string) {
     const user = await this.repo.user(identity.user.id)
     if (!user || !(await verifyPassword(current, user.password))) throw fail(403, 'current password is incorrect')

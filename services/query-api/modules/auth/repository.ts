@@ -1,6 +1,6 @@
 // Accounts in Redis: users, sessions, projects, memberships and API keys. Redis is already the source of
 // truth for API keys, runs with an append-only log, and gives atomic uniqueness (SET NX) and expiry.
-// Keys: user:{id} (hash), email:{address} -> user id, session:{sha256(token)} (hash, with TTL),
+// Keys: user:{id} (hash), user:{id}:preferences (JSON), email:{address} -> user id, session:{sha256(token)} (hash, with TTL),
 // project:{id} (hash), user:{id}:projects / project:{id}:members (sets), apikeys:{scope} (sha256(key) ->
 // project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys,
 // invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)},
@@ -46,6 +46,14 @@ export class AccountRepository {
   }
   setPassword(id: string, passwordHash: string) {
     return this.redis.hset(`user:${id}`, 'password', passwordHash)
+  }
+  /** Kept apart from the user hash, so nothing that returns preferences can return the password with them. */
+  async preferences(id: string): Promise<Record<string, unknown>> {
+    const raw = await this.redis.get(`user:${id}:preferences`)
+    return raw ? JSON.parse(raw) : {}
+  }
+  setPreferences(id: string, preferences: Record<string, unknown>) {
+    return this.redis.set(`user:${id}:preferences`, JSON.stringify(preferences))
   }
   async userCount() {
     return Number((await this.redis.get('users:count')) ?? 0)

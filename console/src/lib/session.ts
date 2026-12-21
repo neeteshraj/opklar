@@ -10,7 +10,7 @@ export type Scope = 'dashboards:write' | 'alerts:write' | 'slos:write' | 'views:
 /** A role's id: viewer, editor, admin, or one a project made. */
 export type Role = string
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
-export type Account = { user: User; projects: Project[] }
+export type Account = { user: User; projects: Project[]; preferences?: import('@/lib/preferences').Preferences }
 export type FreshKey = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; key: string }
 
 const PROJECT = 'oriel.project'

@@ -188,3 +188,7 @@
     display: none;
   }
 }
+
+/* Compact density (a preference): tighter table and log rows. Unlayered, so it wins over the utilities. */
+:root[data-density='compact'] .table-row-h { height: 1.625rem; }
+:root[data-density='compact'] .log-row { min-height: 1.375rem; padding-top: 2px; padding-bottom: 2px; }

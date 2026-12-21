@@ -3,12 +3,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Clock, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { usePreferences } from '@/lib/preferences'
 import { PRESETS, type Preset, presetsUpTo, resolveRange, type TimeSearch } from '@/lib/time'
 
 /** The time range for the whole page, read from and written to the URL; `max` is the longest its API serves. */
 export function useTimeRange(fallback: Preset = '1h', max?: Preset) {
   const search = useSearch({ strict: false }) as TimeSearch
-  return resolveRange(search, fallback, max)
+  // A default range the person chose wins over the page's own.
+  return resolveRange(search, usePreferences().range ?? fallback, max)
 }
 
 export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; max?: Preset }) {

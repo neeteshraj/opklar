@@ -83,3 +83,36 @@ export type Project = { id: string; name: string; created_at: string; kind?: 'se
 /** An invitation to join a project, for one email address. */
 export type Invite = { project: string; email: string; invited_by: string; created_at: string; role?: Role }
 export type KeyInfo = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; created_by: string }
+
+const zoneExists = (zone: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * One person's console settings, the same in every browser they sign in from. Every field is optional:
+ * a missing one means the console's default. In an update, null clears a field.
+ */
+export const preferenceFields = {
+  theme: z.enum(['system', 'dark', 'light']),
+  // An IANA zone such as Europe/Berlin; absent means the browser's own.
+  timezone: z.string().max(64).refine(zoneExists, 'not a time zone'),
+  clock: z.enum(['24h', '12h']),
+  // The time range a page opens with when its link names none.
+  range: z.enum(['5m', '15m', '1h', '6h', '24h', '7d', '30d']),
+  // The page / opens: a console path such as /services or /dashboards/abc.
+  home: z.string().max(160).regex(/^\/[A-Za-z0-9/_-]*$/, 'a console path such as /services'),
+  wrap_logs: z.boolean(),
+  density: z.enum(['comfortable', 'compact']),
+}
+export const preferencesSchema = z.strictObject(preferenceFields).partial()
+export type Preferences = z.infer<typeof preferencesSchema>
+export const preferencesBody = z.strictObject(
+  Object.fromEntries(Object.entries(preferenceFields).map(([k, v]) => [k, v.nullable().optional()])) as {
+    [K in keyof typeof preferenceFields]: z.ZodOptional<z.ZodNullable<(typeof preferenceFields)[K]>>
+  },
+)

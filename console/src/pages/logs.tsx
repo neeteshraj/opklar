@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input'
 import { api, type LogFacets, type LogHistogram, type LogLine, type LogPage, type Params, useApi } from '@/lib/api'
 import { clock, compact, LEVEL_COLOR } from '@/lib/format'
 import { iso } from '@/lib/time'
+import { formatTime } from '@/lib/display'
+import { usePreferences } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 
 const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'unknown'] as const
@@ -280,6 +282,7 @@ function LogContext({ line: l }: { line: LogLine }) {
 
 function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
   const [open, setOpen] = useState(false)
+  const wrap = usePreferences().wrap_logs
   const attrs = Object.entries(l.attributes).sort(([a], [b]) => a.localeCompare(b))
   const resource = Object.entries(l.resource).sort(([a], [b]) => a.localeCompare(b))
   return (
@@ -288,14 +291,14 @@ function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
       // Errors stand out when scanning: a faint wash and an edge in their level's colour.
       className={cn('border-b border-l-2 border-b-border/50 border-l-transparent', (l.level === 'error' || l.level === 'fatal') && 'border-l-error/70 bg-error/[0.045]', l.level === 'warn' && 'border-l-warn/50', fresh && 'bg-accent/40')}
     >
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-start gap-3 py-[5px] pr-4 pl-[14px] text-left hover:bg-row-hover">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="log-row flex min-h-7 w-full items-start gap-3 py-[5px] pr-4 pl-[14px] text-left hover:bg-row-hover">
         <ChevronRight className={cn('mt-[3px] size-3 shrink-0 text-faint transition-transform', open && 'rotate-90')} />
         <span className="w-[92px] shrink-0 text-faint">{clock(l.timestamp)}</span>
         <span className="w-12 shrink-0 font-medium uppercase" style={{ color: LEVEL_COLOR[l.level] }}>
           {l.level === 'unknown' ? (l.severity_text || '—') : l.level}
         </span>
         <span className="w-36 shrink-0 truncate font-sans text-muted-foreground">{l.service}</span>
-        <span className={cn('min-w-0 flex-1 text-foreground', open ? 'break-all whitespace-pre-wrap' : 'truncate')}>{l.body}</span>
+        <span className={cn('min-w-0 flex-1 text-foreground', open || wrap ? 'break-all whitespace-pre-wrap' : 'truncate')}>{l.body}</span>
         {l.trace_id && <Waypoints className="mt-[3px] size-3 shrink-0 text-faint" aria-label="Has a trace" />}
       </button>
       {open && (
@@ -368,7 +371,7 @@ function Histogram({ data, from, to }: { data?: LogHistogram; from: number; to: 
         {columns.map((c) => (
           <div
             key={c.t}
-            title={`${new Date(c.t).toLocaleString()} — ${c.total} logs${c.t + step > to ? ' so far (still filling)' : ''}${Object.entries(c.counts).map(([l, n]) => `\n${l}: ${n}`).join('')}`}
+            title={`${formatTime(c.t, { dateStyle: 'medium', timeStyle: 'medium' })} — ${c.total} logs${c.t + step > to ? ' so far (still filling)' : ''}${Object.entries(c.counts).map(([l, n]) => `\n${l}: ${n}`).join('')}`}
             // The bucket still filling is drawn faint: what it holds so far, not a drop.
             className={cn('flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[2px] hover:opacity-80', c.t + step > to && 'opacity-45')}
             style={{ height: `${(c.total / max) * 100}%` }}

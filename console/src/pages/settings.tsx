@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { api, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
+import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
 type KeyInfo = Omit<FreshKey, 'key'> & { created_by: string }
@@ -437,7 +438,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
             <span className="min-w-0 flex-1">
               <span className="text-muted-foreground">{i.email}</span>
               <span className="block text-faint">
-                invited as {roleName(i.role)} {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}
+                invited as {roleName(i.role)} {ago(i.created_at)}, link works until {formatTime(new Date(i.expires_at), { dateStyle: 'medium' })}
               </span>
             </span>
             {admin && (

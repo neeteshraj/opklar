@@ -1,3 +1,4 @@
+import { formatTime } from './display.ts'
 const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat('en-US', o)
 const integer = nf({ maximumFractionDigits: 0 })
 const decimal = nf({ maximumFractionDigits: 2 })
@@ -31,12 +32,12 @@ export function ago(iso: string) {
   return `${Math.floor(s / 86_400)}d ago`
 }
 
-/** "14:03:22.481" for today, "Dec 19 14:03:22" otherwise. */
+/** "14:03:22.481" for today, "Dec 19 14:03:22" otherwise, in the person's time zone and clock. */
 export function clock(iso: string) {
   const d = new Date(iso)
-  const today = new Date().toDateString() === d.toDateString()
-  const time = d.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  return today ? `${time}.${String(d.getMilliseconds()).padStart(3, '0')}` : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`
+  const day = (t: Date) => formatTime(t, { year: 'numeric', month: 'numeric', day: 'numeric' })
+  const time = formatTime(d, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return day(new Date()) === day(d) ? `${time}.${String(d.getMilliseconds()).padStart(3, '0')}` : `${formatTime(d, { month: 'short', day: 'numeric' })} ${time}`
 }
 
 const BYTES = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']

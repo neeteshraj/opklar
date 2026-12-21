@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import uPlot from 'uplot'
+import { displayHour12, displayVersion, displayZone, formatTime, onDisplayChange } from '@/lib/display'
 import { useTheme } from '@/lib/theme'
 
 export type ChartSeries = { label: string; color: string; values: (number | null)[]; dashed?: boolean }
@@ -38,6 +39,7 @@ export function TimeSeries({
   const [cursor, setCursor] = useState<number | null>(null)
   const { resolved } = useTheme()
   // Callers pass format inline; a ref keeps that from rebuilding the chart on every render.
+  const display = useSyncExternalStore(onDisplayChange, displayVersion)
   const formatRef = useRef(format)
   formatRef.current = format
   const data = useMemo(() => [times, ...series.map((s) => s.values)] as uPlot.AlignedData, [times, series])
@@ -59,6 +61,12 @@ export function TimeSeries({
       padding: [8, 24, 0, 0],
       cursor: { points: { size: 6 }, drag: { x: false, y: false } },
       legend: { show: false },
+      // Axis times in the person's zone and clock. uPlot's templates are 12-hour ({h}, {aa}) by default.
+      tzDate: (ts) => {
+        const zone = displayZone()
+        return zone ? uPlot.tzDate(new Date(ts * 1000), zone) : new Date(ts * 1000)
+      },
+      fmtDate: (tpl) => uPlot.fmtDate(displayHour12() ? tpl : tpl.replace('{h}', '{HH}').replace(/\{(aa|AA|a|A)\}/g, '')),
       scales: { x: { time: true }, y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.1 : 1] } },
       axes: [
         { ...axis, space: 70 },
@@ -96,7 +104,7 @@ export function TimeSeries({
       plot.current = null
     }
     // Rebuilt when the shape or theme changes; data alone goes through setData below.
-  }, [series.length, height, resolved, area, series.map((s) => s.label + s.color).join()])
+  }, [series.length, height, resolved, area, series.map((s) => s.label + s.color).join(), display])
 
   useEffect(() => {
     plot.current?.setData(data)
@@ -108,7 +116,7 @@ export function TimeSeries({
   return (
     <div className="min-w-0">
       <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 px-1 pb-1.5 text-[11.5px]">
-        <span className="num text-faint">{cursor == null ? 'Latest' : times[at] ? new Date(times[at]! * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>
+        <span className="num text-faint">{cursor == null ? 'Latest' : times[at] ? formatTime(times[at]! * 1000, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>
         {series.map((s) => (
           <span key={s.label} className="inline-flex items-center gap-1.5 text-muted-foreground">
             <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color, opacity: s.dashed ? 0.6 : 1 }} />

@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -47,7 +47,14 @@ export class AuthController extends BaseController<AuthService> {
   @Get('/me')
   async me(req: FastifyRequest) {
     const identity = await this.signedIn(req)
-    return { user: identity.user, projects: await this.service.projects(identity.user.id) }
+    const [projects, preferences] = await Promise.all([this.service.projects(identity.user.id), this.service.preferences(identity)])
+    return { user: identity.user, projects, preferences }
+  }
+
+  /** Changes some of the signed-in person's preferences and answers with all of them. */
+  @Put('/me/preferences')
+  async setPreferences(req: FastifyRequest) {
+    return { preferences: await this.service.updatePreferences(await this.signedIn(req), this.parse(preferencesBody, req.body)) }
   }
 
   @Put('/password', { status: 204 })

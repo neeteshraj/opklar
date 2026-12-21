@@ -153,7 +153,7 @@ export function DataTable<T>({
               onClick={onRowClick && (() => onRowClick(row))}
               onKeyDown={onRowClick && ((e) => e.key === 'Enter' && onRowClick(row))}
               tabIndex={onRowClick ? 0 : undefined}
-              className={cn('h-8 border-b border-border/60 last:border-0', onRowClick && 'cursor-pointer outline-none hover:bg-row-hover focus-visible:bg-row-hover')}
+              className={cn('table-row-h h-8 border-b border-border/60 last:border-0', onRowClick && 'cursor-pointer outline-none hover:bg-row-hover focus-visible:bg-row-hover')}
             >
               {columns.map((c) => (
                 <td key={c.key} className={cn('px-3 whitespace-nowrap', c.align === 'right' && 'num text-right')}>

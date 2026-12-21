@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
+import { Activity, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, SlidersHorizontal, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type AlertRule, api, useApi, whenSignedOut } from '@/lib/api'
 import { type Account, clearInvite, confirming, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
+import { useApplyPreferences, useSavePreferences } from '@/lib/preferences'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +53,7 @@ const SECTIONS: { label: string; items: Item[] }[] = [
 
 export function Shell() {
   const account = useAccount()
+  useApplyPreferences()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   // Any request that finds the session gone sends the console back to sign-in.
@@ -150,6 +152,7 @@ function NavItem({ item }: { item: Item }) {
 
 function AccountMenu({ account }: { account: Account }) {
   const { choice } = useTheme()
+  const savePreferences = useSavePreferences()
   const current = useCurrentProject()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -196,9 +199,16 @@ function AccountMenu({ account }: { account: Account }) {
           <Settings />
           Settings and API keys
         </DropdownMenuItem>
+        <DropdownMenuItem className="text-[12.5px]" onSelect={() => navigate({ to: '/preferences' })}>
+          <SlidersHorizontal />
+          Your preferences
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         {([['light', Sun, 'Light'], ['dark', Moon, 'Dark'], ['system', Monitor, 'System']] as const).map(([value, Icon, label]) => (
-          <DropdownMenuItem key={value} className="text-[12.5px]" onSelect={() => setTheme(value)}>
+          <DropdownMenuItem key={value} className="text-[12.5px]" onSelect={() => {
+            setTheme(value)
+            savePreferences({ theme: value }).catch(() => {})
+          }}>
             <Icon />
             {label}
             {choice === value && <span className="ml-auto text-faint">✓</span>}
