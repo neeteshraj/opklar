@@ -56,7 +56,13 @@ export const ruleSchema = z.object({
 
 export type RuleSpec = z.infer<typeof ruleSchema>
 export type Channel = z.infer<typeof channelSchema>
-export type Rule = RuleSpec & { id: string; project: string }
+export type Rule = RuleSpec & {
+  id: string
+  project: string
+  /** For notifications from elsewhere (uptime checks): the console page to link to, and what firing and resolving are called. */
+  path?: string
+  words?: { firing: string; resolved: string }
+}
 export type Breach = { labels: Record<string, string>; value: number; expected?: number }
 /** What an evaluation found. */
 export type Result = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: Breach[]; message: string }

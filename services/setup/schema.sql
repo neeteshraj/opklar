@@ -417,3 +417,34 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(at)
 ORDER BY (project_id, at)
 TTL toDateTime(at) + INTERVAL 400 DAY;
+
+-- ---------- Uptime checks: HTTP(S) probes run from the server ----------
+
+CREATE TABLE IF NOT EXISTS oriel.uptime_checks
+(
+    project_id LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);
+
+-- One row per probe: whether it passed, the status, how long it took, why it failed, and when the TLS
+-- certificate expires.
+CREATE TABLE IF NOT EXISTS oriel.uptime_results
+(
+    project_id      LowCardinality(String),
+    check_id        String,
+    at              DateTime64(3, 'UTC'),
+    ok              Bool,
+    status          UInt16,
+    duration_ms     Float32,
+    error           String,
+    cert_expires_at Nullable(DateTime('UTC'))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(at)
+ORDER BY (project_id, check_id, at)
+TTL toDateTime(at) + INTERVAL 90 DAY;

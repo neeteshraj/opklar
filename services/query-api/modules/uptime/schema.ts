@@ -1,0 +1,30 @@
+import { z } from 'zod'
+import { channelSchema } from '../alerts/schema.ts'
+
+const statusExpectation = z
+  .string()
+  .trim()
+  .max(100)
+  .regex(/^\s*([1-5]xx|\d{3}(-\d{3})?)(\s*,\s*([1-5]xx|\d{3}(-\d{3})?))*\s*$/, 'statuses like 2xx, 200, 200-299 or 2xx,301')
+export const checkSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  method: z.enum(['GET', 'HEAD']).default('GET'),
+  /** How often: every 30 seconds to every hour. */
+  interval_seconds: z.number().int().min(30).max(3600).default(60),
+  timeout_ms: z.number().int().min(1000).max(30_000).default(10_000),
+  expect_status: statusExpectation.default('2xx'),
+  body_contains: z.string().max(200).default(''),
+  follow_redirects: z.boolean().default(true),
+  /** Down after this many failures in a row, so one lost packet pages nobody. */
+  failures: z.number().int().min(1).max(10).default(2),
+  /** Warn this many days before the TLS certificate expires; 0: never. */
+  cert_warn_days: z.number().int().min(0).max(90).default(14),
+  severity: z.enum(['critical', 'warning', 'info']).default('critical'),
+  channels: z.array(channelSchema).max(10).default([]),
+  enabled: z.boolean().default(true),
+})
+export type CheckSpec = z.infer<typeof checkSchema>
+export type Check = CheckSpec & { id: string; project: string }
+/** Where a check stands between probes, kept in Redis. */
+export type CheckState = { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string; cert_warned?: boolean }

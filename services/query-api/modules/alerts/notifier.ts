@@ -85,8 +85,8 @@ export class Notifier {
   // ponytail: webhooks go wherever a query-key holder points them, inside the network too. Redirects are not
   // followed and responses are never shown; put an egress proxy in front if that is not acceptable.
   private async deliver(ch: Channel, rule: Rule, state: State, test: boolean, note = ''): Promise<{ ok: boolean; status?: number }> {
-    const link = this.publicUrl ? `${this.publicUrl}/console/alerts/${rule.id}` : undefined
-    const base = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} is firing` : `${rule.name} resolved`
+    const link = this.publicUrl ? `${this.publicUrl}/console${rule.path ?? `/alerts/${rule.id}`}` : undefined
+    const base = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} ${rule.words?.firing ?? 'is firing'}` : `${rule.name} ${rule.words?.resolved ?? 'resolved'}`
     const headline = `${note ? `${note}: ` : ''}${base}${rule.severity && !test && state.state === 'firing' ? ` (${rule.severity})` : ''}`
     if (ch.type === 'email') {
       if (!this.mailer) throw new Error('email is not set up on this server (SMTP_URL)')

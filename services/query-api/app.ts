@@ -14,6 +14,8 @@ import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
+import { UptimeController } from './modules/uptime/controller.ts'
+import { UptimeService } from './modules/uptime/service.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -67,6 +69,7 @@ const CONTROLLERS = [
   ExternalController,
   InfraController,
   AuditController,
+  UptimeController,
 ]
 
 declare module 'fastify' {
@@ -231,9 +234,11 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
 
   const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)
   const stopRetention = container.get(ServerService).startRefresh()
+  const stopUptime = container.get(UptimeService).startRunner()
   app.addHook('onClose', async () => {
     stopEvaluator()
     stopRetention()
+    stopUptime()
   })
   return app
 }

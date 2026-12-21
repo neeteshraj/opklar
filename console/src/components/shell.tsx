@@ -47,6 +47,7 @@ const AREAS: Area[] = [
       { to: '/dashboards', label: 'Dashboards', icon: LayoutDashboard },
       { to: '/alerts', label: 'Alerts', icon: BellRing },
       { to: '/oncall', label: 'On-call', icon: Users },
+      { to: '/uptime', label: 'Uptime', icon: Globe },
       { to: '/slos', label: 'SLOs', icon: Target },
     ],
   },
