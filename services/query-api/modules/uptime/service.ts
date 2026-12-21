@@ -17,6 +17,8 @@ const TICK_SECONDS = 15
 /** Probes in flight at once, so a hundred checks do not open a hundred connections together. */
 const PARALLEL = 20
 const BARS = 48
+/** The checks probed from more than one place: their availability follows their quorum. */
+export const multiOf = (checks: Pick<Check, 'id' | 'locations'>[]) => checks.filter((c) => (c.locations ?? [SERVER]).length > 1).map((c) => c.id)
 export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
@@ -91,6 +93,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
           for (const change of out.send) await this.announce(check, change, out.state, result.cert_expires_at)
         }
         if (state) await this.repo.setState(check, state)
+        // Probed from several places: the check's own outcome after each step, for its availability.
+        if (state && (check.locations ?? [SERVER]).length > 1)
+          await this.repo.record(list.map(({ at }) => ({ check, at, location: '*', result: { ok: state!.status !== 'down', status: 0, duration_ms: 0, error: '', cert_expires_at: null } })))
       }),
     )
   }
@@ -179,7 +184,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
   async list(project: string) {
     const checks = await this.repo.list(project)
     const ids = checks.map((c) => c.id)
-    const [states, summary, bars] = await Promise.all([this.repo.states(checks), ids.length ? this.repo.summary(project, ids) : [], ids.length ? this.repo.bars(project, ids, 24, BARS) : []])
+    const multi = multiOf(checks)
+    const [states, summary, bars] = await Promise.all([this.repo.states(checks), ids.length ? this.repo.summary(project, ids, multi) : [], ids.length ? this.repo.bars(project, ids, 24, BARS, multi) : []])
     return checks
       .map((c, i) => this.view(c, states[i] ?? null, summary.find((s) => s.check_id === c.id), bars.filter((b) => b.check_id === c.id)))
       .sort((a, b) => Number(b.state.status === 'down') - Number(a.state.status === 'down') || a.name.localeCompare(b.name))
@@ -187,7 +193,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   async get(project: string, id: string) {
     const check = await this.find(project, id)
-    const [[state], [summary], bars, recent, places] = await Promise.all([this.repo.states([check]), this.repo.summary(project, [id]), this.repo.bars(project, [id], 24 * 7, 7 * 48), this.repo.recent(project, id, 200), this.repo.byLocation(project, id)])
+    const [[state], [summary], bars, recent, places] = await Promise.all([this.repo.states([check]), this.repo.summary(project, [id], multiOf([check])), this.repo.bars(project, [id], 24 * 7, 7 * 48, multiOf([check])), this.repo.recent(project, id, 200), this.repo.byLocation(project, id)])
     return {
       ...this.view(check, state ?? null, summary, bars),
       recent: recent.map((r) => ({ ...r, ok: !!r.ok, status: Number(r.status), duration_ms: Number(r.duration_ms) })),

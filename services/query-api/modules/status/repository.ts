@@ -1,6 +1,7 @@
 import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
+import { AVAILABILITY } from '../uptime/repository.ts'
 import type { Notice, Page, PageSpec } from './schema.ts'
 
 @Repository(DB)
@@ -37,13 +38,13 @@ export class StatusRepository extends BaseRepository {
   }
 
   /** Probes and failures per check per day, for the last `days` days. */
-  daily(project: string, ids: string[], days: number) {
+  daily(project: string, ids: string[], days: number, multi: string[]) {
     return this.rows<{ check_id: string; day: string; n: number; failed: number }>(
       `SELECT check_id, toString(toDate(at)) AS day, count() AS n, countIf(NOT ok) AS failed
        FROM uptime_results
-       WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at >= toStartOfDay(now()) - toIntervalDay({days:UInt32})
+       WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at >= toStartOfDay(now()) - toIntervalDay({days:UInt32}) AND ${AVAILABILITY}
        GROUP BY check_id, day`,
-      { project, ids, days: days - 1 },
+      { project, ids, days: days - 1, multi },
     )
   }
 }

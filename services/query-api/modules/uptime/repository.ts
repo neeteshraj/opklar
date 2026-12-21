@@ -8,6 +8,13 @@ import { Repository } from '../../../shared/di.ts'
 import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 
 const STATE = 'uptime:state'
+/**
+ * Which rows count towards availability. A check probed from several places records its own outcome after each
+ * step (location "*", following its quorum): those rows decide its availability, and its places' rows only its
+ * response times. A check probed from one place counts that place's rows.
+ */
+export const AVAILABILITY = `(location = '*') = has({multi:Array(String)}, check_id)`
+export const PROBES = `location != '*'`
 const LAST = 'uptime:last'
 
 @Repository(DB, REDIS)
@@ -55,30 +62,30 @@ export class UptimeRepository extends BaseRepository {
   }
 
   /** Per check: availability and response time over the last day, week and month, and the latest certificate expiry. */
-  summary(project: string, ids: string[]) {
+  summary(project: string, ids: string[], multi: string[]) {
     return this.rows<{ check_id: string; day_ok: number; day_n: number; week_ok: number; week_n: number; month_ok: number; month_n: number; avg_ms: number; p95_ms: number; cert: string | null }>(
       `SELECT check_id,
-              countIf(ok AND at > now() - INTERVAL 1 DAY) AS day_ok, countIf(at > now() - INTERVAL 1 DAY) AS day_n,
-              countIf(ok AND at > now() - INTERVAL 7 DAY) AS week_ok, countIf(at > now() - INTERVAL 7 DAY) AS week_n,
-              countIf(ok) AS month_ok, count() AS month_n,
-              avgIf(duration_ms, ok AND at > now() - INTERVAL 1 DAY) AS avg_ms,
-              quantileIf(0.95)(duration_ms, ok AND at > now() - INTERVAL 1 DAY) AS p95_ms,
-              formatDateTime(argMax(cert_expires_at, at), '%FT%TZ', 'UTC') AS cert
+              countIf(ok AND at > now() - INTERVAL 1 DAY AND ${AVAILABILITY}) AS day_ok, countIf(at > now() - INTERVAL 1 DAY AND ${AVAILABILITY}) AS day_n,
+              countIf(ok AND at > now() - INTERVAL 7 DAY AND ${AVAILABILITY}) AS week_ok, countIf(at > now() - INTERVAL 7 DAY AND ${AVAILABILITY}) AS week_n,
+              countIf(ok AND ${AVAILABILITY}) AS month_ok, countIf(${AVAILABILITY}) AS month_n,
+              avgIf(duration_ms, ok AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS avg_ms,
+              quantileIf(0.95)(duration_ms, ok AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS p95_ms,
+              formatDateTime(argMaxIf(cert_expires_at, at, ${PROBES}), '%FT%TZ', 'UTC') AS cert
        FROM uptime_results
        WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at > now() - INTERVAL 30 DAY
        GROUP BY check_id`,
-      { project, ids },
+      { project, ids, multi },
     )
   }
 
   /** The last day in buckets, for each check's bar: probes, failures and mean response time per bucket. */
-  bars(project: string, ids: string[], hours: number, buckets: number) {
+  bars(project: string, ids: string[], hours: number, buckets: number, multi: string[]) {
     return this.rows<{ check_id: string; t: number; n: number; failed: number; avg_ms: number }>(
-      `SELECT check_id, toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS t, count() AS n, countIf(NOT ok) AS failed, avgIf(duration_ms, ok) AS avg_ms
+      `SELECT check_id, toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS t, countIf(${AVAILABILITY}) AS n, countIf(NOT ok AND ${AVAILABILITY}) AS failed, avgIf(duration_ms, ok AND ${PROBES}) AS avg_ms
        FROM uptime_results
        WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at > now() - toIntervalHour({hours:UInt32})
        GROUP BY check_id, t ORDER BY t`,
-      { project, ids, hours, step: Math.max(60, Math.floor((hours * 3600) / buckets)) },
+      { project, ids, hours, multi, step: Math.max(60, Math.floor((hours * 3600) / buckets)) },
     )
   }
 
@@ -86,7 +93,7 @@ export class UptimeRepository extends BaseRepository {
   recent(project: string, id: string, limit: number) {
     return this.rows<{ at: string; location: string; ok: boolean; status: number; duration_ms: number; error: string }>(
       `SELECT formatDateTime(at, '%FT%T.%fZ', 'UTC') AS at, location, ok, status, duration_ms, error FROM uptime_results
-       WHERE project_id = {project:String} AND check_id = {id:String} ORDER BY at DESC LIMIT {limit:UInt32}`,
+       WHERE project_id = {project:String} AND check_id = {id:String} AND ${PROBES} ORDER BY at DESC LIMIT {limit:UInt32}`,
       { project, id, limit },
     )
   }
@@ -140,7 +147,7 @@ export class UptimeRepository extends BaseRepository {
     return this.rows<{ location: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; avg_ms: number; n: number; failed: number }>(
       `SELECT location, formatDateTime(max(at), '%FT%T.%fZ', 'UTC') AS at, argMax(ok, at) AS ok, argMax(status, at) AS status, argMax(duration_ms, at) AS duration_ms,
               argMax(error, at) AS error, avgIf(duration_ms, ok) AS avg_ms, count() AS n, countIf(NOT ok) AS failed
-       FROM uptime_results WHERE project_id = {project:String} AND check_id = {id:String} AND at > now() - INTERVAL 1 DAY
+       FROM uptime_results WHERE project_id = {project:String} AND check_id = {id:String} AND at > now() - INTERVAL 1 DAY AND ${PROBES}
        GROUP BY location ORDER BY location`,
       { project, id },
     )

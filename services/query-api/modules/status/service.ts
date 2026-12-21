@@ -2,6 +2,7 @@ import { BaseService } from '../../lib/core.ts'
 import { fail } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
 import { UptimeRepository } from '../uptime/repository.ts'
+import { multiOf } from '../uptime/service.ts'
 import { componentStatus, latestStatus, overallOf, sortNotices } from './notices.ts'
 import { type Day, type PublicNotice, renderPage, type Summary } from './render.ts'
 import { StatusRepository } from './repository.ts'
@@ -71,7 +72,7 @@ export class StatusService extends BaseService<StatusRepository> {
     const [checks, states, daily, notices] = await Promise.all([
       this.uptime.list(page.project),
       this.uptime.states(ids.map((id) => ({ project: page.project, id }))),
-      this.repo.daily(page.project, ids, DAYS),
+      this.uptime.list(page.project).then((all) => this.repo.daily(page.project, ids, DAYS, multiOf(all))),
       this.repo.notices(page.project, page.id),
     ])
     const components = page.components
