@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Background, BaseEdge, Controls, EdgeLabelRenderer, type EdgeProps, getBezierPath, getSmoothStepPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel as FlowPanel, Position, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import { AppWindow, Box, Cloud, Database, type LucideIcon, ListOrdered, MemoryStick, Network, RotateCcw, Router, Server, Ship } from '@/components/icons'
+import { AppWindow, Box, Cloud, Database, type LucideIcon, ListOrdered, MemoryStick, Network, RotateCcw, Router, Server, Ship, X } from '@/components/icons'
 import { Empty, ErrorBox, Loading, Segmented, serviceColor } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -17,9 +17,19 @@ import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 type Inbound = { calls: number; errors: number; p95_ms: number }
-type CardData = { node: MapNode; summary?: ServiceSummary; inbound?: Inbound; seconds: number }
+type CardData = { node: MapNode; summary?: ServiceSummary; inbound?: Inbound; seconds: number; dim?: boolean }
 type GroupData = { label: string; title: string }
-type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean; structured: boolean; protocol: Protocol; label?: string; detail?: string }
+type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean; structured: boolean; protocol: Protocol; label?: string; detail?: string; dim?: boolean }
+// What the legend has picked out: kinds of part, health zones and kinds of line. Empty means no filter.
+type Focus = { kinds: NodeKind[]; zones: Zone[]; protocols: Protocol[] }
+const NO_FOCUS: Focus = { kinds: [], zones: [], protocols: [] }
+
+/** How a part handles its requests: its own entry spans if it sends any, else the calls made to it. */
+function handling(s: ServiceSummary | undefined, inbound: Inbound | undefined, seconds: number) {
+  if (s) return { perSecond: s.rate_per_second, errorRate: s.error_rate, p95: s.p95_ms }
+  if (inbound) return { perSecond: inbound.calls / Math.max(1, seconds), errorRate: inbound.calls ? inbound.errors / inbound.calls : 0, p95: inbound.p95_ms }
+  return null
+}
 type Lines = 'curved' | 'structured'
 type Grouping = 'none' | 'namespace' | 'node'
 
@@ -97,6 +107,7 @@ export function ServiceMapPage() {
   const map = useApi<ServiceMap>('/v1/service-map', window, { refetchInterval: 30_000 })
   const services = useApi<{ services: ServiceSummary[] }>('/v1/services', window)
   const seconds = (range.to - range.from) / 1000
+  const [focus, setFocus] = useState<Focus>(NO_FOCUS)
   // Edge numbers show on hover: printed on every edge at once they collide and bury the map.
   const [hovered, setHovered] = useState<string | null>(null)
   const [lines, setLines] = useStored<Lines>('oriel.map-lines', 'curved')
@@ -138,6 +149,25 @@ export function ServiceMapPage() {
       inbound.set(e.target, { calls: i.calls + e.calls, errors: i.errors + e.errors, p95_ms: Math.max(i.p95_ms, e.p95_ms) })
     }
     const position = (id: string) => dragging[id] ?? moved[id] ?? at(id)
+    // The legend's picks: a part stays lit if it is of a picked kind and in a picked zone; a line if it is of a
+    // picked kind and touches a lit part, so what calls the picked parts stays visible. Picking only kinds of
+    // line lights the parts at their ends.
+    const zoneOfNode = (n: MapNode) => {
+      const h = handling(summary.get(n.id), inbound.get(n.id), seconds)
+      return h ? zoneOf(n.kind, h).zone : 'ok'
+    }
+    const byNode = focus.kinds.length > 0 || focus.zones.length > 0
+    const lineOk = (e: { protocol: Protocol }) => focus.protocols.length === 0 || focus.protocols.includes(e.protocol)
+    const lit = new Set(
+      map.data.nodes
+        .filter((n) => (focus.kinds.length === 0 || focus.kinds.includes(n.kind)) && (focus.zones.length === 0 || focus.zones.includes(zoneOfNode(n))))
+        .map((n) => n.id),
+    )
+    if (!byNode && focus.protocols.length) {
+      lit.clear()
+      for (const e of map.data.edges) if (lineOk(e)) lit.add(e.source).add(e.target)
+    }
+    const focusing = byNode || focus.protocols.length > 0
     const cards = map.data.nodes.map(
       (n): Node<CardData> => ({
         id: n.id,
@@ -146,7 +176,7 @@ export function ServiceMapPage() {
         // Known up front, so the first fit to the view uses the real size rather than a default.
         width: NODE_W,
         height: NODE_H,
-        data: { node: n, summary: summary.get(n.id), inbound: inbound.get(n.id), seconds },
+        data: { node: n, summary: summary.get(n.id), inbound: inbound.get(n.id), seconds, dim: focusing && !lit.has(n.id) },
         zIndex: 1,
       }),
     )
@@ -189,11 +219,11 @@ export function ServiceMapPage() {
           target: e.target,
           type: 'metrics',
           zIndex: 1,
-          data: { calls: e.calls, error_rate: e.error_rate, p95_ms: e.p95_ms, seconds, hovered: hovered === id, structured: lines === 'structured', protocol: e.protocol, label: e.label, detail: e.detail } satisfies EdgeData,
+          data: { calls: e.calls, error_rate: e.error_rate, p95_ms: e.p95_ms, seconds, hovered: hovered === id, structured: lines === 'structured', protocol: e.protocol, label: e.label, detail: e.detail, dim: focusing && !(lineOk(e) && (lit.has(e.source) || lit.has(e.target))) } satisfies EdgeData,
         }
       }),
     }
-  }, [map.data, services.data, seconds, hovered, moved, dragging, effectiveGrouping, lines])
+  }, [map.data, services.data, seconds, hovered, moved, dragging, effectiveGrouping, lines, focus])
 
   return (
     <>
@@ -275,7 +305,7 @@ export function ServiceMapPage() {
               <Background gap={20} size={1} color="var(--grid)" />
               <Controls showInteractive={false} position="bottom-right" />
               <FlowPanel position="bottom-left">
-                <Legend kinds={kinds} protocols={protocols} />
+                <Legend kinds={kinds} protocols={protocols} focus={focus} onFocus={setFocus} />
               </FlowPanel>
             </ReactFlow>
           </div>
@@ -295,34 +325,60 @@ const LINE: Record<Protocol, { label: string; dash?: string; pill: boolean }> = 
   other: { label: 'Other', pill: false },
 }
 
-function Legend({ kinds, protocols }: { kinds: NodeKind[]; protocols: Protocol[] }) {
+/**
+ * The key to the map, and its filter: click any kind of part, health zone or kind of line to light only
+ * those, the rest dimmed. Picks within a group add up; click again to drop one.
+ */
+function Legend({ kinds, protocols, focus, onFocus }: { kinds: NodeKind[]; protocols: Protocol[]; focus: Focus; onFocus: (f: Focus | ((f: Focus) => Focus)) => void }) {
+  const toggle = <K extends keyof Focus>(group: K, value: Focus[K][number]) => {
+    // From the latest picks, so quick clicks add up rather than replace each other.
+    onFocus((f) => {
+      const list = f[group] as Focus[K][number][]
+      return { ...f, [group]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] }
+    })
+  }
+  const active = focus.kinds.length + focus.zones.length + focus.protocols.length > 0
+  const item = (on: boolean, group: string) =>
+    cn('inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-secondary hover:text-foreground', on && 'bg-accent text-foreground ring-1 ring-primary/40', active && !on && group && 'opacity-60')
   return (
-    <div className="flex max-w-[720px] flex-wrap gap-x-3 gap-y-1 rounded-md border bg-background/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur">
-      {protocols.map((p) => (
-        <span key={p} className="inline-flex items-center gap-1.5">
-          <svg width="18" height="6" aria-hidden="true">
-            <line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.5" strokeDasharray={LINE[p].dash} />
-          </svg>
-          {LINE[p].label}
-        </span>
-      ))}
-      {protocols.length > 0 && <span className="text-foreground/20">|</span>}
-      {(['ok', 'warn', 'bad'] as const).map((z) => (
-        <span key={z} className="inline-flex items-center gap-1.5">
-          <span className="h-[3px] w-3 rounded-full" style={{ background: ZONE_COLOR[z] }} />
-          {ZONE_LABEL[z]}
-        </span>
-      ))}
-      <span className="text-foreground/20">|</span>
-      {kinds.map((k) => {
-        const { icon: Icon, color, label } = KINDS[k]
+    <div role="toolbar" aria-label="Highlight on the map" className="flex max-w-[860px] flex-wrap items-center gap-x-1 gap-y-1 rounded-md border bg-background/90 px-1.5 py-1 text-[11px] text-muted-foreground backdrop-blur">
+      {protocols.map((p) => {
+        const on = focus.protocols.includes(p)
         return (
-          <span key={k} className="inline-flex items-center gap-1.5">
-            <Icon className="size-3" style={{ color }} />
-            {label}
-          </span>
+          <button key={p} type="button" aria-pressed={on} onClick={() => toggle('protocols', p)} className={item(on, 'protocols')}>
+            <svg width="18" height="6" aria-hidden="true">
+              <line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.5" strokeDasharray={LINE[p].dash} />
+            </svg>
+            {LINE[p].label}
+          </button>
         )
       })}
+      {protocols.length > 0 && <span className="px-0.5 text-foreground/20">|</span>}
+      {(['ok', 'warn', 'bad'] as const).map((z) => {
+        const on = focus.zones.includes(z)
+        return (
+          <button key={z} type="button" aria-pressed={on} onClick={() => toggle('zones', z)} className={item(on, 'zones')}>
+            <span className="h-[3px] w-3 rounded-full" style={{ background: ZONE_COLOR[z] }} />
+            {ZONE_LABEL[z]}
+          </button>
+        )
+      })}
+      <span className="px-0.5 text-foreground/20">|</span>
+      {kinds.map((k) => {
+        const { icon: Icon, color, label } = KINDS[k]
+        const on = focus.kinds.includes(k)
+        return (
+          <button key={k} type="button" aria-pressed={on} onClick={() => toggle('kinds', k)} className={item(on, 'kinds')}>
+            <Icon className="size-3" style={{ color }} />
+            {label}
+          </button>
+        )
+      })}
+      {active && (
+        <button type="button" onClick={() => onFocus(NO_FOCUS)} className="ml-1 inline-flex h-6 items-center gap-1 rounded-md border px-2 text-foreground hover:bg-secondary">
+          <X className="size-3" /> Clear
+        </button>
+      )}
     </div>
   )
 }
@@ -343,7 +399,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   const { node: n, summary: s, inbound } = data
   const { icon: Icon, color, label } = KINDS[n.kind]
   // Services by their own entry spans; what sends none by the calls made to it.
-  const stats = s ? { perSecond: s.rate_per_second, errorRate: s.error_rate, p95: s.p95_ms } : inbound ? { perSecond: inbound.calls / Math.max(1, data.seconds), errorRate: inbound.calls ? inbound.errors / inbound.calls : 0, p95: inbound.p95_ms } : null
+  const stats = handling(s, inbound, data.seconds)
   const health = stats ? zoneOf(n.kind, stats) : null
   const bad = health?.zone === 'bad'
   const warn = health?.zone === 'warn'
@@ -360,7 +416,8 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   return (
     <div
       className={cn(
-        'relative flex h-[78px] w-[236px] items-center gap-3 overflow-hidden rounded-md border bg-card px-3 shadow-none',
+        'relative flex h-[78px] w-[236px] items-center gap-3 overflow-hidden rounded-md border bg-card px-3 shadow-none transition-[opacity,filter] duration-300',
+        data.dim && 'opacity-20 saturate-0',
         clickable && 'cursor-pointer hover:border-primary/60',
         bad ? 'border-error/60' : warn ? 'border-warn/50' : n.kind === 'external' ? 'border-dashed' : '',
       )}
@@ -440,9 +497,9 @@ function MetricsEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targe
   const line = LINE[data?.protocol ?? 'other']
   return (
     <>
-      <BaseEdge path={path} interactionWidth={16} style={{ stroke: data?.hovered ? 'var(--primary)' : tone, strokeWidth: data?.hovered ? 2 : 1.25, opacity: 0.85, strokeDasharray: line.dash }} />
+      <BaseEdge path={path} interactionWidth={16} style={{ stroke: data?.hovered ? 'var(--primary)' : tone, strokeWidth: data?.hovered ? 2 : 1.25, opacity: data?.dim ? 0.1 : 0.85, strokeDasharray: line.dash, transition: 'opacity 300ms' }} />
       {/* gRPC, other RPC and brokers say so on the line itself; HTTP and databases need no label. */}
-      {data && line.pill && !data.hovered && (
+      {data && line.pill && !data.hovered && !data.dim && (
         <EdgeLabelRenderer>
           <div
             className={cn('num pointer-events-none absolute rounded-full border bg-background px-1.5 text-[10px] leading-[16px]', data.protocol === 'messaging' && 'border-dashed')}
@@ -456,7 +513,7 @@ function MetricsEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targe
           </div>
         </EdgeLabelRenderer>
       )}
-      <FlowDots path={path} perSecond={data ? data.calls / Math.max(1, data.seconds) : 0} color={data?.hovered ? 'var(--primary)' : data && data.error_rate >= 0.01 ? tone : 'var(--s1)'} />
+      <FlowDots path={path} perSecond={data && !data.dim ? data.calls / Math.max(1, data.seconds) : 0} color={data?.hovered ? 'var(--primary)' : data && data.error_rate >= 0.01 ? tone : 'var(--s1)'} />
       {data?.hovered && (
         <EdgeLabelRenderer>
           <div
