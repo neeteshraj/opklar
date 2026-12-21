@@ -1,7 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { AnalysisRepository } from './repository.ts'
-import { type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
+import { type DropoffQuery, type FunnelQuery, type RetentionQuery, UNITS } from './schema.ts'
 
 @Service(AnalysisRepository)
 export class AnalysisService extends BaseService<AnalysisRepository> {
@@ -19,6 +19,36 @@ export class AnalysisService extends BaseService<AnalysisRepository> {
         conversion_from_previous: i === 0 ? 1 : reached[i - 1] ? reached[i]! / reached[i - 1]! : 0,
         conversion_from_start: reached[0] ? reached[i]! / reached[0] : 0,
       })),
+    }
+  }
+
+  /** Why people stopped at one step: the errors and slow requests of those who left, beside those who went on. */
+  async dropoff(project: string, q: DropoffQuery) {
+    const [summary, exceptions, failing, slow] = await this.repo.dropoff(project, q)
+    const n = (v: unknown) => Number(v) || 0
+    const ms = (ns: unknown) => Math.round(n(ns) / 1e4) / 100
+    const group = (wentOn: boolean) => {
+      const r = summary.find((s) => !!n(s.went_on) === wentOn)
+      const people = n(r?.people)
+      const traced = n(r?.traced)
+      return {
+        people,
+        // People whose services tagged their requests: the ones the figures below can speak for.
+        traced,
+        failed_share: traced ? n(r?.failed) / traced : null,
+        exception_share: traced ? n(r?.excepted) / traced : null,
+        p95_ms: traced ? ms(r?.p95) : null,
+      }
+    }
+    return {
+      step: q.step,
+      from_step: q.steps[q.step - 1],
+      to_step: q.steps[q.step],
+      left: group(false),
+      went_on: group(true),
+      exceptions: exceptions.map((e) => ({ type: e.type, fingerprint: e.fingerprint, service: e.service, left: n(e.gone), went_on: n(e.kept) })),
+      failing: failing.map((f) => ({ service: f.service, name: f.name, left: n(f.gone), went_on: n(f.kept) })),
+      slow: slow.map((s) => ({ service: s.service, name: s.name, left_p95_ms: ms(s.gone_p95), went_on_p95_ms: ms(s.kept_p95) })).filter((s) => s.left_p95_ms > s.went_on_p95_ms * 1.2),
     }
   }
 
