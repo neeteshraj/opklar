@@ -150,7 +150,7 @@ const signIn = createRoute({
 })
 const deployments = createRoute({ getParentRoute: () => root, path: '/deployments', component: page(() => import('@/pages/deployments'), 'DeploymentsPage'), validateSearch: timeSearch.extend({ service: str }) })
 const webVitals = createRoute({ getParentRoute: () => root, path: '/web-vitals', component: page(() => import('@/pages/web-vitals'), 'WebVitalsPage'), validateSearch: timeSearch.extend({ device: z.enum(['mobile', 'tablet', 'desktop']).optional().catch(undefined), host: str }) })
-const profiles = createRoute({ getParentRoute: () => root, path: '/profiles', component: page(() => import('@/pages/profiles'), 'ProfilesPage'), validateSearch: timeSearch.extend({ service: str, type: str, spans: str, trace: str }) })
+const profiles = createRoute({ getParentRoute: () => root, path: '/profiles', component: page(() => import('@/pages/profiles'), 'ProfilesPage'), validateSearch: timeSearch.extend({ service: str, type: str, spans: str, trace: str, base_from: str, base_to: str }) })
 const replays = createRoute({ getParentRoute: () => root, path: '/replays', component: page(() => import('@/pages/replays'), 'ReplaysPage'), validateSearch: timeSearch.extend({ person: str, errors: z.boolean().optional().catch(undefined), frustrated: z.boolean().optional().catch(undefined), view: z.enum(['sessions', 'frustration']).optional().catch(undefined) }) })
 const replay = createRoute({ getParentRoute: () => root, path: '/replays/$id', component: page(() => import('@/pages/replays'), 'ReplayPage'), validateSearch: z.object({ at: str }) })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: page(() => import('@/pages/people'), 'PeoplePage'), validateSearch: timeSearch })

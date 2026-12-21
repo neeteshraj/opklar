@@ -9,11 +9,12 @@ import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api, useApi } from '@/lib/api'
-import { bytes, compact, duration, percent } from '@/lib/format'
+import { bytes, clock, compact, duration, percent } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-type FlameNode = { name: string; total: number; self: number; children: FlameNode[] }
+/** base and baseSelf: the same frame in the baseline, when two profiles are compared. */
+type FlameNode = { name: string; total: number; self: number; base?: number; baseSelf?: number; children: FlameNode[] }
 type Types = { services: { service: string; types: { type: string; unit: string; total: number }[] }[] }
 
 /** A profile's values in their own unit: CPU time, memory, or a count. */
@@ -41,6 +42,16 @@ function hueOf(name: string) {
 
 type Placed = { node: FlameNode; depth: number; x: number; w: number }
 
+/** Points of the whole a frame gained (above 0) or lost against the baseline. */
+const change = (n: FlameNode, root: FlameNode) => n.total / (root.total || 1) - (n.base ?? 0) / (root.base || 1)
+const points = (d: number) => `${d >= 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(1)} pts`
+/** Compared: red where a frame grew, blue where it shrank, stronger the more it moved (5 points is full). */
+function diffColor(d: number) {
+  const k = Math.min(1, Math.abs(d) / 0.05)
+  if (k < 0.04) return 'color-mix(in oklab, var(--muted-foreground) 18%, var(--card))'
+  return `color-mix(in oklab, ${d > 0 ? 'var(--error)' : 'var(--s2)'} ${Math.round(14 + 46 * k)}%, var(--card))`
+}
+
 /** The frames to draw: the focused frame spans the width, its ancestors above it full width too. */
 function layout(path: FlameNode[]): Placed[] {
   const focus = path.at(-1)!
@@ -61,13 +72,17 @@ function layout(path: FlameNode[]): Placed[] {
 
 /** Each function's own time, and the time of everything under it (counted once where it recurses). */
 function functions(root: FlameNode) {
-  const by = new Map<string, { name: string; self: number; total: number }>()
+  const by = new Map<string, { name: string; self: number; total: number; baseSelf: number; base: number }>()
   const walk = (n: FlameNode, onPath: Set<string>) => {
-    const f = by.get(n.name) ?? { name: n.name, self: 0, total: 0 }
+    const f = by.get(n.name) ?? { name: n.name, self: 0, total: 0, baseSelf: 0, base: 0 }
     by.set(n.name, f)
     f.self += n.self
+    f.baseSelf += n.baseSelf ?? 0
     const first = !onPath.has(n.name)
-    if (first) f.total += n.total
+    if (first) {
+      f.total += n.total
+      f.base += n.base ?? 0
+    }
     onPath.add(n.name)
     for (const c of n.children) walk(c, onPath)
     if (first) onPath.delete(n.name)
@@ -87,6 +102,7 @@ export function FlameGraph({ root, format }: { root: FlameNode; format: (v: numb
   const needle = find.trim().toLowerCase()
   const matched = needle ? placed.filter((p) => p.node.name.toLowerCase().includes(needle)).reduce((a, p) => a + (p.depth >= current.length - 1 ? p.node.self : 0), 0) : 0
   const shown = hover ?? current.at(-1)!
+  const compared = root.base !== undefined
 
   const open = (p: Placed) => {
     if (p.depth < current.length - 1) setPath(current.slice(0, p.depth + 1))
@@ -115,9 +131,17 @@ export function FlameGraph({ root, format }: { root: FlameNode; format: (v: numb
       </div>
       <div className="num min-h-5 truncate text-[12px]" aria-live="polite">
         <span className="text-foreground">{shown.name}</span>
-        <span className="text-muted-foreground">
-          {' '}· {format(shown.total)} total ({percent(shown.total / (root.total || 1))}) · {format(shown.self)} self
-        </span>
+        {compared ? (
+          <span className="text-muted-foreground">
+            {' '}· {percent((shown.base ?? 0) / (root.base || 1))} → {percent(shown.total / (root.total || 1))} of all{' '}
+            <span className={change(shown, root) > 0.001 ? 'text-error' : change(shown, root) < -0.001 ? 'text-foreground' : ''}>({points(change(shown, root))})</span> · self {percent((shown.baseSelf ?? 0) / (root.base || 1))} →{' '}
+            {percent(shown.self / (root.total || 1))}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">
+            {' '}· {format(shown.total)} total ({percent(shown.total / (root.total || 1))}) · {format(shown.self)} self
+          </span>
+        )}
       </div>
       <div className="relative w-full overflow-hidden rounded-md border bg-card" style={{ height: depth * ROW }} onPointerLeave={() => setHover(null)}>
         {placed.map((p) => {
@@ -131,7 +155,7 @@ export function FlameGraph({ root, format }: { root: FlameNode; format: (v: numb
               onPointerEnter={() => setHover(p.node)}
               onClick={() => open(p)}
               className={cn('absolute truncate border-r border-b border-background px-1 text-left text-[11px] leading-[17px] text-foreground', ancestor && 'opacity-60', dim && 'opacity-25')}
-              style={{ left: `${p.x * 100}%`, width: `${p.w * 100}%`, top: p.depth * ROW, height: ROW, background: `color-mix(in oklab, ${p.node === root ? 'var(--muted-foreground)' : hueOf(p.node.name)} 32%, var(--card))` }}
+              style={{ left: `${p.x * 100}%`, width: `${p.w * 100}%`, top: p.depth * ROW, height: ROW, background: compared && p.node !== root ? diffColor(change(p.node, root)) : `color-mix(in oklab, ${p.node === root ? 'var(--muted-foreground)' : hueOf(p.node.name)} 32%, var(--card))` }}
             >
               {p.w > 0.02 ? p.node.name : ''}
             </button>
@@ -151,19 +175,40 @@ export function ProfilesPage() {
   const services = types.data?.services ?? []
   const service = services.find((s) => s.service === search.service) ?? services[0]
   const type = service?.types.find((t) => t.type === search.type) ?? [...(service?.types ?? [])].sort((a, b) => rank(a.type) - rank(b.type))[0]
+  // Compared: the window against a baseline, such as the period before it or the half hour before a deploy.
+  const comparing = !!(search.base_from && search.base_to)
   const flame = useApi<{ unit: string; truncated: boolean; root: FlameNode }>(
-    service && type ? '/v1/profiles/flame' : null,
-    { ...window, service: service?.service ?? '', type: type?.type ?? '', ...(search.spans ? { spans: search.spans } : {}) },
+    service && type ? (comparing ? '/v1/profiles/diff' : '/v1/profiles/flame') : null,
+    comparing
+      ? { ...window, service: service?.service ?? '', type: type?.type ?? '', base_from: search.base_from!, base_to: search.base_to! }
+      : { ...window, service: service?.service ?? '', type: type?.type ?? '', ...(search.spans ? { spans: search.spans } : {}) },
   )
+  const compareBefore = () => {
+    const span = range.to - range.from
+    set({ from: iso(range.from), to: iso(range.to), range: undefined, base_from: iso(range.from - span), base_to: iso(range.from), spans: undefined, trace: undefined })
+  }
   const format = unitFormat(flame.data?.unit ?? type?.unit ?? '')
   const set = (patch: Record<string, string | undefined>) => navigate({ search: (s) => ({ ...s, ...patch }) })
   // The table: the heaviest 150 by their own time and by total, whichever way it is sorted.
   const fns = useMemo(() => {
     const all = flame.data ? functions(flame.data.root) : []
-    const top = (k: 'self' | 'total') => [...all].sort((a, b) => b[k] - a[k]).slice(0, 150)
+    const r = flame.data?.root
+    const key = (k: 'self' | 'total') => (f: (typeof all)[number]) => (comparing && r ? Math.abs(f[k] / (r.total || 1) - (k === 'self' ? f.baseSelf : f.base) / (r.base || 1)) : f[k])
+    const top = (k: 'self' | 'total') => [...all].sort((a, b) => key(k)(b) - key(k)(a)).slice(0, 150)
     return [...new Set([...top('self'), ...top('total')])]
-  }, [flame.data])
+  }, [flame.data, comparing])
   const whole = flame.data?.root.total || 1
+  const baseWhole = flame.data?.root.base || 1
+  const selfChange = (f: (typeof fns)[number]) => f.self / whole - f.baseSelf / baseWhole
+  const totalChange = (f: (typeof fns)[number]) => f.total / whole - f.base / baseWhole
+  const tone = (d: number) => (d > 0.001 ? 'text-error' : d < -0.001 ? 'text-foreground' : 'text-faint')
+  const diffColumns: Column<(typeof fns)[number]>[] = [
+    { key: 'name', header: 'Function', cell: (f) => <span className="num break-all text-[12px]">{f.name}</span> },
+    { key: 'self', header: 'Self', cell: (f) => <span className="num whitespace-nowrap text-muted-foreground">{percent(f.baseSelf / baseWhole)} → <span className="text-foreground">{percent(f.self / whole)}</span></span>, sort: (f) => f.self / whole, align: 'right', width: '150px' },
+    { key: 'self_change', header: 'Self change', cell: (f) => <span className={cn('num', tone(selfChange(f)))}>{points(selfChange(f))}</span>, sort: (f) => selfChange(f), align: 'right', width: '120px' },
+    { key: 'total', header: 'Total', cell: (f) => <span className="num whitespace-nowrap text-muted-foreground">{percent(f.base / baseWhole)} → <span className="text-foreground">{percent(f.total / whole)}</span></span>, sort: (f) => f.total / whole, align: 'right', width: '150px' },
+    { key: 'total_change', header: 'Total change', cell: (f) => <span className={cn('num', tone(totalChange(f)))}>{points(totalChange(f))}</span>, sort: (f) => totalChange(f), align: 'right', width: '120px' },
+  ]
 
   const columns: Column<(typeof fns)[number]>[] = [
     { key: 'name', header: 'Function', cell: (f) => <span className="num break-all text-[12px]">{f.name}</span> },
@@ -217,14 +262,34 @@ export function ProfilesPage() {
                   </button>
                 </span>
               )}
-              <span className="ml-auto text-[12px] text-muted-foreground">Click a frame to zoom in; wider means more {type?.unit === 'bytes' ? 'memory' : 'time'}.</span>
+              {comparing ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-[12px]">
+                  Against <span className="num">{clock(search.base_from!)} – {clock(search.base_to!)}</span>
+                  <button type="button" aria-label="Stop comparing" onClick={() => set({ base_from: undefined, base_to: undefined })} className="text-muted-foreground hover:text-foreground">
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ) : (
+                <button type="button" onClick={compareBefore} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
+                  Compare with the period before
+                </button>
+              )}
+              <span className="ml-auto text-[12px] text-muted-foreground">
+                {comparing ? (
+                  <>
+                    Widths are this period; <span className="text-error">red</span> took a larger share than before, blue a smaller one.
+                  </>
+                ) : (
+                  <>Click a frame to zoom in; wider means more {type?.unit === 'bytes' ? 'memory' : 'time'}.</>
+                )}
+              </span>
             </div>
-            <Panel title="Flame graph" bodyClassName="p-3">
+            <Panel title={comparing ? 'Flame graph, compared' : 'Flame graph'} bodyClassName="p-3">
               {flame.isLoading ? (
                 <Loading rows={8} />
               ) : flame.data && flame.data.root.total > 0 ? (
                 <>
-                  <FlameGraph key={`${service.service}:${type?.type}:${search.spans ?? ''}`} root={flame.data.root} format={format} />
+                  <FlameGraph key={`${service.service}:${type?.type}:${search.spans ?? ''}:${search.base_from ?? ''}`} root={flame.data.root} format={format} />
                   {flame.data.truncated && <p className="pt-2 text-[11.5px] text-faint">The 20,000 heaviest stacks are shown; narrow the time range to see the rest.</p>}
                 </>
               ) : (
@@ -233,7 +298,7 @@ export function ProfilesPage() {
             </Panel>
             {fns.length > 0 && (
               <Panel title="Functions" bodyClassName="p-0">
-                <DataTable rows={fns} columns={columns} rowKey={(f) => f.name} initialSort={{ key: 'self', desc: true }} />
+                <DataTable key={String(comparing)} rows={fns} columns={comparing ? diffColumns : columns} rowKey={(f) => f.name} initialSort={{ key: comparing ? 'self_change' : 'self', desc: true }} />
               </Panel>
             )}
           </>

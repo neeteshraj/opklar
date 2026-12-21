@@ -1,7 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
-import { flame } from './flame.ts'
+import { diffFlame, flame } from './flame.ts'
 import { ProfileRepository } from './repository.ts'
 
 @Service(ProfileRepository)
@@ -21,6 +21,13 @@ export class ProfileService extends BaseService<ProfileRepository> {
     const rows = await this.repo.stacks(project, w, service, type, spans)
     // ponytail: the 20,000 heaviest stacks; the rest are left out of the graph, not added to any frame.
     return { unit: rows[0]?.unit ?? '', truncated: rows.length === 20000, root: flame(rows.map((r) => ({ stack: r.stack, value: Number(r.value) }))) }
+  }
+
+  /** The target window against a baseline, frame by frame. */
+  async diff(project: string, base: Window, target: Window, service: string, type: string) {
+    const [b, t] = await Promise.all([this.repo.stacks(project, base, service, type, []), this.repo.stacks(project, target, service, type, [])])
+    const of = (rows: typeof b) => rows.map((r) => ({ stack: r.stack, value: Number(r.value) }))
+    return { unit: t[0]?.unit ?? b[0]?.unit ?? '', truncated: b.length === 20000 || t.length === 20000, root: diffFlame(of(b), of(t)) }
   }
 
   byTrace(project: string, trace: string) {

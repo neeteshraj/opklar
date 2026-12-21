@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { BellRing, GitBranch } from '@/components/icons'
+import { BellRing, GitBranch, Zap } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, ServiceName } from '@/components/kit'
 import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
@@ -56,6 +56,11 @@ export function DeploymentsPage() {
   const services = [...new Set(all.map((d) => d.service))].sort()
   const rows = search.service ? all.filter((d) => d.service === search.service) : all
   const worse = rows.filter((d) => d.verdict?.verdict === 'worse').length
+  // Services that sent profiles (kept 15 days): their deploys link to the profile before and after.
+  const profiled = new Set(
+    (useApi<{ services: { service: string }[] }>('/v1/profiles/types', { from: iso(Math.max(range.from, range.to - 15 * 86_400_000 + 60_000)), to: iso(range.to) }).data?.services ?? []).map((s) => s.service),
+  )
+  const HALF_HOUR = 30 * 60_000
 
   const columns: Column<Deployment>[] = [
     {
@@ -78,7 +83,19 @@ export function DeploymentsPage() {
           <Link to="/services/$service" params={{ service: d.service }} search={{}} className="hover:underline">
             <ServiceName name={d.service} />
           </Link>
-          <span className="num truncate text-[12px] text-muted-foreground">{d.version}</span>
+          <span className="flex min-w-0 items-center gap-2 text-[12px]">
+            <span className="num truncate text-muted-foreground">{d.version}</span>
+            {profiled.has(d.service) && (
+              <Link
+                to="/profiles"
+                search={{ service: d.service, from: iso(Date.parse(d.at)), to: iso(Date.parse(d.at) + HALF_HOUR), base_from: iso(Date.parse(d.at) - HALF_HOUR), base_to: iso(Date.parse(d.at)) }}
+                className="inline-flex shrink-0 items-center gap-1 text-faint hover:text-foreground"
+                title="The half hour after this deploy against the half hour before, function by function"
+              >
+                <Zap className="size-3" /> Compare profiles
+              </Link>
+            )}
+          </span>
         </span>
       ),
       sort: (d) => d.service,
