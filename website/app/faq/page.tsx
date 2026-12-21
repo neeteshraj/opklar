@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { GITHUB } from '@/components/chrome'
 import { Site } from '@/components/site'
 
@@ -32,6 +33,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
     items: [
       ['Does Oriel send anything to the project?', 'No. It has no telemetry, update checks or licence server. The only outbound connections it makes are the ones you configure: alert emails, Slack messages and webhooks.'],
       ['How long is data kept?', 'By default, traces, logs and exceptions for 15 days, metrics for 30, alert history for 90. Product events are kept until you delete them. It is your ClickHouse, so you can change any of it.'],
+      ['Is Oriel HIPAA compliant, or SOC 2 certified?', <>Neither, and no software can be: both describe how an organisation runs its systems. Oriel is built to help you meet them, with two-factor sign-in, automatic sign-out, an audit trail, least-privilege roles, retention, masking and erasure. <Link href="/security">Security and compliance</Link> maps them to both. The project never sees your data, so there is no business associate agreement to sign with it.</>],
       ['How do I keep personal data out?', 'At the source first: send only what you need. Then log pipelines can mask matches (emails, tokens, card numbers) in messages and attributes, remove fields, or drop logs entirely before they are stored.'],
     ],
   },

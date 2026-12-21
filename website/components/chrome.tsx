@@ -18,6 +18,7 @@ export function GitHubIcon() {
 const LINKS = [
   { href: '/features', label: 'Features' },
   { href: '/sources', label: 'Sources' },
+  { href: '/security', label: 'Security' },
   { href: '/faq', label: 'FAQ' },
 ]
 
@@ -77,6 +78,7 @@ export function Footer() {
             <li><a href={`${GITHUB}/issues`} rel="noopener">Issues</a></li>
             <li><a href={`${GITHUB}/releases`} rel="noopener">Releases</a></li>
             <li><Link href="/features">Features</Link></li>
+            <li><Link href="/security">Security and compliance</Link></li>
             <li><Link href="/faq">FAQ</Link></li>
             <li><a href={`${GITHUB}/blob/main/LICENSE`} rel="noopener">MIT licence</a></li>
           </ul>

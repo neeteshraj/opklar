@@ -191,7 +191,8 @@ The root `docker-compose.yml` is for development: default passwords, open sign-u
 - **Keys.** Each project's keys are made and revoked in Settings. Ingest keys can ship in apps; query keys must stay private.
 - **Replication.** Redpanda runs as one broker without fsync, so a host crash can lose acknowledged events. See [ADR 002](docs/adr/002-redpanda-vs-kafka.md).
 - **Backups** of ClickHouse (telemetry, dashboards, alert rules, SLOs and saved views) and Redis (accounts, sessions, projects and keys).
-- **Retention.** Traces, logs and exceptions are kept 15 days, metrics 30, alert history 90. Product events are kept until you delete them.
+- **Retention.** Traces, logs and exceptions are kept 15 days, metrics 30, alert history 90, by default; the server owner changes it in Settings, Data retention. Product events are kept until you delete them.
+- **Regulated data.** For HIPAA or SOC 2, follow [docs/compliance.md](docs/compliance.md): two-factor sign-in, automatic sign-out, the audit trail, TLS to every store (including `KAFKA_TLS` and SASL for Kafka), encryption at rest, and what remains yours to do.
 
 Design decisions are recorded in [docs/adr](docs/adr), including how the console is built and served ([005](docs/adr/005-built-in-console.md)).
 
