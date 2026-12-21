@@ -32,6 +32,26 @@ export class ProfileRepository extends BaseRepository {
     )
   }
 
+  /**
+   * One function's share of the whole per bucket (its stacks: any frame for total, the leaf for self), or the
+   * amount: CPU time in ms, else the profile's own unit.
+   */
+  series(project: string, q: { service: string; type: string; function?: string; measure: string }, w: Window, step: number) {
+    const fn = q.function ?? ''
+    const amount = fn ? 'sumIf(value, has(stack, {fn:String}))' : 'sum(value)'
+    const v =
+      q.measure === 'value' || !fn
+        ? `${amount} / if(any(unit) = 'nanoseconds', 1e6, 1)`
+        : `${q.measure === 'self_share' ? 'sumIf(value, stack[length(stack)] = {fn:String})' : amount} / sum(value)`
+    return this.rows<{ bucket: number; v: number; unit: string }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS bucket, ${v} AS v, any(unit) AS unit
+       FROM profile_samples
+       WHERE project_id = {project:String} AND service = {service:String} AND type = {type:String} AND ${WINDOW}
+       GROUP BY bucket HAVING sum(value) > 0 ORDER BY bucket`,
+      { project, from: w.from, to: w.to, service: q.service, type: q.type, fn, step },
+    )
+  }
+
   /** What was profiled under a trace's spans: per service and type, the spans and their total. */
   byTrace(project: string, trace: string) {
     return this.rows<{ service: string; type: string; unit: string; value: number; spans: string[]; from: string; to: string }>(

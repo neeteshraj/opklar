@@ -247,7 +247,17 @@ export type VitalsPanelQuery = {
   host?: string
   group_by?: 'page' | 'device'
 }
-export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery
+/** A function's share of a service's profile over time (with its callees, or on its own), or the amount itself. */
+export type ProfilesPanelQuery = {
+  source: 'profiles'
+  service: string
+  type?: string
+  function?: string
+  measure?: 'total_share' | 'self_share' | 'value'
+  /** One series only. */
+  group_by?: undefined
+}
+export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }

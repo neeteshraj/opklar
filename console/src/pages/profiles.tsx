@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { Search, X, Zap } from '@/components/icons'
+import { BellRing, Search, X, Zap } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'
 import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
@@ -214,6 +214,22 @@ export function ProfilesPage() {
     { key: 'name', header: 'Function', cell: (f) => <span className="num break-all text-[12px]">{f.name}</span> },
     { key: 'self', header: 'Self', cell: (f) => (f.self ? <span className="num">{format(f.self)} <span className="text-faint">{percent(f.self / whole)}</span></span> : <span className="text-faint">–</span>), sort: (f) => f.self, align: 'right', width: '170px' },
     { key: 'total', header: 'Total', cell: (f) => <span className="num">{format(f.total)} <span className="text-faint">{percent(f.total / whole)}</span></span>, sort: (f) => f.total, align: 'right', width: '170px' },
+    {
+      key: 'alert',
+      header: '',
+      cell: (f) => (
+        <Link
+          to="/alerts"
+          search={{ create: true, name: `${f.name} takes more ${type?.type ?? 'cpu'}`, query: { source: 'profiles', service: service?.service ?? '', type: type?.type, function: f.name, measure: 'total_share' } }}
+          className="inline-flex items-center gap-1 text-[11.5px] text-faint hover:text-foreground"
+          title="Alert when this function's share rises"
+        >
+          <BellRing className="size-3" /> Alert
+        </Link>
+      ),
+      align: 'right',
+      width: '70px',
+    },
   ]
 
   return (

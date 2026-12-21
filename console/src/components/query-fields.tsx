@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   type ExceptionPanelQuery,
   type VitalsPanelQuery,
+  type ProfilesPanelQuery,
   type LogFacets,
   type LogPanelQuery,
   type MetricInfo,
@@ -31,6 +32,7 @@ export const SOURCES: { value: PanelQuery['source']; label: string }[] = [
   { value: 'logs', label: 'Logs' },
   { value: 'exceptions', label: 'Exceptions' },
   { value: 'vitals', label: 'Web vitals' },
+  { value: 'profiles', label: 'Profiles' },
 ]
 /** What a panel starts with when its source is picked. */
 export const START: Record<PanelQuery['source'], PanelQuery> = {
@@ -39,10 +41,11 @@ export const START: Record<PanelQuery['source'], PanelQuery> = {
   logs: { source: 'logs', measure: 'count', group_by: 'level' },
   exceptions: { source: 'exceptions', measure: 'count', group_by: 'type' },
   vitals: { source: 'vitals', metric: 'LCP', stat: 'p75' },
+  profiles: { source: 'profiles', service: '', type: 'cpu', measure: 'total_share' },
 }
 
 /** Whether a query is complete enough to run: a metric needs its name and aggregation. */
-export const isReady = (q: PanelQuery) => q.source !== 'metrics' || (!!q.metric && !!q.agg)
+export const isReady = (q: PanelQuery) => (q.source === 'profiles' ? !!q.service : q.source !== 'metrics' || (!!q.metric && !!q.agg))
 
 /** The source switch and that source's fields. Switching source starts from `start`. */
 export function QueryEditor({
@@ -61,6 +64,7 @@ export function QueryEditor({
       {query.source === 'logs' && <LogFields query={query} range={range} onChange={onChange} />}
       {query.source === 'exceptions' && <ExceptionFields query={query} range={range} onChange={onChange} />}
       {query.source === 'vitals' && <VitalsFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'profiles' && <ProfileFields query={query} range={range} onChange={onChange} />}
     </>
   )
 }
@@ -348,6 +352,62 @@ function VitalsFields({ query: q, range, onChange }: FieldsProps<VitalsPanelQuer
             { value: '', label: 'Together' },
             { value: 'page', label: 'By page' },
             { value: 'device', label: 'By device' },
+          ]}
+        />
+      </div>
+    </>
+  )
+}
+
+function ProfileFields({ query: q, range, onChange }: FieldsProps<ProfilesPanelQuery>) {
+  // Profiles are kept 15 days: the services and types that sent within that.
+  const types = useApi<{ services: { service: string; types: { type: string }[] }[] }>('/v1/profiles/types', { from: iso(Math.max(range.from, range.to - 14 * 86_400_000)), to: iso(range.to) })
+  const services = types.data?.services ?? []
+  const service = services.find((s) => s.service === q.service)
+  const [fn, setFn] = useState(q.function ?? '')
+  const commit = () => onChange({ ...q, function: fn.trim() || undefined })
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select value={q.service || undefined} onValueChange={(service) => onChange({ ...q, service })}>
+          <SelectTrigger size="sm" className="h-8 w-56 text-[12px]" aria-label="Service">
+            <SelectValue placeholder={services.length ? 'Choose a service' : 'No profiles yet'} />
+          </SelectTrigger>
+          <SelectContent>
+            {services.map((s) => (
+              <SelectItem key={s.service} value={s.service} className="text-[12.5px]">{s.service}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={q.type ?? 'cpu'} onValueChange={(type) => onChange({ ...q, type })}>
+          <SelectTrigger size="sm" className="h-8 w-44 text-[12px]" aria-label="Profile type">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[...new Set([q.type ?? 'cpu', ...(service?.types ?? []).map((t) => t.type)])].map((t) => (
+              <SelectItem key={t} value={t} className="text-[12.5px]">{t}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Input
+          value={fn}
+          onChange={(e) => setFn(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+          placeholder="A function, as the flame graph names it; or none for the whole service"
+          aria-label="Function"
+          className="num h-8 w-96 rounded-md text-[12px]"
+        />
+        <Segmented
+          label="Measure"
+          value={q.function ? (q.measure ?? 'total_share') : 'value'}
+          onChange={(measure) => onChange({ ...q, measure })}
+          options={[
+            { value: 'total_share', label: 'Share with callees' },
+            { value: 'self_share', label: 'Share on its own' },
+            { value: 'value', label: 'Amount' },
           ]}
         />
       </div>

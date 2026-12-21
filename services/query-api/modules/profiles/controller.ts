@@ -3,7 +3,10 @@ import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
 import { DAY, fail, HOUR, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
+import { profilesQuerySchema } from '../dashboards/schema.ts'
 import { ProfileService } from './service.ts'
+
+const seriesQuery = profilesQuerySchema.omit({ source: true }).extend({ step: z.coerce.number().int().min(60).max(86_400).optional() })
 
 const window = windowSchema(HOUR, 15 * DAY, 'at most 15 days at a time: profiles are kept 15 days')
 const flameQuery = z.object({
@@ -41,6 +44,13 @@ export class ProfileController extends BaseController<ProfileService> {
     const base = { from: Date.parse(b.base_from), to: Date.parse(b.base_to) }
     if (base.to - base.from > 15 * DAY) throw fail(400, 'base: at most 15 days')
     return this.service.diff(req.project, base, this.parse(window, req.query), q.service, q.type)
+  }
+
+  /** One function's share over time, for dashboard panels: the same query alert rules use. */
+  @Get('/series')
+  series(req: FastifyRequest) {
+    const { step, ...q } = this.parse(seriesQuery, req.query)
+    return this.service.series(req.project, { source: 'profiles', ...q }, this.parse(window, req.query), step)
   }
 
   @Get('/trace/:trace')
