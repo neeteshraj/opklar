@@ -8,9 +8,11 @@
 //   data-mask-text="true"   mask all text on the page as well (for pages that show health or other personal data)
 //   data-propagate="..."    space-separated origins whose requests get a traceparent header (default: this page's
 //                           origin), so the backend's trace continues the one recorded here
+//   data-vitals="false"     do not send Core Web Vitals (sent by default, as $web_vital events)
 //   window.oriel.replay.identify(userId)  ties the session to a person; .stop() ends recording
 import { record } from 'rrweb'
 import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
+import { startVitals } from './vitals.ts'
 
 type Request = { at: number; method: string; url: string; status: number; duration_ms: number; trace_id?: string }
 
@@ -232,6 +234,7 @@ function start() {
     collectFonts: false,
   })
   setInterval(() => void flush(), FLUSH_MS)
+  if (script?.dataset.vitals !== 'false') startVitals({ key, endpoint, anonymousId, userId: () => userId })
 }
 
 ;(window as unknown as { oriel?: object }).oriel = {

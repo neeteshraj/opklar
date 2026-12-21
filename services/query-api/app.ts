@@ -18,6 +18,7 @@ import { ProbeController, UptimeController } from './modules/uptime/controller.t
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
+import { VitalsController } from './modules/vitals/controller.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -74,6 +75,7 @@ const CONTROLLERS = [
   UptimeController,
   StatusPageController,
   ReplayController,
+  VitalsController,
 ]
 
 declare module 'fastify' {
@@ -285,8 +287,8 @@ async function serveConsole(app: FastifyInstance, dir: string) {
       res.header('referrer-policy', 'no-referrer')
       res.header('content-security-policy', CONSOLE_CSP)
       res.header('cache-control', file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
-      // The session replay script runs on customers' own pages, on other origins.
-      if (file.endsWith('oriel-replay.js')) res.header('cross-origin-resource-policy', 'cross-origin')
+      // The replay and vitals scripts run on customers' own pages, on other origins.
+      if (file.endsWith('oriel-replay.js') || file.endsWith('oriel-vitals.js')) res.header('cross-origin-resource-policy', 'cross-origin')
     },
   })
   app.setNotFoundHandler((req, reply) => {

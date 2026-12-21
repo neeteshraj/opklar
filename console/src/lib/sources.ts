@@ -253,6 +253,24 @@ export const SOURCES: Source[] = [
     ],
   },
   {
+    id: 'vitals',
+    label: 'Web vitals',
+    category: 'Browser',
+    mark: 'WV',
+    tint: '#23955a',
+    signals: ['events'],
+    blurb: 'How fast each page loads, answers and settles for real visitors: LCP, INP, CLS, FCP and TTFB.',
+    steps: (t) => [
+      {
+        title: 'Add the script to your pages',
+        note: 'Four kilobytes, no cookies. Each visit reports its Core Web Vitals once the page is left. Already using session replay? It sends them too: nothing to add.',
+        code: `<script src="${t.consoleUrl}/oriel-vitals.js"
+        data-key="${t.key}"
+        data-endpoint="${t.url}" defer></script>`,
+      },
+    ],
+  },
+  {
     id: 'replay',
     label: 'Session replay',
     category: 'Browser',

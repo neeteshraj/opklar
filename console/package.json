@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && vite build --config vite.sdk.config.ts",
+    "build": "tsc -b && vite build && vite build --config vite.sdk.config.ts && SDK=vitals vite build --config vite.sdk.config.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -28,6 +28,7 @@
     "tw-animate-css": "^1.5.0",
     "uplot": "^1.6.32",
     "uqr": "0.1.3",
+    "web-vitals": "6.2.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
