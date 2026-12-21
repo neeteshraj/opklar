@@ -3,7 +3,7 @@
 import protobuf from 'protobufjs'
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
-import { type AnyValue, hexId, type KeyValue, value as valueOf } from './span.ts'
+import { type AnyValue, hexId, type KeyValue, value as attrValue } from './span.ts'
 
 /** The parts of pprof's profile.proto read here. */
 const root = protobuf.Root.fromJSON({
@@ -216,7 +216,7 @@ export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): Pr
   const str = (i: number | undefined) => strings[i ?? 0] ?? ''
   const attr = (i: number) => {
     const a = d.attributeTable?.[i]
-    return a ? [str(a.keyStrindex), valueOf(a.value)] : ['', '']
+    return a ? [str(a.keyStrindex), attrValue(a.value)] : ['', '']
   }
   const fnName = (i: number | undefined) => {
     const f = d.functionTable?.[i ?? 0]
@@ -242,7 +242,7 @@ export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): Pr
   }
   const rows: ProfileRow[] = []
   for (const rp of req.resourceProfiles ?? []) {
-    const resource = Object.fromEntries((rp.resource?.attributes ?? []).map((a) => [a.key, valueOf(a.value)]))
+    const resource = Object.fromEntries((rp.resource?.attributes ?? []).map((a) => [a.key, attrValue(a.value)]))
     for (const sp of rp.scopeProfiles ?? []) {
       for (const p of sp.profiles ?? []) {
         const from = Math.floor(Number(p.timeUnixNano ?? 0) / 1e6) || Date.now()
