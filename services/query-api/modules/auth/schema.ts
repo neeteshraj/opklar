@@ -63,7 +63,7 @@ export const SCOPES = {
   'views:write': 'Save and delete shared views',
   'sourcemaps:write': 'Upload and delete source maps',
   'pipelines:write': 'Create, change and delete log pipelines, which change or drop logs before they are stored',
-  'services:configure': 'Set a service\'s Apdex threshold and key operations',
+  'services:configure': 'Set a service\'s Apdex threshold and key operations, and record its deploys',
   'exceptions:triage': 'Resolve, ignore and reopen exceptions',
   'keys:manage': 'Create and revoke API keys',
   'members:manage': 'Invite and remove members, and change their roles',
