@@ -14,7 +14,7 @@ type Mode = 'signin' | 'signup' | 'forgot' | 'reset' | 'code'
 
 /** Sign in, or create an account (and its first project and keys) where this server allows it. */
 export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
-  const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<{ signup: boolean; password_reset: boolean }>('/v1/auth/config'), staleTime: 60_000 })
+  const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<{ signup: boolean; password_reset: boolean; sso: { name: string } | null; password_signin: boolean }>('/v1/auth/config'), staleTime: 60_000 })
   const resetToken = pendingReset()
   const [notice, setNotice] = useState<string | null>(null)
   const invite = pendingInvite()
@@ -28,7 +28,13 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', code: '' })
   // The second step of a two-factor sign-in: what the password step answered with.
   const [challenge, setChallenge] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  // Back from the identity provider with a refusal: shown once, then gone from the address.
+  const [error, setError] = useState<string | null>(() => {
+    const message = new URLSearchParams(location.search).get('sso_error')
+    if (message) history.replaceState(null, '', location.pathname)
+    return message
+  })
+  const [passwordAnyway, setPasswordAnyway] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reveal, setReveal] = useState(false)
   const signup = mode === 'signup'
@@ -111,7 +117,37 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
               You have been invited to a project. Create an account, or sign in, with the address the invitation was sent to.
             </p>
           )}
-          <form className="mt-8 grid gap-4" onSubmit={submit}>
+          {config.data?.sso && mode === 'signin' && (
+            <div className="mt-8 grid gap-4">
+              <Button
+                type="button"
+                variant={config.data.password_signin ? 'outline' : 'default'}
+                className="h-10 w-full rounded-lg text-[13.5px]"
+                onClick={() => {
+                  const next = new URLSearchParams(location.search).get('next')
+                  location.href = `/v1/auth/sso/start${next ? `?next=${encodeURIComponent(next)}` : ''}`
+                }}
+              >
+                Continue with {config.data.sso.name}
+              </Button>
+              {config.data.password_signin || passwordAnyway ? (
+                <div className="flex items-center gap-3 text-[11.5px] text-faint">
+                  <span className="h-px flex-1 bg-border" />
+                  or with a password
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              ) : (
+                <button type="button" className="text-center text-[12px] text-muted-foreground hover:text-foreground" onClick={() => setPasswordAnyway(true)}>
+                  Server owner? Sign in with your password
+                </button>
+              )}
+            </div>
+          )}
+          {error && mode === 'signin' && config.data?.sso && !config.data.password_signin && !passwordAnyway && (
+            <p role="alert" className="mt-4 text-[12.5px] text-error">{error}</p>
+          )}
+          {!(mode === 'signin' && config.data?.sso && !config.data.password_signin && !passwordAnyway) && (
+          <form className={cn('grid gap-4', config.data?.sso && mode === 'signin' ? 'mt-4' : 'mt-8')} onSubmit={submit}>
             {signup && (
               <Field id="name" label="Your name">
                 <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-10 rounded-lg bg-background" />
@@ -191,6 +227,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
               {SUBMIT[mode]}
             </Button>
           </form>
+          )}
           {(mode === 'forgot' || mode === 'reset' || mode === 'code') && (
             <p className="mt-6 text-center text-[12.5px]">
               <button type="button" className="text-primary hover:underline" onClick={() => go('signin')}>

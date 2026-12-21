@@ -67,6 +67,7 @@ spec:
             - name: OTEL_SERVICE_NAME
               value: {{ $name }}
             {{- with $c.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
+            {{- if and (eq $name "query-api") $root.Values.oidc.issuer }}{{ include "oriel.oidcEnv" $root | nindent 12 }}{{ end }}
           {{- with $c.ports }}
           ports:
             {{- range . }}

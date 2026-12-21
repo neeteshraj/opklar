@@ -7,13 +7,14 @@
 // API keys: 24 random bytes, shown once; only their SHA-256 is stored, as with every other key.
 import { expired, security } from '../../lib/security.ts'
 import { newSecret, otpauthUri, recoveryCodes, verify as verifyTotp } from '../../lib/totp.ts'
+import { authorizeUrl, discover, exchange, pkce, providerKey, randomToken, verifyIdToken } from '../../lib/oidc.ts'
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository, type StoredUser } from './repository.ts'
-import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Preferences, preferenceFields, type Project, type Role, type RoleDef, SCOPES, type Scope, type User } from './schema.ts'
+import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Preferences, preferenceFields, type Project, type Role, type RoleDef, SCOPES, type Scope, type SsoConfig, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
 const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
@@ -21,6 +22,7 @@ const MAX_FAILURES = 5
 const LOCK_SECONDS = 15 * 60
 const MAX_KEYS = 50
 const MFA_TTL = 5 * 60
+const SSO_TTL = 10 * 60
 const INVITE_TTL = 7 * 86_400
 const MAX_INVITES = 50
 const MAX_ROLES = 20
@@ -83,7 +85,7 @@ export class AuthService {
 
   async settings() {
     const signup = this.config.signup === 'open' || (this.config.signup === 'first' && (await this.repo.userCount()) === 0)
-    return { signup, password_reset: this.canMail, email_verification: this.canMail, require_2fa: security().require_2fa, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+    return { signup, password_reset: this.canMail, email_verification: this.canMail, require_2fa: security().require_2fa, sso: this.config.sso ? { name: this.config.sso.name } : null, password_signin: !this.config.sso?.only, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
   }
 
   /** Resets and confirmations need a way to reach people, and a known address to send them back to. */
@@ -137,6 +139,8 @@ export class AuthService {
       throw fail(401, 'email or password is incorrect')
     }
     await this.repo.clear(failures)
+    // With single sign-on only, passwords sign in the server's owner alone: the way in when the provider is down.
+    if (this.config.sso?.only && user.id !== (await this.repo.owner())) throw fail(403, `this server signs in with ${this.config.sso.name}: use the button above`)
     // The password was right; with two-factor sign-in on, a code is needed too, against a short-lived challenge.
     if (user.totp) {
       const challenge = randomBytes(32).toString('base64url')
@@ -180,6 +184,84 @@ export class AuthService {
     }
     const m = /^([a-z2-9]{5})-?([a-z2-9]{5})$/.exec(code)
     return !!m && (await this.repo.takeRecovery(user.id, sha256(`${m[1]}-${m[2]}`)))
+  }
+
+  // ---------- single sign-on (OpenID Connect) ----------
+
+  /** The callback address the provider was told about, when it is not this server's own address. */
+  get ssoRedirectUrl() {
+    return this.config.sso?.redirectUrl
+  }
+
+  private get sso() {
+    if (!this.config.sso) throw fail(404, 'single sign-on is not set up on this server')
+    return this.config.sso
+  }
+
+  /**
+   * Starts a sign-in with the provider: where to send the browser, and a value for a short-lived cookie that
+   * ties the answer to this browser (so nobody can sign someone else in to their own account).
+   */
+  async ssoStart(next: string, redirectUri: string) {
+    const sso = this.sso
+    const meta = await discover(sso.issuer).catch((e: Error) => {
+      throw fail(502, `${sso.name} could not be reached: ${e.message}`)
+    })
+    const [state, nonce, binding] = [randomToken(), randomToken(), randomToken()]
+    const { verifier, challenge } = pkce()
+    await this.repo.createLink('sso', sha256(state), JSON.stringify({ nonce, verifier, next, binding: sha256(binding), redirectUri }), SSO_TTL)
+    return { url: authorizeUrl(meta, sso, { redirectUri, state, nonce, challenge }), binding }
+  }
+
+  /** Finishes it: checks the answer and the ID token, then signs in, creating the account where allowed. */
+  async ssoFinish(state: string, code: string, binding: string | undefined, ip: string, userAgent = '') {
+    const sso = this.sso
+    if ((await this.repo.hit(`signin:ip:${ip}`, 60)) > this.config.limits.signinsPerMinute) throw fail(429, 'too many sign-in attempts from this address; wait a minute')
+    const raw = await this.repo.takeLink('sso', sha256(state))
+    if (!raw) throw fail(400, 'this sign-in has expired or was already used; start again')
+    const pending = JSON.parse(raw) as { nonce: string; verifier: string; next: string; binding: string; redirectUri: string }
+    if (!binding || sha256(binding) !== pending.binding) throw fail(400, 'this sign-in was started in another browser; start again')
+    const claims = await (async () => {
+      const meta = await discover(sso.issuer)
+      const idToken = await exchange(meta, sso, code, pending.verifier, pending.redirectUri)
+      return verifyIdToken(idToken, { issuer: sso.issuer, clientId: sso.clientId, nonce: pending.nonce, key: providerKey(meta) })
+    })().catch((e: Error) => {
+      throw fail(401, `${sso.name} sign-in failed: ${e.message}`)
+    })
+    const email = claims.email?.trim().toLowerCase()
+    if (!email) throw fail(401, `${sso.name} did not share an email address: allow the email scope for Oriel`)
+    const domain = email.split('@')[1] ?? ''
+    // An address the provider has not verified is trusted only for the domains the server names.
+    const verified = claims.email_verified === true || claims.email_verified === 'true' || sso.domains.includes(domain)
+    if (!verified) throw fail(401, `${sso.name} has not verified ${email}`)
+    const userId = (await this.repo.userIdByEmail(email)) ?? (await this.ssoAccount(sso, email, claims.name))
+    const user = await this.repo.user(userId)
+    if (!user) throw fail(401, 'this account no longer exists')
+    const token = await this.startSession(user.id, userAgent, { sso: '1', ...(sso.trustMfa ? { mfa: '1' } : {}) })
+    return { user: this.public(user), token, next: pending.next }
+  }
+
+  /** A first sign-in from an allowed domain: an account, in the configured project or one of its own. */
+  private async ssoAccount(sso: SsoConfig, email: string, name: string | undefined) {
+    if (!sso.domains.includes(email.split('@')[1] ?? '')) throw fail(403, `no account on this server uses ${email}; ask an admin to invite you`)
+    const id = randomUUID()
+    if (!(await this.repo.claimEmail(email, id))) return (await this.repo.userIdByEmail(email))!
+    const created_at = new Date().toISOString()
+    const display = (name?.trim() || email.split('@')[0]!).slice(0, 100)
+    // No password anyone knows: the provider is how this account signs in (a reset link can set one).
+    await this.repo.createUser({ id, email, name: display, created_at, verified_at: created_at }, await hashPassword(randomToken()))
+    const project = sso.project ? await this.repo.project(sso.project) : null
+    if (project) await this.repo.joinProject(project, id, sso.role)
+    else await this.createProject(id, `${display}'s project`)
+    log.info({ user: id, project: project?.id ?? 'own' }, 'account created by single sign-on')
+    return id
+  }
+
+  /** The short-lived cookie that ties a provider's answer to the browser that asked. */
+  ssoCookie(value: string | null) {
+    // Lax, not Strict: it must come back on the provider's redirect, a top-level navigation from another site.
+    const attributes = ['Path=/v1/auth/sso', 'HttpOnly', 'SameSite=Lax', `Max-Age=${value ? SSO_TTL : 0}`, ...(this.config.secureCookies ? ['Secure'] : [])]
+    return `oriel_sso=${value ?? ''}; ${attributes.join('; ')}`
   }
 
   // ---------- two-factor sign-in: setting it up and turning it off ----------
@@ -248,7 +330,10 @@ export class AuthService {
     const user = session ? await this.repo.user(session.user) : null
     // When it was last used, to the nearest five minutes: enough to tell devices apart, without a write per request.
     if (session && user && Date.now() - Date.parse(session.last_seen ?? session.created_at) > 5 * 60_000) void this.repo.touchSession(digest, new Date().toISOString()).catch(() => {})
-    return user ? { user: this.public(user), digest } : null
+    if (!user) return null
+    // A provider sign-in the server trusts as two-factor counts as having it, for servers that require it.
+    const pub = this.public(user)
+    return { user: session?.mfa === '1' ? { ...pub, two_factor: true } : pub, digest }
   }
 
   // ---------- the person's own profile and devices ----------
@@ -612,10 +697,10 @@ export class AuthService {
 
   // ---------- helpers ----------
 
-  private async startSession(userId: string, userAgent = '') {
+  private async startSession(userId: string, userAgent = '', how: { sso?: string; mfa?: string } = {}) {
     const token = randomBytes(32).toString('base64url')
     const now = new Date().toISOString()
-    await this.repo.createSession(sha256(token), { user: userId, created_at: now, last_seen: now, user_agent: userAgent.slice(0, 300) }, SESSION_TTL)
+    await this.repo.createSession(sha256(token), { user: userId, created_at: now, last_seen: now, user_agent: userAgent.slice(0, 300), ...how }, SESSION_TTL)
     return token
   }
 

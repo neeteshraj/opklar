@@ -14,7 +14,8 @@ import type { Invite, KeyInfo, Project, Role, RoleDef, User } from './schema.ts'
 /** A signed-in browser: whose, since when, what it is, and when it was last used. */
 /** A user as kept: never returned as it is (see AuthService.public). */
 export type StoredUser = User & { password: string; verified_at?: string; totp?: string; totp_step?: string; totp_since?: string; totp_pending?: string }
-export type Session = { user: string; created_at: string; user_agent?: string; last_seen?: string }
+/** sso: '1' when signed in through the identity provider; mfa: '1' when that counts as two-factor. */
+export type Session = { user: string; created_at: string; user_agent?: string; last_seen?: string; sso?: string; mfa?: string }
 
 @Repository(REDIS)
 export class AccountRepository {
@@ -83,6 +84,15 @@ export class AccountRepository {
   }
 
   // ---------- sessions ----------
+
+  /** The server's owner: its first account. */
+  owner() {
+    return this.redis.get('server:owner')
+  }
+  async project(id: string): Promise<Project | null> {
+    const p = await this.redis.hgetall(`project:${id}`)
+    return p.id ? (p as unknown as Project) : null
+  }
 
   async createSession(digest: string, session: Session, ttlSeconds: number) {
     await this.redis.multi().hset(`session:${digest}`, session).expire(`session:${digest}`, ttlSeconds).sadd(`user:${session.user}:sessions`, digest).exec()
@@ -172,11 +182,11 @@ export class AccountRepository {
 
   // ---------- emailed links: {kind}:{sha256(token)} -> user id, with TTL (reset:, verify:) ----------
 
-  async createLink(kind: 'reset' | 'verify' | 'mfa', digest: string, userId: string, ttlSeconds: number) {
+  async createLink(kind: 'reset' | 'verify' | 'mfa' | 'sso', digest: string, userId: string, ttlSeconds: number) {
     await this.redis.set(`${kind}:${digest}`, userId, 'EX', ttlSeconds)
   }
   /** The user a link is for, using it up: a second use finds nothing. */
-  takeLink(kind: 'reset' | 'verify' | 'mfa', digest: string) {
+  takeLink(kind: 'reset' | 'verify' | 'mfa' | 'sso', digest: string) {
     return this.redis.getdel(`${kind}:${digest}`)
   }
   /** The user a link is for, leaving it in place (a wrong code may be retried). */

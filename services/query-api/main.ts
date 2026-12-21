@@ -29,6 +29,20 @@ const app = await createApp({
       grpcUrl: process.env.ORIEL_GRPC_URL ?? 'localhost:50051',
       trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
       selfProject: process.env.SELF_PROJECT ? { id: process.env.SELF_PROJECT, access: process.env.SELF_PROJECT_ACCESS === 'all' ? 'all' : 'first' } : undefined,
+      sso: process.env.OIDC_ISSUER
+        ? {
+            name: process.env.OIDC_NAME || 'single sign-on',
+            issuer: process.env.OIDC_ISSUER,
+            clientId: env('OIDC_CLIENT_ID'),
+            clientSecret: env('OIDC_CLIENT_SECRET'),
+            redirectUrl: process.env.OIDC_REDIRECT_URL || undefined,
+            domains: (process.env.OIDC_ALLOWED_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+            project: process.env.OIDC_DEFAULT_PROJECT || undefined,
+            role: (['viewer', 'editor', 'admin'] as const).find((r) => r === process.env.OIDC_DEFAULT_ROLE) ?? 'viewer',
+            trustMfa: process.env.OIDC_TRUST_MFA === 'true',
+            only: process.env.OIDC_ONLY === 'true',
+          }
+        : undefined,
       limits: { signupsPerHour: Number(process.env.SIGNUPS_PER_HOUR ?? 10), signinsPerMinute: Number(process.env.SIGNINS_PER_MINUTE ?? 20) },
     },
   },

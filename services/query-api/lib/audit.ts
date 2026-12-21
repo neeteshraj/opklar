@@ -65,5 +65,7 @@ export function audited(method: string, url: string) {
   if (!url.startsWith('/v1/')) return false
   if (method === 'OPTIONS' || method === 'HEAD') return false
   if (method !== 'GET') return true
+  // Signing in through the identity provider ends on a GET, and is a sign-in like any other.
+  if (url === '/v1/auth/sso/callback') return true
   return security().audit_reads && !QUIET.test(url)
 }

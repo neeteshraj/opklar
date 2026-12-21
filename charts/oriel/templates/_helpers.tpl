@@ -60,3 +60,27 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 - name: OTEL_LOGS_EXPORTER
   value: none
 {{- end -}}
+
+{{/* Single sign-on, for the query API only: the client secret stays out of the other pods. */}}
+{{- define "oriel.oidcEnv" -}}
+- name: OIDC_ISSUER
+  value: {{ .Values.oidc.issuer | quote }}
+- name: OIDC_CLIENT_ID
+  value: {{ required "oidc.clientId is required with oidc.issuer" .Values.oidc.clientId | quote }}
+- name: OIDC_CLIENT_SECRET
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: OIDC_CLIENT_SECRET } }
+- name: OIDC_NAME
+  value: {{ .Values.oidc.name | quote }}
+- name: OIDC_REDIRECT_URL
+  value: {{ .Values.oidc.redirectUrl | quote }}
+- name: OIDC_ALLOWED_DOMAINS
+  value: {{ .Values.oidc.allowedDomains | quote }}
+- name: OIDC_DEFAULT_PROJECT
+  value: {{ .Values.oidc.defaultProject | quote }}
+- name: OIDC_DEFAULT_ROLE
+  value: {{ .Values.oidc.defaultRole | quote }}
+- name: OIDC_TRUST_MFA
+  value: {{ .Values.oidc.trustMfa | toString | quote }}
+- name: OIDC_ONLY
+  value: {{ .Values.oidc.only | toString | quote }}
+{{- end -}}

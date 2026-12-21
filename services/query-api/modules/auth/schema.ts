@@ -15,6 +15,27 @@ export type AuthConfig = {
   selfProject?: { id: string; access: 'first' | 'all' }
   /** Per client address: sign-ups an hour, sign-in attempts a minute. */
   limits: { signupsPerHour: number; signinsPerMinute: number }
+  /** Single sign-on with an OpenID Connect provider, when configured (OIDC_* settings). */
+  sso?: SsoConfig
+}
+
+export type SsoConfig = {
+  /** What the sign-in button says: "Continue with <name>". */
+  name: string
+  issuer: string
+  clientId: string
+  clientSecret: string
+  /** Where the provider sends people back; by default this server's /v1/auth/sso/callback. */
+  redirectUrl?: string
+  /** Email domains whose people get an account on first sign-in. Others must be invited first. */
+  domains: string[]
+  /** Where new accounts join, and as what; without it, each gets a project of their own. */
+  project?: string
+  role: 'viewer' | 'editor' | 'admin'
+  /** Count a sign-in through the provider as two-factor, for servers that require it. */
+  trustMfa: boolean
+  /** Turn off password sign-in for everyone but the server's owner (who keeps it, for when the provider is down). */
+  only: boolean
 }
 export const AUTH_CONFIG = new Token<AuthConfig>('auth settings')
 

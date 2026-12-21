@@ -17,7 +17,7 @@ kafka:
     password: "" # kept in the Secret (key KAFKA_SASL_PASSWORD)
 
 # Credentials go into a Secret. Set existingSecret to manage it yourself, with the keys
-# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS, SMTP_URL and KAFKA_SASL_PASSWORD.
+# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS, SMTP_URL, KAFKA_SASL_PASSWORD and OIDC_CLIENT_SECRET.
 existingSecret: ""
 clickhouse:
   url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/oriel
@@ -27,6 +27,20 @@ redis:
 apiKeys: ""
 # For alert emails: smtp://user:password@smtp.example.com:587 (STARTTLS) or smtps://...:465. Empty: no email channel.
 smtpUrl: ""
+
+# Single sign-on with an OpenID Connect provider (Okta, Entra ID, Google Workspace, Keycloak, Auth0...).
+# Register Oriel with it as a web application whose redirect URI is https://<your host>/v1/auth/sso/callback.
+oidc:
+  issuer: "" # empty: no single sign-on. e.g. https://acme.okta.com or https://login.microsoftonline.com/<tenant>/v2.0
+  clientId: ""
+  clientSecret: "" # kept in the Secret (key OIDC_CLIENT_SECRET)
+  name: "" # the button says "Continue with <name>"
+  redirectUrl: "" # only when the callback address differs from the one Oriel sees
+  allowedDomains: "" # comma-separated: people at these domains get an account on first sign-in
+  defaultProject: "" # where new accounts join; empty: each gets a project of its own
+  defaultRole: viewer
+  trustMfa: false # count the provider's sign-in as two-factor
+  only: false # turn off password sign-in for all but the server owner
 
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:

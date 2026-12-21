@@ -14,8 +14,8 @@ const GUIDE = `${GITHUB}/blob/main/docs/compliance.md`
 const CONTROLS: { k: string; title: string; text: string; refs: string[] }[] = [
   {
     k: 'sign-in',
-    title: 'Two-factor sign-in',
-    text: 'A code from any authenticator app as well as the password, with one-use recovery codes. The server owner can require it for everyone.',
+    title: 'Single sign-on and two-factor',
+    text: 'Sign in through Okta, Entra ID, Google Workspace or any OpenID Connect provider. Or a password and a code from an authenticator app, which the server owner can require for everyone.',
     refs: ['HIPAA §164.312(d)', 'SOC 2 CC6.1'],
   },
   {
@@ -222,7 +222,7 @@ export default function Security() {
             <div className="reveal">
               <span className="k">/ oriel gives you</span>
               <h3>The controls.</h3>
-              <p>Accounts, roles and two-factor sign-in; session limits; the audit trail; retention, masking and erasure; TLS to every store; secure cookies, HSTS and a strict CSP.</p>
+              <p>Accounts, single sign-on, roles and two-factor sign-in; session limits; the audit trail; retention, masking and erasure; TLS to every store; secure cookies, HSTS and a strict CSP.</p>
             </div>
             <div className="reveal">
               <span className="k">/ you bring</span>
@@ -249,7 +249,7 @@ export default function Security() {
             <li><b>Encryption at rest is your disks’ job.</b> Oriel writes to ClickHouse, Redis and Kafka and relies on their volumes, or ClickHouse’s encrypted disks, to encrypt what they store.</li>
             <li><b>The audit trail lives in ClickHouse.</b> Oriel cannot change it, but someone with write access to the database can. Copy it somewhere they cannot reach, and keep it as long as your policy says.</li>
             <li><b>Erasure follows identity, not content.</b> It finds a person by their ids. An email address written inside a log line needs a masking pipeline before it is stored.</li>
-            <li><b>No single sign-on yet.</b> Accounts are managed in Oriel, with invitations, roles and two-factor sign-in.</li>
+            <li><b>Single sign-on is OpenID Connect, without SCIM.</b> Removing someone from your identity provider stops their next sign-in; a session already open runs until it ends, so keep sessions short and remove them in Oriel too.</li>
           </ul>
         </div>
       </section>

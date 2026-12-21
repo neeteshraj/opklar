@@ -28,7 +28,7 @@ cloud provider.
 
 | Area | Oriel provides | You provide |
 | --- | --- | --- |
-| Identity and access | Accounts, roles and permissions, API keys, two-factor sign-in, session limits | Deciding who gets access, and reviewing it |
+| Identity and access | Accounts, single sign-on, roles and permissions, API keys, two-factor sign-in, session limits | Deciding who gets access, and reviewing it |
 | Audit | A record of every change, sign-in and refusal, and optionally every read | Reviewing it, and keeping it as long as your policy requires |
 | Data lifecycle | Retention per kind of data, erasure of one person, masking with log pipelines | Choosing retention, handling requests, keeping identifiers out at the source |
 | Encryption in transit | TLS to ClickHouse, Redis, Kafka and SMTP; HSTS and secure cookies | Certificates, and TLS at your load balancer or ingress |
@@ -61,15 +61,20 @@ Do these before any regulated data arrives:
    - Set **When left unused** (for example 15 or 30 minutes) and **At the latest** (for example 8 or 24
      hours).
    - Turn on **Record reads of data too** if your telemetry can hold protected health information.
-5. **Set retention** in Settings → Data retention to the shortest your purposes allow.
-6. **Keep identifiers out of telemetry.** Send only what you need. Mask the rest before it is stored with log
+5. **Optionally, sign in through your identity provider.** Set the `OIDC_*` settings (Helm: `oidc.*`) for
+   Okta, Entra ID, Google Workspace, Keycloak or any OpenID Connect provider. With `OIDC_ONLY=true`, only
+   the server owner can still use a password, as the way in when the provider is down. With
+   `OIDC_TRUST_MFA=true`, a sign-in through the provider counts as two-factor; turn it on only if the
+   provider requires multi-factor authentication itself.
+6. **Set retention** in Settings → Data retention to the shortest your purposes allow.
+7. **Keep identifiers out of telemetry.** Send only what you need. Mask the rest before it is stored with log
    pipelines (Pipeline → Log pipelines): they can replace emails, tokens and card numbers in messages and
    attributes, remove fields, or drop records.
-7. **Give people the least access they need.** Viewers read everything in a project and change nothing.
+8. **Give people the least access they need.** Viewers read everything in a project and change nothing.
    Keep admins few. Use separate projects to keep data apart.
-8. **Back up ClickHouse and Redis**, encrypt the backups, and test a restore (see
+9. **Back up ClickHouse and Redis**, encrypt the backups, and test a restore (see
    [Availability](#availability-and-backups)).
-9. **Keep the audit trail beyond Oriel.** Export it regularly, or ship it to a store that people with
+10. **Keep the audit trail beyond Oriel.** Export it regularly, or ship it to a store that people with
    ClickHouse access cannot change (see [Known limits](#known-limits)).
 
 ## HIPAA Security Rule: technical safeguards
@@ -86,7 +91,7 @@ or its alternative documented.
 | | Encryption and decryption (addressable) | Encrypted volumes or ClickHouse encrypted disks, which you provide (step 3 above). |
 | §164.312(b) Audit controls | (required) | The audit trail records every change, sign-in, failed sign-in and refused request, and optionally every read. Entries cannot be changed or deleted through Oriel. |
 | §164.312(c)(1) Integrity | Mechanism to authenticate ePHI (addressable) | Telemetry cannot be edited through Oriel, only erased under the `people:erase` permission, and each erasure is audited. TLS protects data in transit; ClickHouse checksums every data part on disk. |
-| §164.312(d) Person or entity authentication | (required) | Passwords of at least 12 characters, hashed with scrypt. Two-factor sign-in with an authenticator app, which the server can require. Lockouts after repeated failures. API keys are stored only as hashes. |
+| §164.312(d) Person or entity authentication | (required) | Single sign-on through your identity provider, or passwords of at least 12 characters hashed with scrypt. Two-factor sign-in with an authenticator app, which the server can require. Lockouts after repeated failures. API keys are stored only as hashes. |
 | §164.312(e)(1) Transmission security | Integrity controls; encryption (addressable) | HTTPS to the console and API, with HSTS. TLS to ClickHouse, Redis, Kafka and SMTP (step 2 above). |
 
 Related rules that Oriel helps with:
@@ -109,7 +114,7 @@ auditor tests your controls; these are the parts Oriel supplies.
 
 | Criterion | What it asks | What Oriel supplies |
 | --- | --- | --- |
-| CC6.1 | Logical access security over protected information | Accounts, project roles with named permissions, custom roles, API keys stored as hashes, two-factor sign-in |
+| CC6.1 | Logical access security over protected information | Accounts, single sign-on with your identity provider, project roles with named permissions, custom roles, API keys stored as hashes, two-factor sign-in |
 | CC6.2 | Registering and authorising new users | Invitation by email to a single address, with a one-use link and a chosen role; sign-up closed or limited to the first account |
 | CC6.3 | Changing and removing access | Role changes and member removal by admins; a person can end their own sessions; changes take effect at the next request |
 | CC6.6 | Protection against threats from outside the system | Origin checks on every change (CSRF), a strict Content-Security-Policy on the console, rate limits on sign-in and sign-up, lockouts |
@@ -146,6 +151,13 @@ auditor tests your controls; these are the parts Oriel supplies.
   - A new session is made at every sign-in, so a token planted beforehand is never upgraded.
   - Changing the password ends every other session; a password reset ends them all.
   - People can see where they are signed in and end any session.
+- **Single sign-on:** OpenID Connect's authorization code flow with PKCE, a nonce, and a state value bound to
+  the browser by a short-lived cookie, so nobody can sign someone else in to an account of their own.
+  Oriel checks the ID token itself: its signature against the provider's published keys (RS256, PS256,
+  ES256 and related; never unsigned or shared-secret tokens), its issuer, audience, expiry and nonce. The
+  email address must be verified by the provider, or belong to a domain the server names. New accounts are
+  made only for those domains (`OIDC_ALLOWED_DOMAINS`), in a set project and role, or in a project of
+  their own; anyone else must be invited first. Sign-ins through the provider are in the audit trail.
 - **Automatic sign-out:** set by the server owner. The time a browser was last used is recorded to the
   nearest five minutes, so the idle limit applies within five minutes of its setting.
 
@@ -266,8 +278,9 @@ These are what an auditor should hear from you before finding them.
   - ClickHouse keeps the text of its last 100 finished mutations per table (`system.mutations`) and its query
     log, and both can contain the erased ids until they age out. Clear them, or shorten their retention, if
     that matters to you.
-- **There is no single sign-on (SAML or OIDC) and no SCIM provisioning.** Accounts are managed in Oriel,
-  with invitations, roles and removal.
+- **Single sign-on is OpenID Connect only, without SAML or SCIM provisioning.** Removing someone from your
+  identity provider stops new sign-ins at once, but a session already open runs until it ends: keep the
+  session lifetime short, and remove the account in Oriel too (Settings → Members, per project).
 - **Sign-up should be closed on a regulated server.** Leave it at `first`, so only the first account signs
   itself up and everyone else is invited.
 

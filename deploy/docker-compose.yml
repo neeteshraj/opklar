@@ -114,6 +114,17 @@ services:
       SELF_PROJECT: oriel-self
       SMTP_URL: ${SMTP_URL:-}
       ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-Oriel alerts <alerts@example.com>}
+      # Single sign-on (OpenID Connect): see .env.example.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_REDIRECT_URL: ${OIDC_REDIRECT_URL:-}
+      OIDC_ALLOWED_DOMAINS: ${OIDC_ALLOWED_DOMAINS:-}
+      OIDC_DEFAULT_PROJECT: ${OIDC_DEFAULT_PROJECT:-}
+      OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
+      OIDC_TRUST_MFA: ${OIDC_TRUST_MFA:-false}
+      OIDC_ONLY: ${OIDC_ONLY:-false}
     ports: ["${ORIEL_PORT:-8081}:8081"]
     healthcheck:
       <<: *health

@@ -40,6 +40,43 @@ export class AuthController extends BaseController<AuthService> {
     return { user: result.user, projects: await this.service.projects(result.user.id) }
   }
 
+  /** Single sign-on: off to the provider, with a cookie tying its answer to this browser. */
+  @Get('/sso/start')
+  async ssoStart(req: FastifyRequest<{ Querystring: { next?: string } }>, reply: FastifyReply) {
+    try {
+      const { url, binding } = await this.service.ssoStart(consolePath(req.query.next), this.ssoRedirect(req))
+      return reply.header('set-cookie', this.service.ssoCookie(binding)).redirect(url)
+    } catch (err) {
+      const e = err as Error & { statusCode?: number }
+      return onward(reply, e.statusCode ?? 500, `/console/sign-in?sso_error=${encodeURIComponent(e.statusCode ? e.message : 'sign-in could not start; try again')}`)
+    }
+  }
+
+  /**
+   * The provider's answer. A small page moves the browser on rather than a redirect: a redirect would continue
+   * the navigation that began on the provider's site, and the SameSite=Strict session cookie would not go with it.
+   */
+  @Get('/sso/callback')
+  async ssoCallback(req: FastifyRequest<{ Querystring: Record<string, string | undefined> }>, reply: FastifyReply) {
+    const q = req.query
+    try {
+      if (q.error) throw Object.assign(new Error(`the provider refused: ${(q.error_description ?? q.error).slice(0, 200)}`), { statusCode: 401 })
+      if (!q.code || !q.state) throw Object.assign(new Error('the provider sent no code; start again'), { statusCode: 400 })
+      const { user, token, next } = await this.service.ssoFinish(q.state, q.code, sessionToken(req, 'oriel_sso'), req.ip, req.headers['user-agent'] ?? '')
+      actedAs(req, user)
+      reply.header('set-cookie', [this.service.cookie(token), this.service.ssoCookie(null)])
+      return onward(reply, 200, `/console${next}`)
+    } catch (err) {
+      const e = err as Error & { statusCode?: number }
+      reply.header('set-cookie', this.service.ssoCookie(null))
+      return onward(reply, e.statusCode ?? 500, `/console/sign-in?sso_error=${encodeURIComponent(e.statusCode ? e.message : 'sign-in failed; try again')}`)
+    }
+  }
+
+  private ssoRedirect(req: FastifyRequest) {
+    return this.service.ssoRedirectUrl ?? `${req.protocol}://${req.host}/v1/auth/sso/callback`
+  }
+
   @Post('/signin/code')
   async signinCode(req: FastifyRequest, reply: FastifyReply) {
     const { challenge, code } = this.parse(challengeBody, req.body)
@@ -292,4 +329,20 @@ export class ProjectController extends BaseController<AuthService> {
 function actedAs(req: FastifyRequest, user: { id: string; email: string }) {
   req.user = user.id
   req.userEmail = user.email
+}
+
+/** Where to go in the console after signing in: a console page, never another site or the sign-in page. */
+function consolePath(next: string | undefined) {
+  return next && /^\/(?![/\\])[^\s]*$/.test(next) && !next.startsWith('/sign-in') ? next.slice(0, 500) : '/'
+}
+
+/** A page that sends the browser on to the console at once. */
+function onward(reply: FastifyReply, status: number, to: string) {
+  const href = to.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+  return reply
+    .code(status)
+    .header('content-type', 'text/html; charset=utf-8')
+    .header('content-security-policy', "default-src 'none'")
+    .header('cache-control', 'no-store')
+    .send(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${href}"><title>Signing in…</title><p><a href="${href}">Continue to Oriel</a></p>`)
 }
