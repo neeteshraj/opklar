@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { GITHUB } from '@/components/chrome'
 import { type Config, ConfigTabs } from '@/components/config-tabs'
 import { Tail } from '@/components/interactive'
+import { IsoFlow } from '@/components/iso-flow'
 import { Site } from '@/components/site'
 
 export const metadata: Metadata = {
@@ -83,6 +84,7 @@ export default function Sources() {
             <h1>Speaks what you already send.</h1>
             <p>OpenTelemetry first, and the formats your log shippers, Prometheus and browsers already speak. Point them at your Oriel; nothing needs rewriting.</p>
           </div>
+          <div className="iso-wrap reveal"><IsoFlow /></div>
           <div className="flow reveal" aria-label="Sources send to Oriel's ingestion endpoints, which store everything in your ClickHouse">
             <ul className="flow-in">
               {SOURCES.map(([name, how], i) => (
