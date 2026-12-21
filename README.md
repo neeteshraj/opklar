@@ -130,11 +130,12 @@ make replay-dlq -- --since=1h --error=SchemaError
 The repository's own `docker-compose.yml` builds from source for development. To run Oriel for real on one machine, take the two files in [deploy/](deploy) instead: they pull the published image, keep every secret in `.env` and run nothing extra.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/.env.example
-# fill in .env: the three secrets (openssl rand -hex 24) and ORIEL_PUBLIC_URL
-docker compose up -d --wait
+mkdir oriel && cd oriel
+curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh && chmod +x install.sh
+./install.sh
 ```
+
+The installer checks Docker and its memory, downloads the compose file, generates the secrets, and checks the three host ports Oriel needs (8081 console, 8080 OTLP/HTTP, 50051 OTLP/gRPC). When one is taken, it names what holds it and suggests free ones, or takes a port you type. It writes your choices to `.env`, starts the stack, waits until every service is healthy, and prints the addresses. If something fails, it shows the failing service's last log lines. Run it again at any time: it keeps your settings and data. `./install.sh --yes` takes every suggestion without asking. Redpanda, ClickHouse and Redis are never published to the host, so they cannot clash with anything already running.
 
 Open `ORIEL_PUBLIC_URL/console` and sign up: the first account owns the server, and everyone after is invited. Apps send to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC) with their project's ingest key in `x-api-key`. Put a TLS proxy (Caddy, nginx, a cloud load balancer) in front of port 8081 and keep `COOKIE_SECURE=true`. For a plain-HTTP trial on localhost, set it to `false`. Pin `ORIEL_VERSION` to a release, and upgrade by changing it and running `docker compose up -d` again. The setup step migrates the schema on start.
 

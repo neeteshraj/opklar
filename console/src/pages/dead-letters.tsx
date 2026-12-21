@@ -1,10 +1,13 @@
 import { ChevronRight, Inbox } from '@/components/icons'
 import { useState } from 'react'
-import { Empty, ErrorBox, Loading } from '@/components/kit'
+import { CopyButton, Empty, ErrorBox, Loading } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { type DeadLetter, useApi } from '@/lib/api'
 import { clock } from '@/lib/format'
 import { cn } from '@/lib/utils'
+
+// The replay runs inside the stream worker, which has the brokers and the dead-letter table at hand.
+const REPLAY = 'docker compose exec stream-worker node dist/services/stream-worker/replay-dlq.js --since=1h'
 
 export function DeadLettersPage() {
   const { data, error, isLoading } = useApi<{ dead_letters: DeadLetter[] }>('/v1/dead-letters', { limit: 300 }, { refetchInterval: 10_000 })
@@ -14,10 +17,18 @@ export function DeadLettersPage() {
   for (const r of rows) same.set(r.stack_hash, (same.get(r.stack_hash) ?? 0) + 1)
   return (
     <>
-      <PageBar title="Dead letters">
-        <span className="num text-[11.5px] text-faint">replay: make replay-dlq -- --since=1h</span>
-      </PageBar>
+      <PageBar title="Dead letters" />
       <ErrorBox error={error} />
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-[12px] text-muted-foreground">
+          Once the cause is fixed, send them through again:
+          <code className="num flex items-center gap-1 rounded-md border bg-panel pl-2 text-[11.5px] text-foreground">
+            {REPLAY}
+            <CopyButton value={REPLAY} label="the replay command" />
+          </code>
+          <span className="text-faint">--error=TEXT for one cause, --dry-run to count first; in Kubernetes, kubectl exec into a stream-worker pod.</span>
+        </div>
+      )}
       {isLoading ? <Loading /> : rows.length === 0 ? <Empty icon={<Inbox className="size-5" />} title="Nothing has failed">Data that could never be stored appears here, with the error and the original payload.</Empty> : (
         <div className="text-[12.5px]">
           {rows.map((r, i) => {

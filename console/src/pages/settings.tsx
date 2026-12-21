@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from '@/components/icons'
+import { KeyRound, Plus, ShieldCheck, Trash2 } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { DataTable, Empty, Panel, Segmented } from '@/components/kit'
+import { CopyButton, DataTable, Empty, Panel, Segmented } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -675,22 +675,3 @@ function CodeBlock({ code }: { code: string }) {
   )
 }
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-7 shrink-0 rounded-md text-muted-foreground"
-      aria-label={`Copy ${label}`}
-      onClick={() => {
-        navigator.clipboard.writeText(value).then(() => {
-          setDone(true)
-          setTimeout(() => setDone(false), 1500)
-        })
-      }}
-    >
-      {done ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
-    </Button>
-  )
-}

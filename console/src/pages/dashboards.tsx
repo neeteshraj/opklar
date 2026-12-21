@@ -65,22 +65,27 @@ export function DashboardsPage() {
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
         {canEdit && (
-        <section aria-label="Templates" className="grid gap-3 sm:grid-cols-3">
+        <section aria-labelledby="templates" className="grid gap-2">
+          <h2 id="templates" className="text-[11px] font-medium tracking-wide text-faint uppercase">Start from a template</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
           {TEMPLATES.map((t) => (
             <button
               type="button"
               key={t.key}
               onClick={() => create(t).catch((e: Error) => toast.error(e.message))}
-              className="group grid gap-1 rounded-md border bg-panel p-3 text-left transition-colors hover:border-primary/50 hover:bg-accent/40"
+              className="group flex flex-col gap-1 rounded-md border border-dashed bg-panel p-3 text-left transition-colors hover:border-solid hover:border-primary/50 hover:bg-accent/40"
             >
               <span className="flex items-center gap-2 text-[13px] font-medium">
                 <LayoutDashboard className="size-3.5 text-faint group-hover:text-primary" />
                 {t.title}
-                <span className="ml-auto text-[11px] font-normal text-faint">{t.panels.length} panels</span>
+                <span className="ml-auto flex items-center gap-1 text-[11px] font-normal text-faint group-hover:text-primary">
+                  <Plus className="size-3" /> {t.panels.length} panels
+                </span>
               </span>
               <span className="text-[12px] text-muted-foreground">{t.description}</span>
             </button>
           ))}
+          </div>
         </section>
         )}
         <Panel bodyClassName="p-1">

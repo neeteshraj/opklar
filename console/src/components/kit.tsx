@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, Inbox, Plus, X } from '@/components/icons'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, Copy, Inbox, Plus, X } from '@/components/icons'
 import { type ReactNode, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -259,5 +259,26 @@ export function Delta({ now, before, better }: { now: number | null; before: num
       {change > 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
       {Math.abs(change) >= 10 ? `${Math.round(change)}×` : `${Math.round(Math.abs(change) * 100)}%`}
     </span>
+  )
+}
+
+/** Copies a value, and says so for a moment. */
+export function CopyButton({ value, label }: { value: string; label: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-7 shrink-0 rounded-md text-muted-foreground"
+      aria-label={`Copy ${label}`}
+      onClick={() => {
+        navigator.clipboard.writeText(value).then(() => {
+          setDone(true)
+          setTimeout(() => setDone(false), 1500)
+        })
+      }}
+    >
+      {done ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+    </Button>
   )
 }
