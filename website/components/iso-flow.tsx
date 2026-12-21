@@ -123,8 +123,10 @@ export function IsoFlow() {
       <text transform={plane(zp)} x={4} y={-12} className="iso-label">{'// oriel ingestion'}</text>
 
       {/* Batches go down into ClickHouse. */}
-      <Wire d={M(P(150, 150, zp - 22), P(150, 150, 8))} dur={1.6} />
-      <text transform={plane(30)} x={160} y={140} className="iso-label">{'// batched inserts'}</text>
+      {/* Down the platform's right edge, between its two doors, onto the logs slab: never across the tiles. */}
+      <Wire d={M(P(T, 102, zp - 22), P(T, 102, 6))} dur={1.6} />
+      <circle cx={P(T, 102, zp - 22)[0]} cy={P(T, 102, zp - 22)[1]} r="3" className="iso-node" />
+      <text transform={plane(6)} x={T + 12} y={122} className="iso-label">{'// batched inserts'}</text>
 
       {/* In front: your services, Kubernetes and browsers, each wired to the face beside its door. */}
       {FRONT.map((f, k) => {
