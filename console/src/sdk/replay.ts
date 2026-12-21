@@ -10,6 +10,7 @@
 //                           origin), so the backend's trace continues the one recorded here
 //   window.oriel.replay.identify(userId)  ties the session to a person; .stop() ends recording
 import { record } from 'rrweb'
+import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
 
 type Request = { at: number; method: string; url: string; status: number; duration_ms: number; trace_id?: string }
 
@@ -53,6 +54,8 @@ let size = 0
 let requests: Request[] = []
 let errors: { at: number; message: string }[] = []
 let clicks = 0
+type Frustration = { at: number; kind: 'rage' | 'dead'; target: string; text: string; url: string }
+let frustrations: Frustration[] = []
 let started = Date.now()
 let stop: (() => void) | undefined
 
@@ -61,14 +64,14 @@ async function gzip(text: string) {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
-async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number }, from: number, to: number, leaving: boolean) {
+async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number; frustrations: Frustration[] }, from: number, to: number, leaving: boolean) {
   const { id, n } = nextChunk()
   const body = await gzip(JSON.stringify({ session_id: id, chunk: n, started_at: from, ended_at: to, url: location.href, user_id: userId, anonymous_id: anonymousId, events: batch, ...extra }))
   // Too big for one chunk: halve it (the extras go with the first half).
   if (body.length > MAX_BYTES && batch.length > 1) {
     const half = Math.ceil(batch.length / 2)
     await send(batch.slice(0, half), extra, from, to, leaving)
-    await send(batch.slice(half), { requests: [], errors: [], clicks: 0 }, from, to, leaving)
+    await send(batch.slice(half), { requests: [], errors: [], clicks: 0, frustrations: [] }, from, to, leaving)
     return
   }
   if (body.length > MAX_BYTES) return
@@ -78,13 +81,14 @@ async function send(batch: unknown[], extra: { requests: Request[]; errors: type
 async function flush(leaving = false) {
   if (!events.length) return
   const batch = events
-  const extra = { requests, errors, clicks }
+  const extra = { requests, errors, clicks, frustrations }
   const from = started
   events = []
   size = 0
   requests = []
   errors = []
   clicks = 0
+  frustrations = []
   started = Date.now()
   await send(batch, extra, from, Date.now(), leaving)
 }
@@ -92,6 +96,8 @@ async function flush(leaving = false) {
 // ---------- requests: noted, and carrying a trace the backend continues ----------
 
 const originalFetch = window.fetch.bind(window)
+/** Requests started so far, so a click that started one is not dead. */
+let requestCount = 0
 /**
  * The trace a request belongs to. One already set (by the OpenTelemetry web SDK, when it is loaded after this
  * script and so wraps it) is the one recorded; otherwise this script starts one, for origins it may.
@@ -116,6 +122,7 @@ function traceFor(url: string, get: (name: string) => string | null | undefined,
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (url.startsWith(target)) return originalFetch(input, init)
+  requestCount++
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
   const trace = traceFor(url, (h) => headers.get(h), (h, v) => headers.set(h, v))
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
@@ -145,6 +152,7 @@ XMLHttpRequest.prototype.setRequestHeader = function (this: Noted, name: string,
 XMLHttpRequest.prototype.send = function (this: Noted, body?: Document | XMLHttpRequestBodyInit | null) {
   const n = this.__oriel
   if (n) {
+    requestCount++
     const trace = traceFor(n.url, (h) => n.headers.get(h), (h, v) => setHeader.call(this, h, v))
     const at = Date.now()
     this.addEventListener('loadend', () => requests.push({ at, method: n.method, url: n.url, status: this.status, duration_ms: Date.now() - at, trace_id: trace }))
@@ -156,7 +164,49 @@ XMLHttpRequest.prototype.send = function (this: Noted, body?: Document | XMLHttp
 
 addEventListener('error', (e) => errors.push({ at: Date.now(), message: String(e.message || e.error).slice(0, 2000) }))
 addEventListener('unhandledrejection', (e) => errors.push({ at: Date.now(), message: String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason).slice(0, 2000) }))
-addEventListener('click', () => clicks++, { capture: true })
+// ---------- frustration: rage clicks and dead clicks ----------
+
+const recentClicks: Click[] = []
+/** The element's path and, unless text is masked or the element is private, a little of its visible text. */
+function identify(el: Element) {
+  const chain: { tag: string; id?: string; classes: string[] }[] = []
+  for (let e: Element | null = el; e && e !== document.body && chain.length < 4; e = e.parentElement) chain.push({ tag: e.tagName.toLowerCase(), id: e.id || undefined, classes: [...e.classList].filter((c) => /^[a-zA-Z][\w-]{0,30}$/.test(c)) })
+  const private_ = maskText || !!el.closest('.oriel-block, .oriel-mask, input, textarea, select')
+  const text = private_ ? '' : ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
+  return { target: describe(chain), text }
+}
+/** Something happened after a click: the page changed, scrolled, navigated or made a request. */
+let lastChange = 0
+new MutationObserver(() => {
+  lastChange = Date.now()
+}).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+addEventListener('scroll', () => (lastChange = Date.now()), { capture: true, passive: true })
+addEventListener('popstate', () => (lastChange = Date.now()))
+
+addEventListener(
+  'click',
+  (e) => {
+    clicks++
+    const el = e.target instanceof Element ? e.target : null
+    if (!el || el.closest('.oriel-block')) return
+    const at = Date.now()
+    const { target, text } = identify(el)
+    recentClicks.push({ at, x: e.clientX, y: e.clientY, target })
+    if (recentClicks.length > 10) recentClicks.shift()
+    if (isRage(recentClicks)) frustrations.push({ at, kind: 'rage', target, text, url: location.href })
+    // Dead only where a click is expected to do something.
+    const clickable = el.closest('a, button, select, summary, label, input, [role], [onclick]') ?? el
+    const style = getComputedStyle(clickable)
+    if (!looksClickable(clickable.tagName.toLowerCase(), { role: clickable.getAttribute('role'), href: clickable.getAttribute('href'), onclick: clickable.hasAttribute('onclick') || typeof (clickable as HTMLElement).onclick === 'function', type: clickable.getAttribute('type'), cursor: style.cursor })) return
+    const requestsBefore = requestCount
+    const urlBefore = location.href
+    setTimeout(() => {
+      if (lastChange >= at || requestCount !== requestsBefore || location.href !== urlBefore) return
+      frustrations.push({ at, kind: 'dead', target, text, url: urlBefore })
+    }, DEAD_MS)
+  },
+  { capture: true },
+)
 addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void flush(true)
 })

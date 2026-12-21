@@ -146,8 +146,8 @@ const signIn = createRoute({
   validateSearch: z.object({ next: z.string().max(2000).optional().catch(undefined) }),
   component: page(() => import('@/components/signed-in-redirect'), 'SignedInRedirect'),
 })
-const replays = createRoute({ getParentRoute: () => root, path: '/replays', component: page(() => import('@/pages/replays'), 'ReplaysPage'), validateSearch: timeSearch.extend({ person: str, errors: z.boolean().optional().catch(undefined) }) })
-const replay = createRoute({ getParentRoute: () => root, path: '/replays/$id', component: page(() => import('@/pages/replays'), 'ReplayPage') })
+const replays = createRoute({ getParentRoute: () => root, path: '/replays', component: page(() => import('@/pages/replays'), 'ReplaysPage'), validateSearch: timeSearch.extend({ person: str, errors: z.boolean().optional().catch(undefined), frustrated: z.boolean().optional().catch(undefined), view: z.enum(['sessions', 'frustration']).optional().catch(undefined) }) })
+const replay = createRoute({ getParentRoute: () => root, path: '/replays/$id', component: page(() => import('@/pages/replays'), 'ReplayPage'), validateSearch: z.object({ at: str }) })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: page(() => import('@/pages/people'), 'PeoplePage'), validateSearch: timeSearch })
 const person = createRoute({ getParentRoute: () => root, path: '/people/$id', component: page(() => import('@/pages/people'), 'PersonPage'), validateSearch: timeSearch })
 const uptime = createRoute({ getParentRoute: () => root, path: '/uptime', component: page(() => import('@/pages/uptime'), 'UptimePage') })

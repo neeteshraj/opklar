@@ -16,12 +16,12 @@ export class ReplayService extends BaseService<ReplayRepository> {
     this.people = people
   }
 
-  async sessions(project: string, w: Window, o: { person: string; errors: boolean }) {
+  async sessions(project: string, w: Window, o: { person: string; errors: boolean; frustrated: boolean }) {
     // A person's sessions under every id linked to them, as on their timeline.
     const people = o.person ? (await this.people.ids(project, o.person)).ids : []
-    const rows = await this.repo.sessions(project, w, { people, errors: o.errors, limit: 300 })
+    const rows = await this.repo.sessions(project, w, { people, errors: o.errors, frustrated: o.frustrated, limit: 300 })
     const n = (v: unknown) => Number(v) || 0
-    return rows.map((r) => ({ ...r, chunks: n(r.chunks), clicks: n(r.clicks), errors: n(r.errors), requests: n(r.requests), bytes: n(r.bytes), duration_ms: Math.max(0, Date.parse(r.ended_at) - Date.parse(r.started_at)) }))
+    return rows.map((r) => ({ ...r, chunks: n(r.chunks), clicks: n(r.clicks), errors: n(r.errors), requests: n(r.requests), rage_clicks: n(r.rage_clicks), dead_clicks: n(r.dead_clicks), bytes: n(r.bytes), duration_ms: Math.max(0, Date.parse(r.ended_at) - Date.parse(r.started_at)) }))
   }
 
   /** A session's recording: its chunks as stored, which the console unpacks and plays. */
@@ -36,6 +36,10 @@ export class ReplayService extends BaseService<ReplayRepository> {
       chunks.push({ chunk: Number(r.chunk), started_at: r.started_at, payload: r.payload })
     }
     return { session_id: id, chunks, truncated: chunks.length < rows.length }
+  }
+
+  async frustration(project: string, w: Window) {
+    return (await this.repo.frustration(project, w)).map((r) => ({ ...r, n: Number(r.n), sessions: Number(r.sessions) }))
   }
 
   async byTrace(project: string, trace: string) {

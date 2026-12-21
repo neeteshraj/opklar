@@ -14,6 +14,7 @@ const chunk = (o: object = {}) => ({
   requests: [{ at: 1, method: 'POST', url: '/api/pay', status: 500, duration_ms: 120, trace_id: '0af7651916cd43dd8448eb211c80319c' }, { at: 2, method: 'GET', url: '/api/cart', status: 200, duration_ms: 20, trace_id: '0af7651916cd43dd8448eb211c80319c' }],
   errors: [{ at: 3, message: 'TypeError: x is undefined' }],
   clicks: 3,
+  frustrations: [{ at: Date.parse('2026-12-21T10:00:02Z'), kind: 'rage', target: 'form#pay > button.primary', text: 'Pay', url: 'https://shop.example/cart' }, { at: Date.parse('2026-12-21T10:00:04Z'), kind: 'dead', target: 'div.promo', url: 'https://shop.example/cart' }],
   ...o,
 })
 
@@ -24,6 +25,10 @@ test('a chunk becomes a row: counts, unique trace ids, the body kept as sent', (
   assert.equal(r.started_at, '2026-12-21 10:00:00.000')
   assert.deepEqual([r.clicks, r.errors, r.requests], [3, 1, 2])
   assert.deepEqual(r.traces, ['0af7651916cd43dd8448eb211c80319c'])
+  assert.deepEqual([r.rage_clicks, r.dead_clicks], [1, 1])
+  assert.deepEqual(r.frust_target, ['form#pay > button.primary', 'div.promo'])
+  assert.deepEqual(r.frust_text, ['Pay', ''])
+  assert.equal(r.frust_at[0], '2026-12-21 10:00:02.000')
   assert.equal(Buffer.from(r.payload, 'base64').equals(gz), true)
 })
 

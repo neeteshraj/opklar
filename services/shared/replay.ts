@@ -27,6 +27,11 @@ export const chunkSchema = z.object({
     .default([]),
   errors: z.array(z.object({ at: z.number(), message: z.string().max(2000) })).max(1000).default([]),
   clicks: z.number().int().min(0).max(100_000).default(0),
+  /** Rage clicks (quick repeated clicks in one spot) and dead clicks (nothing happened), and on what. */
+  frustrations: z
+    .array(z.object({ at: z.number(), kind: z.enum(['rage', 'dead']), target: z.string().max(300), text: z.string().max(80).default(''), url: z.string().max(2048).default('') }))
+    .max(500)
+    .default([]),
 })
 
 export const replaySchema = z.object({
@@ -43,6 +48,13 @@ export const replaySchema = z.object({
   errors: z.number().int(),
   requests: z.number().int(),
   traces: z.array(traceId),
+  rage_clicks: z.number().int().default(0),
+  dead_clicks: z.number().int().default(0),
+  frust_kind: z.array(z.string()).default([]),
+  frust_target: z.array(z.string()).default([]),
+  frust_text: z.array(z.string()).default([]),
+  frust_url: z.array(z.string()).default([]),
+  frust_at: z.array(z.string()).default([]),
   bytes: z.number().int(),
   payload: z.string(),
 })
@@ -78,6 +90,13 @@ export function toReplayRow(project: string, gz: Buffer, userAgent: string): Rep
     errors: c.errors.length,
     requests: c.requests.length,
     traces: [...new Set(c.requests.map((r) => r.trace_id).filter((t): t is string => !!t))].slice(0, 1000),
+    rage_clicks: c.frustrations.filter((f) => f.kind === 'rage').length,
+    dead_clicks: c.frustrations.filter((f) => f.kind === 'dead').length,
+    frust_kind: c.frustrations.map((f) => f.kind),
+    frust_target: c.frustrations.map((f) => f.target),
+    frust_text: c.frustrations.map((f) => f.text),
+    frust_url: c.frustrations.map((f) => f.url),
+    frust_at: c.frustrations.map((f) => iso(Math.min(f.at, now))),
     bytes: gz.length,
     payload: gz.toString('base64'),
   }

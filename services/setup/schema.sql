@@ -508,3 +508,11 @@ ENGINE = ReplacingMergeTree
 PARTITION BY toDate(started_at)
 ORDER BY (project_id, session_id, chunk)
 TTL toDateTime(started_at) + INTERVAL 30 DAY;
+-- Frustration found in the browser: rage clicks and dead clicks, each with its element, text, page and time.
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS rage_clicks UInt32 DEFAULT 0;
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS dead_clicks UInt32 DEFAULT 0;
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_kind Array(LowCardinality(String));
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_target Array(String);
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_text Array(String);
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_url Array(String);
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_at Array(DateTime64(3, 'UTC'));

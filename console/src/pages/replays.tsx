@@ -13,10 +13,12 @@ import { clock, duration } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-type Session = { session_id: string; started_at: string; ended_at: string; user_id: string; anonymous_id: string; url: string; user_agent: string; chunks: number; clicks: number; errors: number; requests: number; bytes: number; duration_ms: number }
+type Session = { session_id: string; started_at: string; ended_at: string; user_id: string; anonymous_id: string; url: string; user_agent: string; chunks: number; clicks: number; errors: number; requests: number; rage_clicks: number; dead_clicks: number; bytes: number; duration_ms: number }
+type Frustration = { at: number; kind: 'rage' | 'dead'; target: string; text: string; url: string }
+type FrustratedElement = { kind: 'rage' | 'dead'; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
 type Request = { at: number; method: string; url: string; status: number; duration_ms: number; trace_id?: string }
 type PageError = { at: number; message: string }
-type Chunk = { events: { timestamp: number; type: number; data?: { width?: number; height?: number; href?: string } }[]; requests: Request[]; errors: PageError[] }
+type Chunk = { events: { timestamp: number; type: number; data?: { width?: number; height?: number; href?: string } }[]; requests: Request[]; errors: PageError[]; frustrations?: Frustration[] }
 
 /** A path and query, without the site, for lists: "/cart?step=2". */
 function pathOf(url: string) {
@@ -42,7 +44,9 @@ export function ReplaysPage() {
   const range = useTimeRange('24h', '30d')
   const [person, setPerson] = useState(search.person ?? '')
   const errorsOnly = !!search.errors
-  const { data, error, isLoading } = useApi<{ sessions: Session[] }>('/v1/replays', { from: iso(range.from), to: iso(range.to), person: search.person ?? '', errors: String(errorsOnly) })
+  const frustratedOnly = !!search.frustrated
+  const view = search.view ?? 'sessions'
+  const { data, error, isLoading } = useApi<{ sessions: Session[] }>(view === 'sessions' ? '/v1/replays' : null, { from: iso(range.from), to: iso(range.to), person: search.person ?? '', errors: String(errorsOnly), frustrated: String(frustratedOnly) })
   const sessions = data?.sessions ?? []
 
   const columns: Column<Session>[] = [
@@ -63,6 +67,20 @@ export function ReplaysPage() {
     { key: 'clicks', header: 'Clicks', cell: (s) => <span className="num text-muted-foreground">{s.clicks}</span>, sort: (s) => s.clicks, align: 'right', width: '70px' },
     { key: 'requests', header: 'Requests', cell: (s) => <span className="num text-muted-foreground">{s.requests}</span>, sort: (s) => s.requests, align: 'right', width: '90px' },
     { key: 'errors', header: 'Errors', cell: (s) => <span className={cn('num', s.errors ? 'text-error' : 'text-faint')}>{s.errors}</span>, sort: (s) => s.errors, align: 'right', width: '70px' },
+    {
+      key: 'frustration',
+      header: 'Rage · dead',
+      cell: (s) => (
+        <span className="num">
+          <span className={s.rage_clicks ? 'text-warn' : 'text-faint'}>{s.rage_clicks}</span>
+          <span className="text-faint"> · </span>
+          <span className={s.dead_clicks ? 'text-foreground' : 'text-faint'}>{s.dead_clicks}</span>
+        </span>
+      ),
+      sort: (s) => s.rage_clicks * 2 + s.dead_clicks,
+      align: 'right',
+      width: '100px',
+    },
   ]
 
   return (
@@ -72,6 +90,9 @@ export function ReplaysPage() {
       </PageBar>
       <div className="grid gap-4 p-4">
         <div className="flex flex-wrap items-center gap-3">
+          <Segmented label="View" value={view} onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'sessions' ? undefined : v }) })} options={[{ value: 'sessions', label: 'Sessions' }, { value: 'frustration', label: 'Frustration' }]} />
+          {view === 'sessions' && (
+          <>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
@@ -85,7 +106,15 @@ export function ReplaysPage() {
             <Switch on={errorsOnly} onChange={(v) => navigate({ search: (s) => ({ ...s, errors: v || undefined }) })} label="Only sessions with errors" />
             Only sessions with errors
           </label>
+          <label className="flex items-center gap-2 text-[12.5px]">
+            <Switch on={frustratedOnly} onChange={(v) => navigate({ search: (s) => ({ ...s, frustrated: v || undefined }) })} label="Only sessions with rage or dead clicks" />
+            Only rage or dead clicks
+          </label>
+          </>
+          )}
         </div>
+        {view === 'frustration' ? <FrustrationView from={range.from} to={range.to} /> : (
+        <>
         <ErrorBox error={error} />
         <Panel bodyClassName="p-0">
           {isLoading ? (
@@ -104,7 +133,69 @@ export function ReplaysPage() {
             />
           )}
         </Panel>
+        </>
+        )}
       </div>
+    </>
+  )
+}
+
+/** The elements people fought with: rage clicks and dead clicks, most first, each with a replay to watch. */
+function FrustrationView({ from, to }: { from: number; to: number }) {
+  const { data, error, isLoading } = useApi<{ elements: FrustratedElement[] }>('/v1/replays/frustration', { from: iso(from), to: iso(to) })
+  const columns: Column<FrustratedElement>[] = [
+    {
+      key: 'kind',
+      header: 'What',
+      cell: (e) => <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', e.kind === 'rage' ? 'bg-warn/15 text-warn' : 'bg-secondary text-muted-foreground')}>{e.kind === 'rage' ? 'Rage clicks' : 'Dead clicks'}</span>,
+      sort: (e) => e.kind,
+      width: '120px',
+    },
+    {
+      key: 'element',
+      header: 'Element',
+      cell: (e) => (
+        <span className="grid min-w-0">
+          <span className="truncate">{e.text ? `“${e.text}”` : <span className="text-muted-foreground">no text</span>}</span>
+          <span className="num truncate text-[11.5px] text-faint" title={e.target}>{e.target}</span>
+        </span>
+      ),
+    },
+    { key: 'page', header: 'Page', cell: (e) => <span className="num truncate text-muted-foreground">{e.path || '/'}</span>, width: '220px' },
+    { key: 'n', header: 'Clicks', cell: (e) => <span className="num">{e.n}</span>, sort: (e) => e.n, align: 'right', width: '80px' },
+    { key: 'sessions', header: 'Sessions', cell: (e) => <span className="num text-muted-foreground">{e.sessions}</span>, sort: (e) => e.sessions, align: 'right', width: '90px' },
+    { key: 'last', header: 'Last', cell: (e) => <span className="text-muted-foreground">{clock(e.last_at)}</span>, sort: (e) => e.last_at, align: 'right', width: '170px' },
+    {
+      key: 'watch',
+      header: '',
+      cell: (e) => (
+        <Link to="/replays/$id" params={{ id: e.session_id }} search={{ at: e.at }} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground">
+          <Play className="size-3" /> Watch
+        </Link>
+      ),
+      width: '90px',
+    },
+  ]
+  return (
+    <>
+      <ErrorBox error={error} />
+      <Panel bodyClassName="p-0">
+        {isLoading ? (
+          <Loading rows={6} />
+        ) : (
+          <DataTable
+            rows={data?.elements ?? []}
+            columns={columns}
+            rowKey={(e) => `${e.kind}${e.target}${e.path}`}
+            initialSort={{ key: 'n', desc: true }}
+            empty={
+              <Empty icon={<Play className="size-5" />} title="No rage or dead clicks in this period">
+                Rage clicks are three or more quick clicks in one spot; dead clicks are clicks on a button or link after which nothing changes. The replay script finds both as they happen.
+              </Empty>
+            }
+          />
+        )}
+      </Panel>
     </>
   )
 }
@@ -120,8 +211,9 @@ async function unpack(payload: string): Promise<Chunk> {
 
 export function ReplayPage() {
   const { id } = useParams({ from: '/replays/$id' })
+  const { at } = useSearch({ from: '/replays/$id' })
   const { data, error } = useApi<{ chunks: { payload: string }[]; truncated: boolean }>(`/v1/replays/${id}`)
-  const [recording, setRecording] = useState<{ events: Chunk['events']; requests: Request[]; errors: PageError[] } | null>(null)
+  const [recording, setRecording] = useState<{ events: Chunk['events']; requests: Request[]; errors: PageError[]; frustrations: Frustration[] } | null>(null)
   const [unpackError, setUnpackError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -131,7 +223,7 @@ export function ReplayPage() {
       .then((chunks) => {
         if (gone) return
         const events = chunks.flatMap((c) => c.events).sort((a, b) => a.timestamp - b.timestamp)
-        setRecording({ events, requests: chunks.flatMap((c) => c.requests ?? []).sort((a, b) => a.at - b.at), errors: chunks.flatMap((c) => c.errors ?? []).sort((a, b) => a.at - b.at) })
+        setRecording({ events, requests: chunks.flatMap((c) => c.requests ?? []).sort((a, b) => a.at - b.at), errors: chunks.flatMap((c) => c.errors ?? []).sort((a, b) => a.at - b.at), frustrations: chunks.flatMap((c) => c.frustrations ?? []).sort((a, b) => a.at - b.at) })
       })
       .catch((e: Error) => setUnpackError(e.message))
     return () => {
@@ -151,19 +243,19 @@ export function ReplayPage() {
       />
       <div className="p-4">
         <ErrorBox error={error ?? (unpackError ? new Error(unpackError) : null)} />
-        {!recording ? !error && <Loading rows={10} /> : recording.events.length < 2 ? <Empty title="This recording has nothing to play yet" /> : <Player {...recording} truncated={!!data?.truncated} />}
+        {!recording ? !error && <Loading rows={10} /> : recording.events.length < 2 ? <Empty title="This recording has nothing to play yet" /> : <Player {...recording} truncated={!!data?.truncated} startAt={at ? Date.parse(at) : undefined} />}
       </div>
     </>
   )
 }
 
-function Player({ events, requests, errors, truncated }: { events: Chunk['events']; requests: Request[]; errors: PageError[]; truncated: boolean }) {
+function Player({ events, requests, errors, frustrations, truncated, startAt }: { events: Chunk['events']; requests: Request[]; errors: PageError[]; frustrations: Frustration[]; truncated: boolean; startAt?: number }) {
   const stage = useRef<HTMLDivElement>(null)
   const player = useRef<Replayer | null>(null)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState('1')
   const [time, setTime] = useState(0)
-  const [tab, setTab] = useState<'requests' | 'errors'>('requests')
+  const [tab, setTab] = useState<'requests' | 'errors' | 'frustration'>(startAt ? 'frustration' : 'requests')
   const start = events[0]!.timestamp
   const total = events.at(-1)!.timestamp - start
   const meta = useMemo(() => events.find((e) => e.type === 4)?.data, [events])
@@ -189,7 +281,9 @@ function Player({ events, requests, errors, truncated }: { events: Chunk['events
     const observer = new ResizeObserver(fit)
     observer.observe(root)
     r.on('finish', () => setPlaying(false))
-    r.pause(0)
+    // Opened at a moment (from a rage click, say): a second before it, to see what led up to it.
+    const first = events[0]!.timestamp
+    r.pause(startAt ? Math.max(0, startAt - first - 1000) : 0)
     let frame = 0
     const tick = () => {
       setTime(r.getCurrentTime())
@@ -202,7 +296,7 @@ function Player({ events, requests, errors, truncated }: { events: Chunk['events
       r.destroy()
       player.current = null
     }
-  }, [events, meta])
+  }, [events, meta, startAt])
 
   const seek = (offset: number) => {
     const r = player.current
@@ -237,6 +331,9 @@ function Player({ events, requests, errors, truncated }: { events: Chunk['events
             {errors.map((e, i) => (
               <button key={`e${i}`} type="button" title={e.message} aria-label={`Error at ${mmss(e.at - start)}`} onClick={() => seek(e.at - start)} className="absolute top-0 h-2 w-1 -translate-x-1/2 rounded-full bg-error" style={{ left: `${((e.at - start) / total) * 100}%` }} />
             ))}
+            {frustrations.map((f, i) => (
+              <button key={`f${i}`} type="button" title={`${f.kind === 'rage' ? 'Rage clicks' : 'Dead click'}: ${f.text || f.target}`} aria-label={`${f.kind === 'rage' ? 'Rage clicks' : 'Dead click'} at ${mmss(f.at - start)}`} onClick={() => seek(f.at - start - 1000)} className={cn('absolute top-0 h-2 w-1 -translate-x-1/2 rounded-full', f.kind === 'rage' ? 'bg-primary' : 'bg-muted-foreground')} style={{ left: `${((f.at - start) / total) * 100}%` }} />
+            ))}
             {failed.map((r, i) => (
               <button key={`r${i}`} type="button" title={`${r.method} ${r.url} → ${r.status || 'failed'}`} aria-label={`Failed request at ${mmss(r.at - start)}`} onClick={() => seek(r.at - start)} className="absolute top-0 h-2 w-1 -translate-x-1/2 rounded-full bg-warn" style={{ left: `${((r.at - start) / total) * 100}%` }} />
             ))}
@@ -264,7 +361,7 @@ function Player({ events, requests, errors, truncated }: { events: Chunk['events
         </div>
       </div>
       <Panel
-        title={<Segmented label="Show" value={tab} onChange={setTab} options={[{ value: 'requests', label: `Requests ${requests.length}` }, { value: 'errors', label: `Errors ${errors.length}` }]} />}
+        title={<Segmented label="Show" value={tab} onChange={setTab} options={[{ value: 'requests', label: `Requests ${requests.length}` }, { value: 'errors', label: `Errors ${errors.length}` }, { value: 'frustration', label: `Frustration ${frustrations.length}` }]} />}
         bodyClassName="max-h-[70vh] overflow-y-auto p-0"
       >
         {tab === 'requests' ? (
@@ -296,6 +393,22 @@ function Player({ events, requests, errors, truncated }: { events: Chunk['events
             </ul>
           ) : (
             <Empty title="No requests recorded" />
+          )
+        ) : tab === 'frustration' ? (
+          frustrations.length ? (
+            <ul className="divide-y">
+              {frustrations.map((f, i) => (
+                <li key={i} className="grid grid-cols-[44px_minmax(0,1fr)] gap-2 px-3 py-2 text-[12px]">
+                  <button type="button" className="num text-left text-faint hover:text-foreground" onClick={() => seek(f.at - start - 1000)}>{mmss(f.at - start)}</button>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className={cn('font-medium', f.kind === 'rage' ? 'text-warn' : 'text-foreground')}>{f.kind === 'rage' ? 'Rage clicks' : 'Dead click'}{f.text && <span className="font-normal text-muted-foreground"> on “{f.text}”</span>}</span>
+                    <span className="num truncate text-[11px] text-faint" title={f.target}>{f.target}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty title="No rage or dead clicks" />
           )
         ) : errors.length ? (
           <ul className="divide-y">

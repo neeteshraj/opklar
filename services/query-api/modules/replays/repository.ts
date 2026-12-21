@@ -17,8 +17,11 @@ export type SessionRow = {
   clicks: number
   errors: number
   requests: number
+  rage_clicks: number
+  dead_clicks: number
   bytes: number
 }
+export type FrustrationRow = { kind: string; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
 
 @Repository(DB)
 export class ReplayRepository extends BaseRepository {
@@ -27,18 +30,19 @@ export class ReplayRepository extends BaseRepository {
   }
 
   /** Sessions that began in the window, newest first: who, where, how long, and what happened. */
-  sessions(project: string, w: Window, o: { people: string[]; errors: boolean; limit: number }) {
+  sessions(project: string, w: Window, o: { people: string[]; errors: boolean; frustrated: boolean; limit: number }) {
     return this.rows<SessionRow>(
       `SELECT session_id, ${ISO('min(started_at)')} AS started_at, ${ISO('max(ended_at)')} AS ended_at,
               argMaxIf(user_id, chunk, user_id != '') AS user_id, any(anonymous_id) AS anonymous_id, argMin(url, chunk) AS url, any(user_agent) AS user_agent,
-              count() AS chunks, sum(clicks) AS clicks, sum(errors) AS errors, sum(requests) AS requests, sum(bytes) AS bytes
+              count() AS chunks, sum(clicks) AS clicks, sum(errors) AS errors, sum(requests) AS requests,
+              sum(rage_clicks) AS rage_clicks, sum(dead_clicks) AS dead_clicks, sum(bytes) AS bytes
        FROM replay_chunks FINAL
        WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})
          AND (empty({people:Array(String)}) OR user_id IN {people:Array(String)} OR anonymous_id IN {people:Array(String)})
        GROUP BY session_id
-       HAVING NOT {errors:Bool} OR errors > 0
+       HAVING (NOT {errors:Bool} OR errors > 0) AND (NOT {frustrated:Bool} OR rage_clicks + dead_clicks > 0)
        ORDER BY min(started_at) DESC LIMIT {limit:UInt32}`,
-      { project, from: w.from, to: w.to, people: o.people, errors: o.errors, limit: o.limit },
+      { project, from: w.from, to: w.to, people: o.people, errors: o.errors, frustrated: o.frustrated, limit: o.limit },
     )
   }
 
@@ -48,6 +52,23 @@ export class ReplayRepository extends BaseRepository {
       `SELECT chunk, ${ISO('started_at')} AS started_at, bytes, payload FROM replay_chunks FINAL
        WHERE project_id = {project:String} AND session_id = {session:String} ORDER BY chunk LIMIT 2000`,
       { project, session },
+    )
+  }
+
+  /**
+   * The elements people fought with most: per element and page, how many rage or dead clicks, in how many
+   * sessions, and the latest one to watch.
+   */
+  frustration(project: string, w: Window) {
+    return this.rows<FrustrationRow>(
+      `SELECT f_kind AS kind, f_target AS target, any(f_text) AS text, path(f_url) AS path, count() AS n, uniqExact(session_id) AS sessions,
+              ${ISO('max(f_at)')} AS last_at, argMax(session_id, f_at) AS session_id, ${ISO('max(f_at)')} AS at
+       FROM replay_chunks FINAL
+       ARRAY JOIN frust_kind AS f_kind, frust_target AS f_target, frust_text AS f_text, frust_url AS f_url, frust_at AS f_at
+       WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})
+       GROUP BY kind, target, path
+       ORDER BY n DESC LIMIT 100`,
+      { project, from: w.from, to: w.to },
     )
   }
 
