@@ -46,7 +46,8 @@ function Usage({ used, total, format, wide }: { used: number | null; total: numb
   if (used === null) return <span className="text-faint">–</span>
   const ratio = total ? used / total : null
   return (
-    <span className={cn('inline-grid items-center gap-x-2', wide ? 'w-56 grid-cols-[1fr_auto]' : 'w-40 grid-cols-[1fr_auto]')}>
+    // The bar keeps its width; the figures take what they need, so a long one never squeezes the bar away.
+    <span className={cn('inline-grid items-center gap-x-2', wide ? 'grid-cols-[120px_auto]' : 'grid-cols-[72px_auto]')}>
       <span className="h-1.5 overflow-hidden rounded-full bg-secondary">
         {ratio !== null && <span className="block h-full rounded-full" style={{ width: `${Math.min(100, ratio * 100)}%`, background: ratioTone(ratio) }} />}
       </span>

@@ -6,7 +6,7 @@ import { download, toJson } from '@/lib/dashboard-json'
 import { type CSSProperties, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { panelId } from '@/components/add-to-dashboard'
-import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName } from '@/components/kit'
+import { Empty, ErrorBox, Loading, Panel, Segmented, ServiceName } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TEMPLATES } from '@/lib/dashboard-templates'
 import { iso } from '@/lib/time'
@@ -88,29 +88,27 @@ export function DashboardsPage() {
           </div>
         </section>
         )}
-        <Panel bodyClassName="p-1">
-          {list.isLoading ? (
-            <Loading />
-          ) : (
-            <DataTable
-              rows={list.data?.dashboards ?? []}
-              rowKey={(d) => d.id}
-              onRowClick={(d) => navigate({ to: '/dashboards/$id', params: { id: d.id }, search: { range: search.range } })}
-              initialSort={{ key: 'title', desc: false }}
-              empty={
-                <Empty icon={<LayoutDashboard className="size-5" />} title="No dashboards yet">
-                  {canEdit ? 'Start from a template above, create an empty one, or use Add to dashboard on any chart.' : 'Editors and admins of this project can create them.'}
-                </Empty>
-              }
-              columns={[
-                { key: 'title', header: 'Dashboard', cell: (d) => <span className="font-medium">{d.title}</span>, sort: (d) => d.title.toLowerCase() },
-                { key: 'description', header: 'Description', cell: (d) => <span className="text-muted-foreground">{d.description || '–'}</span> },
-                { key: 'panels', header: 'Panels', align: 'right', cell: (d) => d.panels, sort: (d) => d.panels },
-                { key: 'updated', header: 'Updated', align: 'right', cell: (d) => <span className="text-muted-foreground">{ago(d.updated_at)}</span>, sort: (d) => d.updated_at },
-              ]}
-            />
-          )}
-        </Panel>
+        {list.isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy aria-label="Loading dashboards">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="placeholder h-[230px] rounded-lg" />
+            ))}
+          </div>
+        ) : (list.data?.dashboards.length ?? 0) === 0 ? (
+          <Panel>
+            <Empty icon={<LayoutDashboard className="size-5" />} title="No dashboards yet">
+              {canEdit ? 'Start from a template above, create an empty one, or use Add to dashboard on any chart.' : 'Editors and admins of this project can create them.'}
+            </Empty>
+          </Panel>
+        ) : (
+          <section aria-label="Dashboards" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {[...(list.data?.dashboards ?? [])]
+              .sort((x, y) => x.title.localeCompare(y.title))
+              .map((d) => (
+                <DashboardCard key={d.id} dashboard={d} range={search.range} />
+              ))}
+          </section>
+        )}
       </div>
     </>
   )
@@ -499,3 +497,56 @@ function PanelEditor({
   )
 }
 
+
+/** A dashboard as a card: a miniature of its panels as they are laid out, its name and what it is for. */
+function DashboardCard({ dashboard: d, range }: { dashboard: DashboardSummary; range?: string }) {
+  const full = useApi<Dashboard>(`/v1/dashboards/${d.id}`, {}, { staleTime: 60_000 })
+  return (
+    <Link
+      to="/dashboards/$id"
+      params={{ id: d.id }}
+      search={{ range } as never}
+      className="group flex flex-col overflow-hidden rounded-lg border bg-card outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="h-[132px] overflow-hidden border-b bg-panel p-3" aria-hidden>
+        {full.data ? <Miniature panels={full.data.panels} /> : <div className="placeholder h-full rounded-md" />}
+      </div>
+      <div className="flex flex-1 flex-col gap-1 p-3.5">
+        <span className="text-[13.5px] font-medium group-hover:text-primary">{d.title}</span>
+        <span className="line-clamp-2 text-[12px] text-muted-foreground">{d.description || 'No description.'}</span>
+        <span className="num mt-auto pt-2 text-[11px] text-faint">
+          {d.panels} panel{d.panels === 1 ? '' : 's'} · updated {ago(d.updated_at)}
+        </span>
+      </div>
+    </Link>
+  )
+}
+
+// Curves for the miniature's line panels: a few shapes, picked by position so the picture stays put.
+const CURVES = ['M0 14 C 8 12, 14 6, 22 9 S 36 4, 44 7 S 56 11, 64 5', 'M0 10 C 10 12, 16 4, 26 8 S 40 13, 48 6 S 58 3, 64 8', 'M0 6 C 12 8, 18 13, 28 10 S 42 4, 50 9 S 58 12, 64 10']
+
+function Miniature({ panels }: { panels: DashboardPanel[] }) {
+  if (panels.length === 0) return <div className="grid h-full place-items-center text-[11px] text-faint">empty</div>
+  return (
+    <div className="grid grid-cols-12 gap-1.5">
+      {panels.slice(0, 9).map((p, i) => (
+        <div key={p.id} className="rounded-[4px] border bg-card p-1.5" style={{ gridColumn: `span ${p.width} / span ${p.width}` }}>
+          <div className="mb-1 h-[3px] w-1/2 rounded-full bg-foreground/15" />
+          {p.view === 'stat' ? (
+            <div className="h-[18px] w-2/3 rounded-[2px] bg-foreground/25" />
+          ) : p.view === 'table' ? (
+            <div className="grid gap-[3px] pt-0.5">
+              {[0, 1, 2, 3].map((r) => (
+                <div key={r} className="h-[3px] rounded-full bg-foreground/12" style={{ width: `${90 - r * 12}%` }} />
+              ))}
+            </div>
+          ) : (
+            <svg viewBox="0 0 64 16" preserveAspectRatio="none" className="h-[22px] w-full">
+              <path d={CURVES[i % CURVES.length]} fill="none" stroke={`var(--s${(i % 5) + 1})`} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}

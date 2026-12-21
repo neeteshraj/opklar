@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearch } from '@tanstack/react-router'
-import { KeyRound, Plus, ShieldCheck, Trash2 } from '@/components/icons'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { DataTable, Empty, Panel, Segmented } from '@/components/kit'
+import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
 import { CodeBlock, Endpoint, Secret } from '@/components/setup'
@@ -12,7 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api, useApi } from '@/lib/api'
-import { ago } from '@/lib/format'
+import { ago, compact } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
@@ -22,8 +23,39 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'account' | 'projects'
+const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
+  {
+    group: 'This project',
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutGrid },
+      { id: 'connect', label: 'Connect data', icon: Plug },
+      { id: 'keys', label: 'API keys', icon: KeyRound },
+      { id: 'members', label: 'Members', icon: Users },
+      { id: 'roles', label: 'Roles and access', icon: ShieldCheck },
+    ],
+  },
+  {
+    group: 'You',
+    items: [
+      { id: 'account', label: 'Account', icon: UserRound },
+      { id: 'projects', label: 'Your projects', icon: FolderKanban },
+    ],
+  },
+]
+const HEADINGS: Record<Section, [string, string]> = {
+  overview: ['Overview', 'This project at a glance: who is in it, how data gets in, and what arrived today.'],
+  connect: ['Connect data', 'Where your services send telemetry, and how, in the language they are written in.'],
+  keys: ['API keys', 'Ingest keys send telemetry and can ship inside apps. Query keys read data and must stay private.'],
+  members: ['Members', 'Everyone here reads everything in the project; their role says what else they may change.'],
+  roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
+  account: ['Account', 'You, as you sign in, wherever you are signed in.'],
+  projects: ['Your projects', 'Each project keeps its own data, keys, dashboards, alerts and team.'],
+}
+
 export function SettingsPage() {
   const search = useSearch({ from: '/settings' })
+  const navigate = useNavigate({ from: '/settings' })
   welcomeKeys ??= search.welcome ? takeFreshKeys() : []
   const project = useCurrentProject()
   const canKeys = useCan('keys:manage')
@@ -31,22 +63,127 @@ export function SettingsPage() {
   const canRoles = useCan('roles:manage')
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<Config>('/v1/auth/config') })
   const ingestKey = welcomeKeys.find((k) => k.scope === 'ingest')?.key
+  const self = project?.kind === 'self'
+  const section: Section = search.section ?? (welcomeKeys.length ? 'connect' : 'overview')
+  const go = (id: Section) => navigate({ search: (s) => ({ ...s, section: id }), replace: true })
+  const [title, lead] = HEADINGS[section]
 
   return (
     <>
       <PageBar title="Settings" />
-      <div className="mx-auto grid max-w-5xl gap-4 p-4">
-        {welcomeKeys.length > 0 && <Welcome keys={welcomeKeys} />}
-        <Panel title="Connect your app" bodyClassName="grid gap-4 p-4">
-          <Connect config={config.data} ingestKey={ingestKey} />
-        </Panel>
-        {project && <Keys projectId={project.id} admin={canKeys && project.kind !== 'self'} />}
-        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
-        {project && project.kind !== 'self' && <Roles projectId={project.id} editable={canRoles} />}
-        <Projects />
-        <AccountSection />
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="lg:sticky lg:top-16 lg:self-start">
+          <div className="mb-5 grid gap-1 px-2">
+            <span className="truncate text-[14px] font-semibold tracking-[-0.01em]">{project?.name ?? 'No project'}</span>
+            <span className="text-[12px] text-muted-foreground">{project?.role ? `You are ${/^[aeiou]/i.test(project.role) ? 'an' : 'a'} ${project.role}` : self ? 'Oriel\u2019s own telemetry' : ''}</span>
+          </div>
+          {SECTIONS.map((g) => (
+            <div key={g.group} className="mb-5">
+              <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>
+              {g.items
+                .filter((i) => !(self && (i.id === 'members' || i.id === 'roles')))
+                .map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    aria-current={section === i.id ? 'page' : undefined}
+                    onClick={() => go(i.id)}
+                    className={cn('flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground', section === i.id && 'bg-secondary font-medium text-foreground')}
+                  >
+                    <i.icon className={cn('size-4 text-faint', section === i.id && 'text-primary')} />
+                    {i.label}
+                  </button>
+                ))}
+            </div>
+          ))}
+          <Link to="/preferences" className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <SlidersHorizontal className="size-4 text-faint" />
+            Preferences
+          </Link>
+        </nav>
+        <section aria-labelledby="settings-title" className="grid min-w-0 content-start gap-5">
+          <header className="grid gap-1.5 border-b pb-5">
+            <h2 id="settings-title" className="text-[22px] font-semibold tracking-[-0.02em]">{title}</h2>
+            <p className="max-w-2xl text-[13px] text-muted-foreground">{lead}</p>
+          </header>
+          {welcomeKeys.length > 0 && section === 'connect' && <Welcome keys={welcomeKeys} />}
+          {section === 'overview' && project && <Overview projectId={project.id} self={self} onGo={go} />}
+          {section === 'connect' && (
+            <Panel bodyClassName="grid gap-4 p-5">
+              <Connect config={config.data} ingestKey={ingestKey} />
+              <Link to="/welcome" className="text-[12.5px] text-primary hover:underline">Guides for Kubernetes, hosts, log files and more, with live checking that data arrives →</Link>
+            </Panel>
+          )}
+          {section === 'keys' && project && <Keys projectId={project.id} admin={canKeys && !self} />}
+          {section === 'members' && project && !self && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
+          {section === 'roles' && project && !self && <Roles projectId={project.id} editable={canRoles} />}
+          {section === 'account' && <AccountSection />}
+          {section === 'projects' && <Projects />}
+        </section>
       </div>
     </>
+  )
+}
+
+type Usage = { days: { spans: number; logs: number; metric_points: number; events: number }[] }
+
+/** The landing section: the project's name and id, its people and keys, and what it received today. */
+function Overview({ projectId, self, onGo }: { projectId: string; self: boolean; onGo: (s: Section) => void }) {
+  const project = useCurrentProject()
+  const usage = useApi<Usage>('/v1/usage', { days: 1 })
+  const members = useApi<{ members: unknown[] }>(self ? null : `/v1/projects/${projectId}/members`)
+  const keys = useApi<{ keys: unknown[] }>(`/v1/projects/${projectId}/keys`)
+  const today = usage.data?.days.at(-1)
+  const figures = [
+    { label: 'Spans today', value: today?.spans },
+    { label: 'Logs today', value: today?.logs },
+    { label: 'Metric points today', value: today?.metric_points },
+    { label: 'Events today', value: today?.events },
+  ]
+  return (
+    <div className="grid gap-5">
+      <Panel bodyClassName="grid gap-px overflow-hidden rounded-[inherit] bg-border sm:grid-cols-3">
+        <Fact label="Project">{project?.name}</Fact>
+        <Fact label="Project id">
+          <span className="flex items-center gap-1">
+            <span className="num truncate text-[12.5px]">{projectId}</span>
+            <CopyButton value={projectId} label="project id" />
+          </span>
+        </Fact>
+        <Fact label="Created">{project ? ago(project.created_at) : ''}</Fact>
+      </Panel>
+      <StatStrip loading={usage.isLoading}>
+        {figures.map((f) => (
+          <Stat key={f.label} label={f.label} value={compact(f.value ?? 0)} />
+        ))}
+      </StatStrip>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Shortcut title="Connect data" detail="Endpoints and guides for every language and platform." onClick={() => onGo('connect')} />
+        <Shortcut title="API keys" detail={keys.data ? `${keys.data.keys.length} key${keys.data.keys.length === 1 ? '' : 's'} in use.` : 'Create and revoke keys.'} onClick={() => onGo('keys')} />
+        {!self && <Shortcut title="Members" detail={members.data ? `${members.data.members.length} ${members.data.members.length === 1 ? 'person' : 'people'} in this project.` : 'Invite people with a role.'} onClick={() => onGo('members')} />}
+      </div>
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 gap-1 bg-card px-4 py-3">
+      <span className="text-[11.5px] text-muted-foreground">{label}</span>
+      <span className="truncate text-[13.5px] font-medium">{children}</span>
+    </div>
+  )
+}
+
+function Shortcut({ title, detail, onClick }: { title: string; detail: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="group grid gap-1 rounded-lg border bg-card p-4 text-left transition-colors hover:border-input">
+      <span className="flex items-center justify-between text-[13.5px] font-medium">
+        {title}
+        <ArrowRight className="size-3.5 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+      </span>
+      <span className="text-[12.5px] text-muted-foreground">{detail}</span>
+    </button>
   )
 }
 
@@ -155,12 +292,7 @@ function Keys({ projectId, admin }: { projectId: string; admin: boolean }) {
 
   return (
     <Panel
-      title={
-        <span className="inline-flex items-center gap-2">
-          <KeyRound className="size-3.5 text-faint" />
-          API keys
-        </span>
-      }
+      title={<span className="text-muted-foreground">{keys.data ? `${keys.data.keys.length} key${keys.data.keys.length === 1 ? '' : 's'}` : 'Keys'}</span>}
       actions={
         admin && (
           <Button size="sm" variant="outline" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px]" onClick={() => setCreating(true)}>
@@ -295,10 +427,7 @@ function Roles({ projectId, editable }: { projectId: string; editable: boolean }
     refresh()
   }
   return (
-    <Panel title="Roles" bodyClassName="grid gap-3 p-4">
-      <p className="text-[12.5px] text-muted-foreground">
-        Every member reads everything in the project. A role says what else they may change. Admin always allows everything, so the project can never lock itself out.
-      </p>
+    <Panel bodyClassName="grid gap-3 p-4">
       <div className="scrollbar-thin overflow-x-auto rounded-md border">
         <table className="w-full text-[12.5px]">
           <thead>
@@ -412,10 +541,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
     )
   const pending = invites.data?.invites ?? []
   return (
-    <Panel title="Members" bodyClassName="grid gap-3 p-4">
-      <p className="text-[12.5px] text-muted-foreground">
-        Everyone here sees {projectName}'s data; what else each person may do comes from their role, below.
-      </p>
+    <Panel bodyClassName="grid gap-3 p-4">
       <ul className="divide-y rounded-md border text-[12.5px]">
         {(members.data?.members ?? []).map((m) => (
           <li key={m.id} className="flex items-center gap-3 px-3 py-2">
@@ -547,7 +673,7 @@ function Projects() {
   const [newName, setNewName] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['account'] })
   return (
-    <Panel title="Projects" bodyClassName="grid gap-4 p-4">
+    <Panel bodyClassName="grid gap-4 p-4">
       <p className="text-[12.5px] text-muted-foreground">
         A project keeps its data, dashboards, alerts and keys apart from every other. Use one per product or environment. You are in <strong className="text-foreground">{current?.name}</strong>.
       </p>
@@ -601,7 +727,7 @@ function AccountSection() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   return (
-    <Panel title="Account" bodyClassName="grid gap-4 p-4 sm:grid-cols-2">
+    <Panel bodyClassName="grid gap-4 p-4 sm:grid-cols-2">
       <Row label="Signed in as">
         <p className="text-[13px]">
           {account.data?.user.name} <span className="text-muted-foreground">· {account.data?.user.email}</span>

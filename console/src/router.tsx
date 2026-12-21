@@ -117,7 +117,7 @@ export const retentionRoute = createRoute({
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: page(() => import('@/pages/live'), 'LivePage'), validateSearch: z.object({ event: str }) })
 const welcome = createRoute({ getParentRoute: () => root, path: '/welcome', component: page(() => import('@/pages/welcome'), 'WelcomePage') })
 const preferences = createRoute({ getParentRoute: () => root, path: '/preferences', component: page(() => import('@/pages/preferences'), 'PreferencesPage') })
-const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: page(() => import('@/pages/settings'), 'SettingsPage'), validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined) }) })
+const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: page(() => import('@/pages/settings'), 'SettingsPage'), validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined), section: z.enum(['overview', 'connect', 'keys', 'members', 'roles', 'account', 'projects']).optional().catch(undefined) }) })
 const datastore = createRoute({ getParentRoute: () => root, path: '/datastores/$target', component: page(() => import('@/pages/external'), 'DatastorePage'), validateSearch: timeSearch })
 const infrastructure = createRoute({
   getParentRoute: () => root,
