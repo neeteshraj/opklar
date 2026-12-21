@@ -1,7 +1,7 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { TimeSeries } from '@/components/chart'
-import { Gauge } from '@/components/icons'
+import { BellRing, Gauge } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -35,7 +35,7 @@ function show(metric: MetricName, v: number | null | undefined) {
   return v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)} s` : `${Math.round(v)} ms`
 }
 
-function Card({ m }: { m: Metric }) {
+function Card({ m, device }: { m: Metric; device: '' | 'mobile' | 'tablet' | 'desktop' }) {
   const ni = m.good !== null && m.poor !== null ? Math.max(0, 1 - m.good - m.poor) : null
   const change = m.p75 !== null && m.previous ? (m.p75 - m.previous) / m.previous : null
   return (
@@ -68,6 +68,13 @@ function Card({ m }: { m: Metric }) {
       <span className="text-[11.5px] text-muted-foreground">
         {ABOUT[m.metric].what}. Good up to {show(m.metric, m.thresholds[0])}, poor past {show(m.metric, m.thresholds[1])}.
       </span>
+      <Link
+        to="/alerts"
+        search={{ create: true, name: `${m.metric} is poor${device ? ` on ${device}` : ''}`, query: { source: 'vitals', metric: m.metric, stat: 'p75', ...(device ? { device } : {}) } }}
+        className="mt-auto inline-flex w-fit items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+      >
+        <BellRing className="size-3" /> Alert when it gets worse
+      </Link>
     </div>
   )
 }
@@ -77,7 +84,7 @@ export function WebVitalsPage() {
   const navigate = useNavigate({ from: '/web-vitals' })
   const range = useTimeRange('24h', '90d')
   const [metric, setMetric] = useState<MetricName>('LCP')
-  const device = search.device ?? ''
+  const device: '' | 'mobile' | 'tablet' | 'desktop' = search.device ?? ''
   const host = search.host ?? ''
   const { data, error, isLoading } = useApi<Overview>('/v1/web-vitals', { from: iso(range.from), to: iso(range.to), device, host })
   const metrics = data ? ORDER.map((m) => data.metrics.find((x) => x.metric === m)!) : []
@@ -136,7 +143,7 @@ export function WebVitalsPage() {
           <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {metrics.map((m) => (
-                <Card key={m.metric} m={m} />
+                <Card key={m.metric} m={m} device={device} />
               ))}
             </div>
             <Panel

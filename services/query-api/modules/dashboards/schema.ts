@@ -43,7 +43,18 @@ const exceptionQuerySchema = z.object({
   origin: z.boolean().optional(),
   group_by: z.enum(['service', 'type', 'group']).optional(),
 })
-export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema])
+/** Core Web Vitals from real visits; the same fields /v1/web-vitals/series takes. */
+export const vitalsQuerySchema = z.object({
+  source: z.literal('vitals'),
+  metric: z.enum(['LCP', 'INP', 'CLS', 'FCP', 'TTFB']),
+  /** A percentile of visits, or the share of visits rated poor. */
+  stat: z.enum(['p50', 'p75', 'p90', 'poor_share']).default('p75'),
+  page: z.string().max(500).optional(),
+  device: z.enum(['mobile', 'tablet', 'desktop']).optional(),
+  host: z.string().max(253).optional(),
+  group_by: z.enum(['page', 'device']).optional(),
+})
+export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema, vitalsQuerySchema])
 export const panelSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   title: z.string().max(200),
@@ -76,3 +87,4 @@ export type Variable = z.infer<typeof variableSchema>
 export type DashboardSpec = z.infer<typeof dashboardSchema>
 export type Panel = z.infer<typeof panelSchema>
 export type PanelQuery = z.infer<typeof panelQuerySchema>
+export type VitalsQuery = z.infer<typeof vitalsQuerySchema>

@@ -237,7 +237,17 @@ export type ExceptionPanelQuery = {
   origin?: boolean
   group_by?: 'service' | 'type' | 'group'
 }
-export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery
+export type VitalsMetric = 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB'
+export type VitalsPanelQuery = {
+  source: 'vitals'
+  metric: VitalsMetric
+  stat?: 'p50' | 'p75' | 'p90' | 'poor_share'
+  page?: string
+  device?: 'mobile' | 'tablet' | 'desktop'
+  host?: string
+  group_by?: 'page' | 'device'
+}
+export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }

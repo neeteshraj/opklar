@@ -411,6 +411,8 @@ const ALL = '__all'
  * filter, so only the service narrows them.
  */
 function narrow(q: PanelQuery, service: string | undefined, filters: { key: string; value: string }[]): PanelQuery {
+  // Web vitals come from browsers, not services: a dashboard's service and attribute filters do not apply.
+  if (q.source === 'vitals') return q
   let out = q
   const services = [service, ...filters.filter((f) => f.key === 'service' || f.key === 'service.name').map((f) => f.value)].filter(Boolean) as string[]
   if (services.length) {

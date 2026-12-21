@@ -3,6 +3,7 @@ import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
 import { Repository } from '../../../shared/di.ts'
+import type { VitalsQuery } from '../dashboards/schema.ts'
 
 const FROM = `FROM raw_events
   WHERE project_id = {project:String} AND event_name = '$web_vital'
@@ -46,6 +47,18 @@ export class VitalsRepository extends BaseRepository {
       `SELECT toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS t, ${METRIC} AS metric, quantile(0.75)(${VALUE}) AS p75, count() AS n
        ${FROM} GROUP BY t, metric ORDER BY t`,
       { ...params(f), step },
+    )
+  }
+
+  /** One metric over time, by page or device or not at all: a percentile of visits, or the share rated poor. */
+  seriesOf(project: string, q: VitalsQuery, w: Window, step: number) {
+    const stat = q.stat === 'poor_share' ? `countIf(${RATING} = 'poor') / count()` : `quantile(${{ p50: 0.5, p75: 0.75, p90: 0.9 }[q.stat]})(${VALUE})`
+    const group = q.group_by === 'page' ? `JSONExtractString(properties, 'page')` : q.group_by === 'device' ? `JSONExtractString(properties, 'device')` : `''`
+    return this.rows<{ bucket: number; label: string; v: number; n: number }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, ${group} AS label, ${stat} AS v, count() AS n
+       ${FROM} AND ${METRIC} = {metric:String} AND ({page:String} = '' OR JSONExtractString(properties, 'page') = {page:String})
+       GROUP BY bucket, label ORDER BY bucket`,
+      { project, from: w.from, to: w.to, device: q.device ?? '', host: q.host ?? '', metric: q.metric, page: q.page ?? '', step },
     )
   }
 

@@ -18,6 +18,7 @@ function requestOf(q: AnyQuery): { path: string; params: Params } {
   if (isMetric(q)) return { path: `/v1/metrics/${encodeURIComponent(q.metric)}/query`, params: { agg: q.agg, group_by: q.group_by, where: q.where, service: 'service' in q ? q.service : undefined } }
   if (q.source === 'traces') return { path: '/v1/traces/series', params: { measure: q.measure, service: q.service, operation: q.operation, group_by: q.group_by, kind: q.kind, where: q.where, step: q.step } }
   if (q.source === 'logs') return { path: '/v1/logs/series', params: { measure: q.measure, service: q.service, level: q.level, q: q.q, group_by: q.group_by, where: q.where } }
+  if (q.source === 'vitals') return { path: '/v1/web-vitals/series', params: { metric: q.metric, stat: q.stat, page: q.page, device: q.device, host: q.host, group_by: q.group_by } }
   return { path: '/v1/exceptions/series', params: { measure: q.measure, service: q.service, type: q.type, fingerprint: q.fingerprint, origin: q.origin, group_by: q.group_by } }
 }
 
@@ -26,6 +27,7 @@ const MEASURE_LABEL: Record<string, string> = { rate: 'requests/s', errors: 'err
 export function queryLabel(q: AnyQuery) {
   if (isMetric(q)) return q.metric
   if (q.source === 'traces') return `${MEASURE_LABEL[q.measure] ?? `${q.measure} latency`}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.operation ? ` · ${q.operation}` : ''}`
+  if (q.source === 'vitals') return `${q.stat === 'poor_share' ? `poor ${q.metric} visits` : `${q.stat ?? 'p75'} ${q.metric}`}${q.page ? ` · ${q.page}` : ''}${q.device ? ` · ${q.device}` : ''}`
   if (q.source === 'exceptions')
     return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${q.type ? ` · ${q.type}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.origin ? ' · where they started' : ''}`
   return `${q.measure === 'rate' ? 'logs/s' : 'logs'}${q.level?.length ? ` · ${q.level.join(', ')}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.q ? ` · "${q.q}"` : ''}`

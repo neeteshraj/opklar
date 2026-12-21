@@ -8,6 +8,7 @@ import { ExceptionService } from '../exceptions/service.ts'
 import { LogService } from '../logs/service.ts'
 import { MetricService } from '../metrics/service.ts'
 import { TraceService } from '../traces/service.ts'
+import { VitalsService } from '../vitals/service.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from './oncall.ts'
@@ -35,26 +36,29 @@ function describe(q: PanelQuery, agg: string) {
   if (q.source === 'metrics') return `${q.agg ?? agg} of ${q.metric}`
   if (q.source === 'traces') return `${TRACE_WHAT[q.measure]}${of(q.service)}${q.operation ? ` ${q.operation}` : ''}`
   if (q.source === 'exceptions') return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${describeScope(q)}`
+  if (q.source === 'vitals') return `${q.stat === 'poor_share' ? `share of visits with poor ${q.metric}` : `${q.stat} ${q.metric}`}${q.page ? ` of ${q.page}` : ''}${q.device ? ` on ${q.device}` : ''}${q.host ? ` at ${q.host}` : ''}`
   const levels = q.level?.length ? `${q.level.join('/')} ` : ''
   return `${levels}${q.measure === 'rate' ? 'logs/s' : 'logs'}${of(q.service)}${q.q ? ` containing "${q.q}"` : ''}`
 }
 const RANK = { firing: 0, nodata: 1, ok: 2 } as const
 
-@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier)
+@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier, VitalsService)
 export class AlertService extends BaseService<AlertRepository> {
   private readonly metrics: MetricService
   private readonly traces: TraceService
   private readonly logs: LogService
   private readonly exceptions: ExceptionService
   private readonly notifier: Notifier
+  private readonly vitals: VitalsService
 
-  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier) {
+  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier, vitals: VitalsService) {
     super(repo)
     this.metrics = metrics
     this.traces = traces
     this.logs = logs
     this.exceptions = exceptions
     this.notifier = notifier
+    this.vitals = vitals
   }
 
   /** The rule's query as series over [from, to], whatever its source: each answers in the same shape. */
@@ -64,6 +68,7 @@ export class AlertService extends BaseService<AlertRepository> {
     // Traces come from the per-minute rollup: a minute is their finest step.
     if (q.source === 'traces') return this.traces.series(project, { ...q, kind: q.kind ?? 'entry', step: Math.max(60, step) }, window)
     if (q.source === 'logs') return this.logs.series(project, { ...q, from, to, step })
+    if (q.source === 'vitals') return this.vitals.series(project, q, window, Math.max(60, step))
     return this.exceptions.series(project, { ...q, step }, window)
   }
 

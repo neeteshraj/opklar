@@ -53,6 +53,7 @@ function formatOf(q: PanelQuery, metricUnit?: string) {
   if (q.source === 'metrics') return metricFormat(metricUnit ?? '', q.agg ?? '')
   if (q.source === 'traces') return metricFormat(TRACE_UNITS[q.measure] ?? 'ms', q.measure)
   if (q.source === 'exceptions') return metricFormat(q.measure === 'rate' ? '{exception}/s' : '{exception}', q.measure)
+  if (q.source === 'vitals') return metricFormat(q.stat === 'poor_share' || q.metric === 'CLS' ? '1' : 'ms', q.stat ?? 'p75')
   return metricFormat(q.measure === 'rate' ? '{log}/s' : '{log}', q.measure)
 }
 
@@ -411,6 +412,7 @@ function thresholdUnit(q: PanelQuery, metricUnit: string | undefined, reduce?: s
   // UCUM annotations name what is counted: {connection} -> connections.
   if (q.source === 'metrics') return metricUnit?.replace(/^\{(.+)\}$/, '$1s')
   if (q.source === 'traces') return q.measure === 'error_rate' ? 'a fraction: 0.05 is 5%' : q.measure.startsWith('p') ? 'ms' : 'per second'
+  if (q.source === 'vitals') return q.stat === 'poor_share' ? 'a fraction of visits: 0.25 is 25%' : q.metric === 'CLS' ? 'a score: 0.1 is good' : 'ms'
   if (q.measure === 'rate') return 'per second'
   const what = q.source === 'logs' ? 'logs' : 'exceptions'
   return reduce === 'sum' ? `${what} in the window` : `${what} per bucket`

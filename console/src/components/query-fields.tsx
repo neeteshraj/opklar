@@ -1,7 +1,7 @@
 // The fields that define a query, for each source: a metric, a trace measure, or a count of logs. Used by
 // dashboard panels and alert rules, which hold the same queries.
 import { ChevronDown } from '@/components/icons'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useId, useState } from 'react'
 import { Segmented, WhereChips } from '@/components/kit'
 import { GroupBy } from '@/components/metric-chart'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   type ExceptionPanelQuery,
+  type VitalsPanelQuery,
   type LogFacets,
   type LogPanelQuery,
   type MetricInfo,
@@ -29,6 +30,7 @@ export const SOURCES: { value: PanelQuery['source']; label: string }[] = [
   { value: 'traces', label: 'Traces' },
   { value: 'logs', label: 'Logs' },
   { value: 'exceptions', label: 'Exceptions' },
+  { value: 'vitals', label: 'Web vitals' },
 ]
 /** What a panel starts with when its source is picked. */
 export const START: Record<PanelQuery['source'], PanelQuery> = {
@@ -36,6 +38,7 @@ export const START: Record<PanelQuery['source'], PanelQuery> = {
   traces: { source: 'traces', measure: 'p95', group_by: 'service' },
   logs: { source: 'logs', measure: 'count', group_by: 'level' },
   exceptions: { source: 'exceptions', measure: 'count', group_by: 'type' },
+  vitals: { source: 'vitals', metric: 'LCP', stat: 'p75' },
 }
 
 /** Whether a query is complete enough to run: a metric needs its name and aggregation. */
@@ -57,6 +60,7 @@ export function QueryEditor({
       {query.source === 'traces' && <TraceFields query={query} range={range} onChange={onChange} />}
       {query.source === 'logs' && <LogFields query={query} range={range} onChange={onChange} />}
       {query.source === 'exceptions' && <ExceptionFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'vitals' && <VitalsFields query={query} range={range} onChange={onChange} />}
     </>
   )
 }
@@ -285,5 +289,68 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span className="text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{label}</span>
       {children}
     </div>
+  )
+}
+
+function VitalsFields({ query: q, range, onChange }: FieldsProps<VitalsPanelQuery>) {
+  // The pages that report, to pick from.
+  const pages = useApi<{ pages: { page: string }[] }>('/v1/web-vitals', { from: iso(range.from), to: iso(range.to) })
+  const [page, setPage] = useState(q.page ?? '')
+  const id = useId()
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented label="Metric" value={q.metric} onChange={(metric) => onChange({ ...q, metric })} options={(['LCP', 'INP', 'CLS', 'FCP', 'TTFB'] as const).map((m) => ({ value: m, label: m }))} />
+        <Segmented
+          label="Statistic"
+          value={q.stat ?? 'p75'}
+          onChange={(stat) => onChange({ ...q, stat })}
+          options={[
+            { value: 'p75', label: 'p75' },
+            { value: 'p90', label: 'p90' },
+            { value: 'p50', label: 'p50' },
+            { value: 'poor_share', label: 'Poor visits' },
+          ]}
+        />
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Input
+          value={page}
+          list={id}
+          onChange={(e) => setPage(e.target.value)}
+          onBlur={() => onChange({ ...q, page: page.trim() || undefined })}
+          onKeyDown={(e) => e.key === 'Enter' && onChange({ ...q, page: page.trim() || undefined })}
+          placeholder="Every page, or one: /checkout"
+          aria-label="Page"
+          className="num h-8 w-56 rounded-md text-[12px]"
+        />
+        <datalist id={id}>
+          {(pages.data?.pages ?? []).map((p) => (
+            <option key={p.page} value={p.page} />
+          ))}
+        </datalist>
+        <Segmented
+          label="Device"
+          value={q.device ?? ''}
+          onChange={(d) => onChange({ ...q, device: orNone(d) })}
+          options={[
+            { value: '', label: 'All devices' },
+            { value: 'mobile', label: 'Mobile' },
+            { value: 'tablet', label: 'Tablet' },
+            { value: 'desktop', label: 'Desktop' },
+          ]}
+        />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'page', label: 'By page' },
+            { value: 'device', label: 'By device' },
+          ]}
+        />
+      </div>
+    </>
   )
 }
