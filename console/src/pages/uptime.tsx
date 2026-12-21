@@ -532,12 +532,12 @@ function NoticeCard({ notice: n, names, busy, onUpdate, onDelete }: { notice: No
   const open = isOpen(n)
   const [status, setStatus] = useState<IncidentStatus>(latest(n) === 'investigating' ? 'identified' : latest(n) === 'identified' ? 'monitoring' : 'resolved')
   const [message, setMessage] = useState('')
-  const tone = n.kind === 'maintenance' ? 'border-l-[#2f6fd0]' : !open ? 'border-l-ok' : n.impact === 'major' ? 'border-l-error' : 'border-l-warn'
+  const tone = n.kind === 'maintenance' ? 'bg-[#2f6fd0]/12 text-[#2f6fd0] dark:text-[#6ea8ff]' : !open ? 'bg-ok/12 text-ok' : n.impact === 'major' ? 'bg-error/12 text-error' : 'bg-warn/15 text-warn'
   const tag = n.kind === 'maintenance' ? (Date.now() < Date.parse(n.starts_at!) ? 'Scheduled' : open ? 'In progress' : 'Completed') : STATUSES.find((s) => s.value === latest(n))?.label
   return (
-    <div className={cn('grid gap-2 rounded-lg border border-l-4 bg-card px-3.5 py-3', tone)}>
-      <div className="flex items-baseline gap-2">
-        <span className="text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">{tag}</span>
+    <div className="grid gap-2 rounded-lg border bg-card px-3.5 py-3">
+      <div className="flex items-center gap-2">
+        <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', tone)}>{tag}</span>
         <span className="text-[13px] font-medium">{n.title}</span>
         <Button size="icon" variant="ghost" className="ml-auto size-6 text-faint hover:text-error" aria-label={`Remove ${n.title}`} onClick={onDelete}><Trash2 className="size-3" /></Button>
       </div>
@@ -553,7 +553,7 @@ function NoticeCard({ notice: n, names, busy, onUpdate, onDelete }: { notice: No
       </ol>
       {open && (
         <div className="grid gap-2 border-t pt-2">
-          {n.kind === 'incident' && <Segmented label="New status" value={status} onChange={setStatus} options={STATUSES} />}
+          {n.kind === 'incident' && <div className="justify-self-start"><Segmented label="New status" value={status} onChange={setStatus} options={STATUSES} /></div>}
           <div className="flex gap-2">
             <Input value={message} maxLength={2000} placeholder={n.kind === 'incident' ? 'What changed' : 'An update on the work'} onChange={(e) => setMessage(e.target.value)} className="h-8 flex-1 text-[12.5px]" />
             <Button size="sm" className="h-8" disabled={busy || !message.trim()} onClick={async () => { if (await onUpdate(n.kind === 'incident' ? status : undefined, message)) setMessage('') }}>Post update</Button>
@@ -767,13 +767,15 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               </div>
             </Field>
           </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Every">
+          <Field label="Every">
+            <div className="justify-self-start">
               <Segmented label="Interval" value={String(s.interval_seconds)} onChange={(v) => set({ interval_seconds: Number(v) })} options={INTERVALS.map((i) => ({ value: String(i), label: every(i) }))} />
-            </Field>
+            </div>
+          </Field>
+          <div className="grid items-end gap-3 sm:grid-cols-3">
             {num('Timeout, ms', s.timeout_ms, (timeout_ms) => set({ timeout_ms }), 1000, 30_000)}
             {num('Down after failures', s.failures, (failures) => set({ failures }), 1, 10)}
-            {num('Certificate warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
+            {num('Cert warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
           </div>
           <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]">
             <Field label="Expected status">
@@ -801,12 +803,14 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
                 </div>
               </Field>
               <Field label="Down when">
-                <Segmented label="Down when" value={s.quorum} onChange={(quorum) => set({ quorum })} options={[{ value: 'any', label: 'Any fails' }, { value: 'majority', label: 'Most fail' }, { value: 'all', label: 'All fail' }]} />
+                <div className="justify-self-start"><Segmented label="Down when" value={s.quorum} onChange={(quorum) => set({ quorum })} options={[{ value: 'any', label: 'Any fails' }, { value: 'majority', label: 'Most fail' }, { value: 'all', label: 'All fail' }]} /></div>
               </Field>
             </div>
           )}
           <Field label="Severity">
-            <Segmented label="Severity" value={s.severity} onChange={(severity) => set({ severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />
+            <div className="justify-self-start">
+              <Segmented label="Severity" value={s.severity} onChange={(severity) => set({ severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />
+            </div>
           </Field>
           <Field label="Notify">
             <div className="grid gap-2">

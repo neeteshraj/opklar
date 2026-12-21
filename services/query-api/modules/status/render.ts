@@ -97,11 +97,14 @@ h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; font-weight: 600; }
 .banner { margin: 32px 0 24px; padding: 18px 20px; border-radius: 12px; font-weight: 600; font-size: 17px; display: flex; align-items: center; gap: 12px; color: #fff; }
 .banner.operational { background: var(--ok); } .banner.partial, .banner.degraded { background: var(--banner-some); } .banner.major { background: var(--bad); } .banner.maintenance { background: var(--maint); } .banner.unknown { background: var(--muted); }
 .notices { display: grid; gap: 10px; margin-bottom: 24px; }
-.notice { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 10px; padding: 14px 18px; }
-.notice.bad { border-left-color: var(--bad); } .notice.some { border-left-color: var(--some); } .notice.maint { border-left-color: var(--maint); } .notice.done { border-left-color: var(--ok); }
-.notice summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; list-style: none; }
+.notice { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+.notice summary { cursor: pointer; display: flex; align-items: center; gap: 10px; list-style: none; }
 .notice summary::-webkit-details-marker { display: none; }
-.tag { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); white-space: nowrap; }
+.tag { font-size: 12px; font-weight: 600; white-space: nowrap; padding: 2px 9px; border-radius: 999px; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.bad .tag { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.some .tag { color: var(--banner-some); background: color-mix(in srgb, var(--some) 18%, transparent); }
+.maint .tag { color: var(--maint); background: color-mix(in srgb, var(--maint) 13%, transparent); }
+.done .tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
 .notice strong { font-size: 15px; }
 .window, .affects { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .notice ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
