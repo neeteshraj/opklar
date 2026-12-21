@@ -10,7 +10,7 @@ export type Reported = { service: string; version: string; at: string; environme
 @Repository(DB)
 export class DeploymentRepository extends BaseRepository {
   constructor(db: Db) {
-    super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0 })
+    super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0, prefer_column_name_to_alias: 1 })
   }
 
   /**
