@@ -69,7 +69,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Pipeline.** A live tail of what is arriving, and the data that could never be stored, with its error and original payload.
 
-**Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email. Each invitation is a one-use link for that address. Forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
+**Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email. Each invitation is a one-use link for that address. New accounts confirm their email address, and forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
 **Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: every account can open the `oriel-self` project with its own services' traces and metrics.
 

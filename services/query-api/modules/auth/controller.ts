@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, signinBody, signupBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, signinBody, signupBody, verifyBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -67,6 +67,18 @@ export class AuthController extends BaseController<AuthService> {
   async reset(req: FastifyRequest) {
     const { token, password } = this.parse(resetBody, req.body)
     await this.service.resetPassword(token, password)
+  }
+
+  /** Confirms an email address from its emailed link; no session needed, it may open in another browser. */
+  @Post('/verify', { status: 204 })
+  async verify(req: FastifyRequest) {
+    await this.service.verifyEmail(this.parse(verifyBody, req.body).token)
+  }
+
+  @Post('/verify/resend', { status: 202 })
+  async resend(req: FastifyRequest) {
+    await this.service.resendVerification(await this.signedIn(req))
+    return { sent: true }
   }
 
   /** Joins the project an invitation was sent for; the invitation must be for this account's address. */

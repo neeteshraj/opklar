@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { ApiError, api } from './api'
 
-export type User = { id: string; email: string; name: string; created_at: string }
+export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean }
 export type Project = { id: string; name: string; created_at: string; kind?: 'self' }
 export type Account = { user: User; projects: Project[] }
 export type FreshKey = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; key: string }
@@ -30,7 +30,8 @@ export const useProjectId = () => useSyncExternalStore(subscribe, getProject)
 export function useAccount() {
   return useQuery({
     queryKey: ['account'],
-    queryFn: () => api<Account>('/v1/auth/me').catch((err) => (err instanceof ApiError && err.status === 401 ? null : Promise.reject(err))),
+    // After any confirmation link is used, so the account read reflects it.
+    queryFn: () => confirming.then(() => api<Account>('/v1/auth/me')).catch((err) => (err instanceof ApiError && err.status === 401 ? null : Promise.reject(err))),
     retry: false,
     staleTime: 5 * 60_000,
   })
@@ -59,11 +60,11 @@ export const takeFreshKeys = () => {
  * An invitation's secret from the link someone was sent (#invite=...). It travels in the fragment, which
  * browsers never send to a server, so it stays out of access logs and Referer headers.
  */
-// Secrets from emailed links (#invite=..., #reset=...): taken when the app loads, before the router's
+// Secrets from emailed links (#invite=..., #reset=..., #verify=...): taken when the app loads, before the router's
 // redirects drop the fragment, and wiped from the address bar and history. Kept for this tab until used,
 // so a reload half way does not lose them.
 const fragment = new URLSearchParams(location.hash.slice(1))
-for (const key of ['invite', 'reset']) {
+for (const key of ['invite', 'reset', 'verify']) {
   const value = fragment.get(key)
   if (!value) continue
   sessionStorage.setItem(`oriel.${key}`, value)
@@ -73,3 +74,10 @@ export const pendingInvite = () => sessionStorage.getItem('oriel.invite')
 export const clearInvite = () => sessionStorage.removeItem('oriel.invite')
 export const pendingReset = () => sessionStorage.getItem('oriel.reset')
 export const clearReset = () => sessionStorage.removeItem('oriel.reset')
+
+/** An email confirmation link, used as the app loads (signed in or not): null, or the error it met. */
+const verify = sessionStorage.getItem('oriel.verify')
+sessionStorage.removeItem('oriel.verify')
+export const confirming: Promise<Error | null | undefined> = verify
+  ? api('/v1/auth/verify', {}, { method: 'POST', body: { token: verify } }).then(() => null, (err: Error) => err)
+  : Promise.resolve(undefined)

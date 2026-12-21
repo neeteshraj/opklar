@@ -46,6 +46,11 @@ The console signed in with a query API key pasted into the browser, and keys cam
   - Asking always gets the same 202, and the email goes out after the answer. Neither the reply nor its timing says whether an address has an account.
   - At most three emails an hour per address, counted for unknown addresses too, and the per-IP limit applies.
   - The token is 32 random bytes, stored as a hash, good for an hour and one use (`GETDEL`). Resetting ends every session and clears the lockout.
+- **Email confirmation:**
+  - Where the server can send email, a new account is sent a link to confirm its address. The token is 32 random bytes, stored as a hash, good for 2 days and one use, and built from `ORIEL_PUBLIC_URL` only.
+  - The link works from any browser, signed in or not. Signing up from an invitation, or resetting the password, confirms the address too: the link reached that inbox.
+  - Until confirmed, an account cannot invite people, so nobody can use the server to email strangers from an address they do not own. New links can be asked for three times an hour.
+  - Where the server cannot send email, there is nothing to confirm and every account counts as confirmed.
 - **Headers:** every API answer carries `nosniff`, `X-Frame-Options: DENY`, `no-store` and `no-referrer`, plus HSTS when cookies are Secure. The console's CSP allows only its own scripts.
 
 `tests/security.test.ts` attacks all of this against the running stack.

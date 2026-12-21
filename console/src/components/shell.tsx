@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { SignIn } from '@/components/sign-in'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
-import { type Account, clearInvite, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
+import { type Account, clearInvite, confirming, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +52,13 @@ export function Shell() {
   const navigate = useNavigate()
   // Any request that finds the session gone sends the console back to sign-in.
   useEffect(() => whenSignedOut(() => queryClient.setQueryData(['account'], null)), [queryClient])
+  // Opened an email confirmation link: confirmed whether or not this browser is signed in.
+  useEffect(() => {
+    void confirming.then((err) => {
+      if (err === null) toast.success('Your email address is confirmed')
+      else if (err) toast.error(err.message)
+    })
+  }, [])
   if (account.isLoading) return <div className="grid min-h-svh place-items-center"><Logo className="size-8 animate-pulse" /></div>
   if (!account.data)
     return (
@@ -117,6 +124,7 @@ function SignedIn({ account }: { account: Account }) {
         </div>
       </nav>
       <main className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
+        {account.user.verified === false && <ConfirmEmail email={account.user.email} />}
         <Outlet />
       </main>
     </div>
@@ -217,3 +225,25 @@ export function PageBar({ title, children, back }: { title: ReactNode; children?
 }
 
 export const Icons = { Rows3 }
+
+/** Until the address is confirmed: where the link went, and a way to send another. */
+function ConfirmEmail({ email }: { email: string }) {
+  const [sending, setSending] = useState(false)
+  const resend = () => {
+    setSending(true)
+    api('/v1/auth/verify/resend', {}, { method: 'POST' })
+      .then(() => toast.success(`Sent a new link to ${email}`), (err: Error) => toast.error(err.message))
+      .finally(() => setSending(false))
+  }
+  return (
+    <div role="status" className="flex items-center gap-3 border-b bg-warn/10 px-6 py-2 text-[13px]">
+      <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
+      <span className="text-muted-foreground">
+        <span className="text-foreground">{email}</span> is not confirmed yet, so you cannot invite people. Open the link we emailed you.
+      </span>
+      <button type="button" onClick={resend} disabled={sending} className="ml-auto shrink-0 font-medium text-primary hover:underline disabled:opacity-50">
+        {sending ? 'Sending…' : 'Send a new link'}
+      </button>
+    </div>
+  )
+}

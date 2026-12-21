@@ -34,13 +34,16 @@ export const signupBody = z.strictObject({ name, email, password, project: name.
 export const inviteBody = z.strictObject({ email })
 export const acceptBody = z.strictObject({ invite })
 export const forgotBody = z.strictObject({ email })
-export const resetBody = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'not a reset link'), password })
+const emailed = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'not a link this server sent')
+export const resetBody = z.strictObject({ token: emailed, password })
+export const verifyBody = z.strictObject({ token: emailed })
 export const signinBody = z.strictObject({ email, password: z.string().min(1).max(256) })
 export const passwordBody = z.strictObject({ current: z.string().min(1).max(256), next: password })
 export const keyBody = z.strictObject({ name: name, scope: z.enum(['ingest', 'query']) })
 export const projectBody = z.strictObject({ name })
 
-export type User = { id: string; email: string; name: string; created_at: string }
+/** verified: the address is confirmed, or this server cannot send email so nothing can be confirmed. */
+export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean }
 /** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
 export type Project = { id: string; name: string; created_at: string; kind?: 'self' }
 /** An invitation to join a project, for one email address. */

@@ -38,6 +38,26 @@ async function signup(name = 'Ada') {
   assert.equal(res.status, 201, JSON.stringify(res.body))
   return { email, cookie: cookieOf(res), ...res.body }
 }
+/** Mail Mailpit caught for an address, newest first; waits for one with this subject when given. */
+async function inbox(to: string, subject?: string) {
+  for (let i = 0; i < 50; i++) {
+    const found = ((await (await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)).json()) as any).messages as { ID: string; Subject: string }[]
+    if (!subject || found.some((m) => m.Subject === subject)) return found
+    await sleep(200)
+  }
+  return []
+}
+const mailText = async (id: string) => ((await (await fetch(`http://localhost:8025/api/v1/message/${id}`)).json()) as any).Text as string
+const CONFIRM = 'Confirm your Oriel email address'
+/** The token in the newest confirmation email sent to an address. */
+async function confirmToken(to: string) {
+  const message = (await inbox(to, CONFIRM)).find((m) => m.Subject === CONFIRM)
+  assert.ok(message, `no confirmation email for ${to}`)
+  return (await mailText(message!.ID)).match(/http\S+#verify=([A-Za-z0-9_-]{43})/)![1]!
+}
+async function confirm(account: { email: string }) {
+  assert.equal((await call('POST', '/v1/auth/verify', { body: { token: await confirmToken(account.email) } })).status, 204)
+}
 const redis = (...args: string[]) => execFileSync('docker', ['compose', 'exec', '-T', 'redis', 'redis-cli', ...args], { encoding: 'utf8' }).trim()
 
 test('sign-up: an account, its project and keys, a hardened session cookie; the password only as a scrypt hash', async () => {
@@ -253,12 +273,46 @@ test('every answer carries security headers; the console forbids foreign scripts
   assert.equal(created.headers.get('content-type')?.startsWith('application/json'), true)
 })
 
+test('email confirmation: a link that works once, from any browser, pointing only at the configured URL', async () => {
+  const ada = await signup('Confirm')
+  assert.equal(ada.user.verified, false)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: ada.cookie })).body.user.verified, false)
+  const message = (await inbox(ada.email, CONFIRM)).find((m) => m.Subject === CONFIRM)!
+  const text = await mailText(message.ID)
+  assert.ok(text.match(/http:\/\/localhost:8081\/console\/#verify=/), text) // the configured public URL only
+  const token = await confirmToken(ada.email)
+  assert.equal(redis('EXISTS', `verify:${token}`), '0') // stored as a hash
+  // Not a guess, not cross-site, not twice; no session needed.
+  assert.equal((await call('POST', '/v1/auth/verify', { body: { token: 'x'.repeat(43) } })).status, 400)
+  assert.equal((await call('POST', '/v1/auth/verify', { origin: 'https://evil.example', body: { token } })).status, 403)
+  assert.equal((await call('POST', '/v1/auth/verify', { body: { token } })).status, 204)
+  assert.equal((await call('POST', '/v1/auth/verify', { body: { token } })).status, 400)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: ada.cookie })).body.user.verified, true)
+  // Once confirmed, asking again sends nothing.
+  assert.equal((await call('POST', '/v1/auth/verify/resend', { cookie: ada.cookie })).status, 202)
+  await sleep(500)
+  assert.equal((await inbox(ada.email)).filter((m) => m.Subject === CONFIRM).length, 1)
+
+  // Resending needs a session, and is limited so nobody's inbox can be flooded.
+  const bob = await signup('Resend')
+  assert.equal((await call('POST', '/v1/auth/verify/resend')).status, 401)
+  const statuses = []
+  for (let i = 0; i < 5; i++) statuses.push((await call('POST', '/v1/auth/verify/resend', { cookie: bob.cookie })).status)
+  assert.deepEqual(statuses, [202, 202, 202, 429, 429])
+  // Any link sent still works (the newest here).
+  await confirm(bob)
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: bob.cookie })).body.user.verified, true)
+})
+
 // Last: it uses up this address's sign-in attempts for a minute.
 test('invitations: for one address, used once, only by a member; a removed member loses access at once', async () => {
   const owner = await signup('Owner')
   const outsider = await signup('Mallory')
   const project = owner.project.id
   const friendEmail = `friend-${run}@example.com`
+  // Invitations email any address, so an unconfirmed account cannot send them.
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: friendEmail } })).status, 403)
+  await confirm(owner)
   // Only a member can invite, list or revoke; to anyone else the project does not exist.
   assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: outsider.cookie, body: { email: friendEmail } })).status, 404)
   assert.equal((await call('GET', `/v1/projects/${project}/invites`, { cookie: outsider.cookie })).status, 404)
@@ -357,7 +411,9 @@ test('password reset: the same answer for anyone, a link that works once, ends e
   assert.equal((await call('POST', '/v1/auth/password/reset', { body: { token, password: 'another passphrase 99' } })).status, 400)
   assert.equal((await call('GET', '/v1/auth/me', { cookie: ada.cookie })).status, 401)
   assert.equal((await call('POST', '/v1/auth/signin', { body: { email: ada.email, password: PASSWORD } })).status, 401)
-  assert.equal((await call('POST', '/v1/auth/signin', { body: { email: ada.email, password: next } })).status, 200)
+  const back = await call('POST', '/v1/auth/signin', { body: { email: ada.email, password: next } })
+  assert.equal(back.status, 200)
+  assert.equal(back.body.user.verified, true) // the reset link reached the inbox, which confirms it
   // Nobody's inbox can be flooded: past three an hour, no more mail goes out.
   for (let i = 0; i < 4; i++) await call('POST', '/v1/auth/password/forgot', { body: { email: ada.email } })
   await sleep(1000)

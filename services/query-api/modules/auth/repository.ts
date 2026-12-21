@@ -3,7 +3,7 @@
 // Keys: user:{id} (hash), email:{address} -> user id, session:{sha256(token)} (hash, with TTL),
 // project:{id} (hash), user:{id}:projects / project:{id}:members (sets), apikeys:{scope} (sha256(key) ->
 // project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys,
-// invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests).
+// invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)}.
 import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
@@ -31,13 +31,16 @@ export class AccountRepository {
   userIdByEmail(email: string) {
     return this.redis.get(`email:${email}`)
   }
-  async createUser(user: User, passwordHash: string) {
+  async createUser(user: User & { verified_at?: string }, passwordHash: string) {
     await this.redis.hset(`user:${user.id}`, { ...user, password: passwordHash })
     await this.redis.incr('users:count')
   }
-  async user(id: string): Promise<(User & { password: string }) | null> {
+  async user(id: string): Promise<(User & { password: string; verified_at?: string }) | null> {
     const u = await this.redis.hgetall(`user:${id}`)
-    return u.id ? (u as User & { password: string }) : null
+    return u.id ? (u as unknown as User & { password: string; verified_at?: string }) : null
+  }
+  setVerified(id: string) {
+    return this.redis.hset(`user:${id}`, 'verified_at', new Date().toISOString())
   }
   setPassword(id: string, passwordHash: string) {
     return this.redis.hset(`user:${id}`, 'password', passwordHash)
@@ -102,14 +105,14 @@ export class AccountRepository {
     await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).exec()
   }
 
-  // ---------- password resets: reset:{sha256(token)} -> user id, with TTL ----------
+  // ---------- emailed links: {kind}:{sha256(token)} -> user id, with TTL (reset:, verify:) ----------
 
-  async createReset(digest: string, userId: string, ttlSeconds: number) {
-    await this.redis.set(`reset:${digest}`, userId, 'EX', ttlSeconds)
+  async createLink(kind: 'reset' | 'verify', digest: string, userId: string, ttlSeconds: number) {
+    await this.redis.set(`${kind}:${digest}`, userId, 'EX', ttlSeconds)
   }
-  /** The user a reset token is for, using it up: a second use finds nothing. */
-  takeReset(digest: string) {
-    return this.redis.getdel(`reset:${digest}`)
+  /** The user a link is for, using it up: a second use finds nothing. */
+  takeLink(kind: 'reset' | 'verify', digest: string) {
+    return this.redis.getdel(`${kind}:${digest}`)
   }
 
   // ---------- invitations ----------

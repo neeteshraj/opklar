@@ -22,6 +22,8 @@ const INVITE_TTL = 7 * 86_400
 const MAX_INVITES = 50
 const RESET_TTL = 3600
 const RESETS_PER_HOUR = 3
+const VERIFY_TTL = 2 * 86_400
+const VERIFIES_PER_HOUR = 3
 // The most common passwords that pass the length rule; long but guessable is still guessable.
 const COMMON = new Set(['password1234', 'password12345', '123456789012', 'qwertyuiopas', 'iloveyou1234', 'administrator', 'letmein12345', 'welcome12345', 'passwordpassword', 'changemechangeme'])
 
@@ -77,11 +79,11 @@ export class AuthService {
 
   async settings() {
     const signup = this.config.signup === 'open' || (this.config.signup === 'first' && (await this.repo.userCount()) === 0)
-    return { signup, password_reset: this.canReset, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+    return { signup, password_reset: this.canMail, email_verification: this.canMail, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
   }
 
-  /** Resetting needs a way to reach people, and a known address to send them back to. */
-  private get canReset() {
+  /** Resets and confirmations need a way to reach people, and a known address to send them back to. */
+  private get canMail() {
     return this.mailer.email && !!this.mailer.link('/')
   }
 
@@ -96,8 +98,11 @@ export class AuthService {
     const id = randomUUID()
     if (!(await this.repo.claimEmail(input.email, id))) throw fail(409, 'an account with this email already exists; sign in instead')
     try {
-      const user: User = { id, email: input.email, name: input.name, created_at: new Date().toISOString() }
+      const created_at = new Date().toISOString()
+      // An invitation reached this address, which confirms it; anyone else is sent a link to confirm theirs.
+      const user = { id, email: input.email, name: input.name, created_at, ...(invited ? { verified_at: created_at } : {}) }
       await this.repo.createUser(user, await hashPassword(input.password))
+      if (!invited && this.canMail) void this.sendVerification(user).catch((err: Error) => log.warn({ err: err.message }, 'confirmation email failed'))
       const project = await this.createProject(id, input.project ?? `${input.name}'s project`)
       // The first keys a project needs: one to send telemetry, one to read it programmatically.
       const keys = [await this.createKey(project.id, id, 'Default ingest key', 'ingest'), await this.createKey(project.id, id, 'Default query key', 'query')]
@@ -105,7 +110,7 @@ export class AuthService {
       const self = this.config.selfProject
       if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id)
       const joined = invited ? await this.useInvite(input.invite!, user) : undefined
-      return { user, project, keys, joined, token: await this.startSession(id) }
+      return { user: this.public(user), project, keys, joined, token: await this.startSession(id) }
     } catch (err) {
       await this.repo.releaseEmail(input.email)
       throw err
@@ -159,7 +164,7 @@ export class AuthService {
    * email goes out after the answer, so neither the reply nor its timing says who is registered.
    */
   async forgotPassword(email: string, ip: string) {
-    if (!this.canReset) throw fail(404, 'password reset is not available on this server; ask an owner')
+    if (!this.canMail) throw fail(404, 'password reset is not available on this server; ask an owner')
     if ((await this.repo.hit(`reset:ip:${ip}`, 3600)) > this.config.limits.signupsPerHour) throw fail(429, 'too many requests from this address; try again later')
     // Per address too, counted for unknown ones alike, so nobody's inbox can be flooded.
     if ((await this.repo.hit(`reset:email:${email}`, 3600)) > RESETS_PER_HOUR) return
@@ -170,7 +175,7 @@ export class AuthService {
     const userId = await this.repo.userIdByEmail(email)
     if (!userId) return
     const token = randomBytes(32).toString('base64url')
-    await this.repo.createReset(sha256(token), userId, RESET_TTL)
+    await this.repo.createLink('reset', sha256(token), userId, RESET_TTL)
     const link = this.mailer.link(`/console/#reset=${token}`)!
     const text = `Someone asked to reset the password of your Oriel account (${email}).\n\nTo choose a new one, open this link within an hour:\n${link}\n\nIf it was not you, ignore this email: your password stays as it is.`
     const html = `<p>Someone asked to reset the password of your Oriel account.</p><p><a href="${link}">Choose a new password</a> within an hour.</p><p style="color:#8a8f99">If it was not you, ignore this email: your password stays as it is.</p>`
@@ -179,13 +184,40 @@ export class AuthService {
 
   /** Sets a new password from a reset link: once, within the hour. Every session ends, and the lockout clears. */
   async resetPassword(token: string, password: string) {
-    const userId = await this.repo.takeReset(sha256(token))
+    const userId = await this.repo.takeLink('reset', sha256(token))
     const user = userId ? await this.repo.user(userId) : null
     if (!user) throw fail(400, 'this reset link has expired or was already used; ask for a new one')
     this.checkStrength(password, user.email)
     await this.repo.setPassword(user.id, await hashPassword(password))
     await this.repo.deleteSessions(user.id)
     await this.repo.clear(`signin:fail:${user.email}`)
+    // The link reached the inbox, which confirms the address as well.
+    if (!user.verified_at) await this.repo.setVerified(user.id)
+  }
+
+  // ---------- email confirmation ----------
+
+  private async sendVerification(user: User) {
+    const token = randomBytes(32).toString('base64url')
+    await this.repo.createLink('verify', sha256(token), user.id, VERIFY_TTL)
+    const link = this.mailer.link(`/console/#verify=${token}`)!
+    const text = `Welcome to Oriel. To confirm that ${user.email} is your address, open this link within 2 days:\n${link}\n\nIf you did not create an account, ignore this email.`
+    const html = `<p>Welcome to Oriel.</p><p><a href="${link}">Confirm your email address</a> within 2 days.</p><p style="color:#8a8f99">If you did not create an account, ignore this email.</p>`
+    await this.mailer.mail(user.email, 'Confirm your Oriel email address', { text, html })
+  }
+
+  /** Sends a new confirmation link, a few an hour at most. Nothing to do when already confirmed. */
+  async resendVerification(identity: Identity) {
+    if (identity.user.verified) return
+    if ((await this.repo.hit(`verify:user:${identity.user.id}`, 3600)) > VERIFIES_PER_HOUR) throw fail(429, 'a few links were sent already; check your inbox, or try again in an hour')
+    await this.sendVerification(identity.user)
+  }
+
+  /** Confirms an address from its emailed link: once, within 2 days. Works from any browser, signed in or not. */
+  async verifyEmail(token: string) {
+    const userId = await this.repo.takeLink('verify', sha256(token))
+    if (!userId || !(await this.repo.user(userId))) throw fail(400, 'this confirmation link has expired or was already used; sign in to send a new one')
+    await this.repo.setVerified(userId)
   }
 
   // ---------- projects and keys ----------
@@ -252,6 +284,9 @@ export class AuthService {
    */
   async invite(userId: string, projectId: string, email: string) {
     await this.assertManageable(projectId, userId)
+    // Invitations email any address: only people who have confirmed their own may send them.
+    const sender = await this.repo.user(userId)
+    if (!sender || !this.public(sender).verified) throw fail(403, 'confirm your email address before inviting people')
     const [members, pending] = await Promise.all([this.repo.members(projectId), this.repo.invites(projectId)])
     if (members.some((m) => m.email === email)) throw fail(409, 'already a member of this project')
     if (pending.length >= MAX_INVITES) throw fail(400, `at most ${MAX_INVITES} pending invitations per project`)
@@ -331,7 +366,7 @@ export class AuthService {
     if (local.length >= 4 && lower.includes(local)) throw fail(400, 'password: must not contain your email address')
   }
 
-  private public(user: User & { password?: string }): User {
-    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at }
+  private public(user: User & { verified_at?: string }): User {
+    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at, verified: !!user.verified_at || !this.canMail }
   }
 }
