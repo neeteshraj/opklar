@@ -219,7 +219,7 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
   // Sources that fit the answers come first.
   const suggested = useMemo(() => {
     const ids = new Set<string>(['curl'])
-    if (watch.includes('services')) for (const id of ['node', 'python', 'java', 'go']) ids.add(id)
+    if (watch.includes('services')) for (const id of ['node', 'python', 'java', 'go', 'browser']) ids.add(id)
     if (watch.includes('infrastructure')) for (const id of ['kubernetes', 'host']) ids.add(id)
     if (watch.includes('logs')) ids.add('files')
     if (watch.includes('product')) ids.add('events')

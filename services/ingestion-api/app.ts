@@ -6,6 +6,8 @@ import { type Container, mount } from '../shared/di.ts'
 import { log } from '../shared/runtime.ts'
 import { IngestError } from './lib/errors.ts'
 import { mountRpcs } from './lib/rpc.ts'
+import { ElasticController } from './modules/elastic/controller.ts'
+import { PrometheusController } from './modules/prometheus/controller.ts'
 import { EventController } from './modules/events/controller.ts'
 import { orielDefinition } from './modules/events/proto.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
@@ -15,8 +17,11 @@ import { metricsDefinition } from './modules/metrics/otlp.ts'
 import { TraceController } from './modules/traces/controller.ts'
 import { traceDefinition } from './modules/traces/otlp.ts'
 
+/** What a web page may send to from another origin. */
+const BROWSER_PATHS = new Set(['/v1/traces', '/v1/logs', '/v1/metrics', '/v1/events/batch'])
+
 /** Every module's controller: each answers over HTTP and gRPC. */
-const CONTROLLERS = [EventController, LogsController, TraceController, MetricController]
+const CONTROLLERS = [EventController, LogsController, TraceController, MetricController, ElasticController, PrometheusController]
 
 export function createHttpServer(container: Container): FastifyInstance {
   const app: FastifyInstance = Fastify({
@@ -38,6 +43,11 @@ export function createHttpServer(container: Container): FastifyInstance {
     gunzip.on('error', (err) => Object.assign(err, { statusCode: 400 }))
     return payload.pipe(gunzip)
   })
+  // _bulk bodies are NDJSON, which some shippers label application/json: on _bulk they are read as text.
+  app.addContentTypeParser('application/x-ndjson', { parseAs: 'string' }, (_req, body, done) => done(null, body))
+  app.addHook('onRequest', async (req) => {
+    if (req.url.split('?')[0]!.endsWith('/_bulk')) req.headers['content-type'] = 'application/x-ndjson'
+  })
   // OTLP/HTTP protobuf arrives raw; each route decodes its own message type.
   app.addContentTypeParser('application/x-protobuf', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
 
@@ -47,6 +57,19 @@ export function createHttpServer(container: Container): FastifyInstance {
     if (status >= 500 && !(err instanceof IngestError)) log.error({ err }, 'request failed')
     return reply.code(status).send({ error: status === 500 ? 'internal error' : err.message })
   })
+  // Web pages send from their own origins: the OTLP and event routes accept any origin. Only the key, in a
+  // header, authorises a request; no cookies are read or allowed, so a page cannot borrow anyone's session.
+  // ponytail: any origin may use a key it holds; restrict keys to origins if browser keys get abused.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin
+    if (!origin || !BROWSER_PATHS.has(req.url.split('?')[0]!)) return
+    reply.header('access-control-allow-origin', origin).header('vary', 'origin')
+    if (req.method === 'OPTIONS') {
+      reply.header('access-control-allow-methods', 'POST').header('access-control-allow-headers', 'content-type, content-encoding, x-api-key').header('access-control-max-age', '86400')
+      return reply.code(204).send()
+    }
+  })
+  for (const path of BROWSER_PATHS) app.options(path, async (_req, reply) => reply.code(204).send())
   app.get('/healthz', async () => ({ status: 'ok' }))
   mount(app, container, CONTROLLERS)
   return app

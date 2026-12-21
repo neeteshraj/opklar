@@ -5,7 +5,7 @@ import { log, meter } from '../../shared/runtime.ts'
 import { REDIS } from '../../shared/tokens.ts'
 import { IngestError } from './errors.ts'
 
-export type Transport = 'http' | 'grpc' | 'otlp_http' | 'otlp_grpc'
+export type Transport = 'http' | 'grpc' | 'otlp_http' | 'otlp_grpc' | 'elastic_bulk' | 'prometheus_remote_write'
 
 const duration = meter.createHistogram('oriel.ingest.duration', {
   unit: 's',
