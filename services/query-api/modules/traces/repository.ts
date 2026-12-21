@@ -54,7 +54,7 @@ export class TraceRepository extends BaseRepository {
     const scope = `project_id = {project:String} AND service = {service:String} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})`
     const [hasEntry] = await this.rows<{ n: number }>(`SELECT countIf(${ENTRY}) AS n FROM span_metrics_1m WHERE ${scope}`, params)
     const kindFilter = hasEntry?.n ? ` AND ${ENTRY}` : ''
-    const [series, operations] = await Promise.all([
+    const [series, operations, spoke] = await Promise.all([
       this.rows(
         `SELECT formatDateTime(toStartOfInterval(minute, toIntervalSecond({step:UInt32})), '%FT%TZ', 'UTC') AS time,
                 sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q
@@ -67,8 +67,17 @@ export class TraceRepository extends BaseRepository {
          FROM span_metrics_1m WHERE ${scope} GROUP BY name ORDER BY n DESC LIMIT 200`,
         params,
       ),
+      // What each operation spoke (gRPC, a broker, a database...): the rollup keeps no attributes, so read the
+      // newest raw spans, the last 15 minutes of the window.
+      this.rows<{ name: string; protocol: string; system: string }>(
+        `SELECT name, any(${PROTOCOL}) AS protocol, any(${PROTOCOL_SYSTEM}) AS system FROM spans
+         WHERE project_id = {project:String} AND service = {service:String}
+           AND timestamp >= toDateTime64(greatest({from:Float64}, {to:Float64} - 900), 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')
+         GROUP BY name LIMIT 500`,
+        params,
+      ),
     ])
-    return { series, operations }
+    return { series, operations, spoke }
   }
 
   /**

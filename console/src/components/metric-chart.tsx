@@ -55,7 +55,8 @@ export function useMetric(q: AnyQuery | null, range: { from: number; to: number 
   const unit = result.data?.unit ?? ''
   // Counts and rates in a bucket that is still filling read low, and would show a false drop: leave it out.
   const grows = COUNTED.has(agg) || unit.endsWith('/s') || (!!q && !isMetric(q))
-  const filling = (t: number) => grows && (t + step) * 1000 > Date.now()
+  // Likewise the first bucket when the window starts part-way into it: it holds only part of its time.
+  const filling = (t: number) => grows && ((t + step) * 1000 > Date.now() || t * 1000 < range.from)
   const series: (ChartSeries & { labels: Record<string, string>; sum: number })[] = (result.data?.series ?? []).map((s, i) => {
     const byTime = new Map(s.points)
     return {

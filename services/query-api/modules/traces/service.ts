@@ -99,7 +99,8 @@ export class TraceService extends BaseService<TraceRepository> {
 
   async service(project: string, service: string, w: Window) {
     const step = stepFor(w)
-    const { series, operations } = await this.repo.service(project, service, w, step)
+    const { series, operations, spoke } = await this.repo.service(project, service, w, step)
+    const protocolOf = new Map(spoke.map((r) => [r.name, r]))
     if (series.length === 0 && operations.length === 0) throw fail(404, 'no spans for this service in the window')
     return {
       service,
@@ -113,6 +114,7 @@ export class TraceService extends BaseService<TraceRepository> {
         p99_ms: ms(r.q[3]),
       })),
       operations: operations.map((r) => ({
+        ...(protocolOf.get(r.name)?.protocol ? { protocol: protocolOf.get(r.name)!.protocol, protocol_label: protocolLabel(protocolOf.get(r.name)!.protocol, protocolOf.get(r.name)!.system) } : {}),
         name: r.name,
         kind: r.span_kind,
         calls: r.n,

@@ -40,16 +40,19 @@ function StatusTag({ status }: { status: Status }) {
   return <span className={cn('text-[11.5px] font-medium', TONE[status])}>{status}</span>
 }
 
-/** Budget left as a bar: full is untouched, empty is spent. */
+/** Budget left as a bar: full is untouched, empty is spent; past empty, how far over it went. */
 function BudgetBar({ remaining }: { remaining: number | null }) {
   const left = Math.max(0, Math.min(1, remaining ?? 0))
-  const color = remaining === null ? 'var(--faint)' : remaining <= 0 ? 'var(--error)' : remaining < 0.25 ? 'var(--warn)' : 'var(--ok)'
+  const spent = remaining !== null && remaining <= 0
+  const color = remaining === null ? 'var(--faint)' : spent ? 'var(--error)' : remaining < 0.25 ? 'var(--warn)' : 'var(--ok)'
   return (
-    <span className="flex items-center gap-2">
-      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-secondary">
+    <span className="flex items-center gap-2" title={spent ? `The budget is gone and ${Math.round(-remaining * 100)}% more besides` : undefined}>
+      <span className={cn('h-1.5 w-24 overflow-hidden rounded-full', spent ? 'bg-error/25' : 'bg-secondary')}>
         <span className="block h-full" style={{ width: `${left * 100}%`, background: color }} />
       </span>
-      <span className="num w-12 text-right text-muted-foreground">{remaining === null ? '–' : remaining <= 0 ? 'spent' : `${Math.round(remaining * 100)}%`}</span>
+      <span className={cn('num w-20 text-right', spent ? 'text-error' : 'text-muted-foreground')}>
+        {remaining === null ? '–' : spent ? (remaining < 0 ? `over ${Math.round(-remaining * 100)}%` : 'spent') : `${Math.round(remaining * 100)}%`}
+      </span>
     </span>
   )
 }

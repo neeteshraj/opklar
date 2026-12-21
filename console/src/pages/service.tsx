@@ -12,6 +12,7 @@ import { compact, duration, percent, rate } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { ExceptionsTab, LogsTab, VersionsTab } from './service-tabs'
+import { ProtocolBadge } from '@/components/protocol-badge'
 
 export function ServicePage() {
   const { service } = useParams({ from: '/services/$service' })
@@ -31,7 +32,8 @@ export function ServicePage() {
   for (let t = Math.floor(range.from / 1000 / step) * step; t < range.to / 1000; t += step) times.push(t)
   const series = times.map((t) => byTime.get(t) ?? { time: '', rate_per_second: 0, error_rate: 0, p50_ms: null, p95_ms: null, p99_ms: null })
   // The bucket still filling holds a handful of requests: a false drop in the rate and noise in the rest.
-  const settled = (i: number) => (times[i]! + step) * 1000 <= range.to
+  // Whole buckets only: the one still filling and one the window starts part-way into both read low.
+  const settled = (i: number) => (times[i]! + step) * 1000 <= range.to && times[i]! * 1000 >= range.from
   const chart = <T,>(get: (p: (typeof series)[number]) => T) => series.map((p, i) => (settled(i) ? get(p) : null))
   const ops = detail.data?.operations ?? []
   // The figures up top use the same requests as the charts (what callers see), not every span recorded.
@@ -200,7 +202,17 @@ function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['o
       onRowClick={(r) => onOpen(r.name)}
       initialSort={compactView ? undefined : { key: 'calls', desc: true }}
       columns={[
-        { key: 'name', header: 'Operation', cell: (r) => <span className="num">{r.name}</span>, sort: (r) => r.name },
+        {
+          key: 'name',
+          header: 'Operation',
+          cell: (r) => (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="num truncate">{r.name}</span>
+              {r.protocol && r.protocol !== 'http' && r.protocol_label && <ProtocolBadge protocol={r.protocol} label={r.protocol_label} />}
+            </span>
+          ),
+          sort: (r) => r.name,
+        },
         ...(compactView ? [] : [{ key: 'kind', header: 'Kind', cell: (r: ServiceDetail['operations'][number]) => <span className="text-muted-foreground">{r.kind}</span>, sort: (r: ServiceDetail['operations'][number]) => r.kind }]),
         { key: 'calls', header: 'Calls', align: 'right', cell: (r) => compact(r.calls), sort: (r) => r.calls },
         { key: 'err', header: 'Errors', align: 'right', cell: (r) => <span className={cn(errorTone(r.error_rate))}>{percent(r.error_rate)}</span>, sort: (r) => r.error_rate },
