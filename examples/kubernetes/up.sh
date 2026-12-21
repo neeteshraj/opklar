@@ -6,6 +6,8 @@
 # Remove with examples/kubernetes/down.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
+# The same ports Oriel was started with (its .env), if any.
+[ -f ../../.env ] && set -a && . ../../.env && set +a
 : "${ORIEL_API_KEY:?set ORIEL_API_KEY to an ingest key from Settings}"
 K3S=rancher/k3s:${K3S_VERSION:-v1.34.1-k3s1}
 COLLECTOR=otel/opentelemetry-collector-contrib:0.140.0
@@ -53,7 +55,7 @@ wait
 # Pods reach Oriel on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
 HOST_IP=$(docker run --rm --network $NET alpine:3 getent ahostsv4 host.docker.internal | awk 'NR==1 {print $1}')
 [ -n "$HOST_IP" ] || { echo "could not find this machine's address from the cluster's network" >&2; exit 1; }
-URL=${ORIEL_OTLP_URL:-http://oriel-ingestion:8080}
+URL=${ORIEL_OTLP_URL:-http://oriel-ingestion:${ORIEL_INGEST_PORT:-8080}}
 step "collector and shop, sending to $URL"
 until k get serviceaccount default >/dev/null 2>&1; do sleep 1; done
 sed -e "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" -e "s#ORIEL_HOST_IP#\"$HOST_IP\"#" collector.yaml | k apply -f - >/dev/null

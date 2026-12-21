@@ -24,6 +24,8 @@ Open the console at [localhost:8081](http://localhost:8081) and **create an acco
 | Ingestion: OTLP/gRPC and Oriel gRPC | `localhost:50051` |
 | Query API | `localhost:8081/v1/…` |
 
+**Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `ORIEL_PORT` (console and query API), `ORIEL_INGEST_PORT`, `ORIEL_GRPC_PORT`, `ORIEL_CLICKHOUSE_PORT`, `ORIEL_REDIS_PORT`, `ORIEL_KAFKA_PORT`, `ORIEL_MAIL_PORT`. The links Oriel shows and the tests follow them.
+
 With `make up OBSERVABILITY=1`, Oriel's own health is also exported: Grafana at [localhost:3000](http://localhost:3000), Jaeger at [localhost:16686](http://localhost:16686), Prometheus alerts at [localhost:9090/alerts](http://localhost:9090/alerts).
 
 ## Send telemetry

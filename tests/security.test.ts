@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { INGEST_URL, MAIL_URL, QUERY_URL } from './env.ts'
 
-const QUERY = 'http://localhost:8081'
-const INGEST = 'http://localhost:8080'
+const QUERY = `${QUERY_URL}`
+const INGEST = `${INGEST_URL}`
 const ORIGIN = QUERY
 const run = crypto.randomUUID().slice(0, 8)
 const PASSWORD = 'correct horse battery staple'
@@ -41,13 +42,13 @@ async function signup(name = 'Ada') {
 /** Mail Mailpit caught for an address, newest first; waits for one with this subject when given. */
 async function inbox(to: string, subject?: string) {
   for (let i = 0; i < 50; i++) {
-    const found = ((await (await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)).json()) as any).messages as { ID: string; Subject: string }[]
+    const found = ((await (await fetch(`${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)).json()) as any).messages as { ID: string; Subject: string }[]
     if (!subject || found.some((m) => m.Subject === subject)) return found
     await sleep(200)
   }
   return []
 }
-const mailText = async (id: string) => ((await (await fetch(`http://localhost:8025/api/v1/message/${id}`)).json()) as any).Text as string
+const mailText = async (id: string) => ((await (await fetch(`${MAIL_URL}/api/v1/message/${id}`)).json()) as any).Text as string
 const CONFIRM = 'Confirm your Oriel email address'
 /** The token in the newest confirmation email sent to an address. */
 async function confirmToken(to: string) {
@@ -279,7 +280,7 @@ test('email confirmation: a link that works once, from any browser, pointing onl
   assert.equal((await call('GET', '/v1/auth/me', { cookie: ada.cookie })).body.user.verified, false)
   const message = (await inbox(ada.email, CONFIRM)).find((m) => m.Subject === CONFIRM)!
   const text = await mailText(message.ID)
-  assert.ok(text.match(/http:\/\/localhost:8081\/console\/#verify=/), text) // the configured public URL only
+  assert.ok(text.includes(`${QUERY_URL}/console/#verify=`), text) // the configured public URL only
   const token = await confirmToken(ada.email)
   assert.equal(redis('EXISTS', `verify:${token}`), '0') // stored as a hash
   // Not a guess, not cross-site, not twice; no session needed.
@@ -438,11 +439,11 @@ test('invitations: for one address, used once, only by a member; a removed membe
   assert.equal(invited.body.emailed, true)
   let mailed = ''
   for (let i = 0; i < 50 && !mailed; i++) {
-    const found = ((await (await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${friendEmail}`)}`)).json()) as any).messages
-    if (found.length) mailed = ((await (await fetch(`http://localhost:8025/api/v1/message/${found[0].ID}`)).json()) as any).Text
+    const found = ((await (await fetch(`${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:${friendEmail}`)}`)).json()) as any).messages
+    if (found.length) mailed = ((await (await fetch(`${MAIL_URL}/api/v1/message/${found[0].ID}`)).json()) as any).Text
     else await sleep(200)
   }
-  assert.ok(mailed.includes(`http://localhost:8081/console/#invite=${secret}`), mailed)
+  assert.ok(mailed.includes(`${QUERY_URL}/console/#invite=${secret}`), mailed)
   // Stored only as a hash, and listed without its secret.
   assert.equal(redis('EXISTS', `invite:${secret}`), '0')
   const listed = (await call('GET', `/v1/projects/${project}/invites`, { cookie: owner.cookie })).body.invites
@@ -486,7 +487,7 @@ test('password reset: the same answer for anyone, a link that works once, ends e
   const ada = await signup('Reset')
   const nobody = `nobody-${run}@example.com`
   const mail = async (to: string) => {
-    const res = await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)
+    const res = await fetch(`${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)
     return ((await res.json()) as any).messages as { ID: string; Subject: string }[]
   }
   // A forged Host and Origin cannot steer where the link points (reset poisoning).
@@ -503,10 +504,10 @@ test('password reset: the same answer for anyone, a link that works once, ends e
   }
   assert.ok(message, 'no reset email arrived')
   assert.deepEqual(await mail(nobody), [])
-  const text = ((await (await fetch(`http://localhost:8025/api/v1/message/${message!.ID}`)).json()) as any).Text as string
+  const text = ((await (await fetch(`${MAIL_URL}/api/v1/message/${message!.ID}`)).json()) as any).Text as string
   const link = text.match(/http\S+#reset=([A-Za-z0-9_-]{43})/)
   assert.ok(link, text)
-  assert.ok(link![0].startsWith('http://localhost:8081/console/'), link![0]) // the configured public URL only
+  assert.ok(link![0].startsWith(`${QUERY_URL}/console/`), link![0]) // the configured public URL only
   const token = link![1]!
   assert.equal(redis('EXISTS', `reset:${token}`), '0') // stored as a hash
 

@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { INGEST_URL, QUERY_URL } from './env.ts'
 
-const BASE = 'http://localhost:8081/console'
+const BASE = `${QUERY_URL}/console`
 const CHROME = [
   process.env.CHROME,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -26,7 +27,7 @@ async function seed(run: string) {
     events.push({ event_name: `view_${run}`, anonymous_id: anon, timestamp: at(1000), properties: { path: p % 3 ? '/a' : '/b', ms: 100 + p } })
     if (p % 4 === 0) events.push({ event_name: `buy_${run}`, anonymous_id: anon, timestamp: at(2000), properties: { amount: 10 } })
   }
-  const res = await fetch('http://localhost:8080/v1/events/batch', {
+  const res = await fetch(`${INGEST_URL}/v1/events/batch`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events: events.map((e) => ({ event_id: crypto.randomUUID(), ...e })) }),
@@ -34,7 +35,7 @@ async function seed(run: string) {
   assert.equal(res.status, 202)
   // Wait until the worker has stored them.
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`http://localhost:8081/v1/events/stats?event_name=buy_${run}`, { headers: { 'x-api-key': keys.query } })
+    const r = await fetch(`${QUERY_URL}/v1/events/stats?event_name=buy_${run}`, { headers: { 'x-api-key': keys.query } })
     if (((await r.json()) as any).rows?.[0]?.value === 10) return
     await sleep(200)
   }
@@ -50,28 +51,28 @@ async function sendTrace(run: string) {
     scopeSpans: [{ spans: [{ traceId, spanId, parentSpanId: parent, name, kind: 2, startTimeUnixNano: ns(start), endTimeUnixNano: ns(end), status: { code: error ? 2 : 1 },
       events: error ? [{ timeUnixNano: ns(end - 5), name: 'exception', attributes: [{ key: 'exception.type', value: { stringValue: 'ItemsUnavailable' } }, { key: 'exception.message', value: { stringValue: `items lookup failed ${run}` } }, { key: 'exception.stacktrace', value: { stringValue: `ItemsUnavailable: items lookup failed\n    at lookup (/srv/app/src/items.ts:12:3)` } }] }] : [] }] }],
   })
-  const res = await fetch('http://localhost:8080/v1/traces', {
+  const res = await fetch(`${INGEST_URL}/v1/traces`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceSpans: [span(`web_${run}`, 'a1a1a1a1a1a1a1a1', '', 'GET /', 0, 120), span(`api_${run}`, 'b2b2b2b2b2b2b2b2', 'a1a1a1a1a1a1a1a1', 'GET /items', 10, 90, true)] }),
   })
   assert.equal(res.status, 200)
   // And one log line written inside the failing span.
-  const logRes = await fetch('http://localhost:8080/v1/logs', {
+  const logRes = await fetch(`${INGEST_URL}/v1/logs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeLogs: [{ logRecords: [{ timeUnixNano: ns(50), severityNumber: 17, body: { stringValue: `items lookup failed ${run}` }, traceId, spanId: 'b2b2b2b2b2b2b2b2' }] }] }] }),
   })
   assert.equal(logRes.status, 200)
   // And the service's memory, as a gauge.
-  const metricRes = await fetch('http://localhost:8080/v1/metrics', {
+  const metricRes = await fetch(`${INGEST_URL}/v1/metrics`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': keys.ingest },
     body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: `api_${run}` } }] }, scopeMetrics: [{ metrics: [{ name: 'process.memory.usage', unit: 'By', gauge: { dataPoints: [0, 30_000].map((ms) => ({ timeUnixNano: ns(ms), asInt: String(200 * 2 ** 20 + ms) })) } }] }] }] }),
   })
   assert.equal(metricRes.status, 200)
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`http://localhost:8081/v1/traces/${traceId}`, { headers: { 'x-api-key': keys.query } })
+    const r = await fetch(`${QUERY_URL}/v1/traces/${traceId}`, { headers: { 'x-api-key': keys.query } })
     if (r.ok && ((await r.json()) as any).spans?.length === 2) return traceId
     await sleep(200)
   }
@@ -164,7 +165,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     // TanStack Router writes arrays in the URL as JSON.
     const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
     const panel = (id: string, view: string, width: number) => ({ id, title: `${view} ${run}`, view, width, query: { source: 'metrics', metric: 'process.memory.usage', where: [`service:api_${run}`] } })
-    const dashRes = await fetch('http://localhost:8081/v1/dashboards', {
+    const dashRes = await fetch(`${QUERY_URL}/v1/dashboards`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': keys.query },
       body: JSON.stringify({
@@ -179,7 +180,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       }),
     })
     const dashboardId = ((await dashRes.json()) as any).id
-    const alertRes = await fetch('http://localhost:8081/v1/alerts', {
+    const alertRes = await fetch(`${QUERY_URL}/v1/alerts`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': keys.query },
       body: JSON.stringify({ name: `Memory ${run}`, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'max', where: [`service:api_${run}`] }, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold: 1 } }),
@@ -187,7 +188,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     const alertId = ((await alertRes.json()) as any).id
     let fingerprint = ''
     for (let i = 0; i < 50 && !fingerprint; i++) {
-      const res = await fetch(`http://localhost:8081/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': keys.query } })
+      const res = await fetch(`${QUERY_URL}/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': keys.query } })
       fingerprint = ((await res.json()) as any).groups?.[0]?.fingerprint ?? ''
       if (!fingerprint) await sleep(200)
     }
@@ -275,7 +276,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
     await until(`document.querySelectorAll('section[style*="--w"]').length === 6`, 'the new panel')
     for (let i = 0; i < 50; i++) {
-      const saved = (await (await fetch(`http://localhost:8081/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': keys.query } })).json()) as any
+      const saved = (await (await fetch(`${QUERY_URL}/v1/dashboards/${dashboardId}`, { headers: { 'x-api-key': keys.query } })).json()) as any
       if (saved.panels.length === 6) break
       assert.ok(i < 49, 'the new panel was not saved')
       await sleep(100)

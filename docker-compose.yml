@@ -31,8 +31,8 @@ services:
       - --smp=2
       - --memory=1G
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
-    ports: ["127.0.0.1:19092:19092"]
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${ORIEL_KAFKA_PORT:-19092}
+    ports: ["127.0.0.1:${ORIEL_KAFKA_PORT:-19092}:19092"]
     volumes: [redpanda:/var/lib/redpanda/data]
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
@@ -57,7 +57,7 @@ services:
     environment:
       CLICKHOUSE_USER: oriel
       CLICKHOUSE_PASSWORD: oriel
-    ports: ["127.0.0.1:8123:8123"]
+    ports: ["127.0.0.1:${ORIEL_CLICKHOUSE_PORT:-8123}:8123"]
     volumes:
       - clickhouse:/var/lib/clickhouse
     ulimits: { nofile: 262144 }
@@ -73,7 +73,7 @@ services:
     image: redis:8-alpine
     # volatile-ttl: under memory pressure the 10-minute dedupe keys go first, then attribution; API keys never.
     command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy volatile-ttl
-    ports: ["127.0.0.1:6379:6379"]
+    ports: ["127.0.0.1:${ORIEL_REDIS_PORT:-6379}:6379"]
     volumes: [redis:/data]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
     restart: unless-stopped
@@ -101,7 +101,7 @@ services:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
       RATE_LIMIT_EVENTS_PER_SEC: ${RATE_LIMIT_EVENTS_PER_SEC:-20000}
-    ports: ["8080:8080", "50051:50051"]
+    ports: ["${ORIEL_INGEST_PORT:-8080}:8080", "${ORIEL_GRPC_PORT:-50051}:50051"]
     depends_on:
       setup: { condition: service_completed_successfully }
     healthcheck: &http-health
@@ -134,7 +134,7 @@ services:
       CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
       # Alert rules are evaluated this often (60 by default); quick here, for local use and the tests.
       ALERT_EVAL_SECONDS: ${ALERT_EVAL_SECONDS:-10}
-      ORIEL_PUBLIC_URL: http://localhost:8081
+      ORIEL_PUBLIC_URL: http://localhost:${ORIEL_PORT:-8081}
       # Accounts: anyone may sign up locally; plain HTTP, so the session cookie cannot be Secure here.
       SIGNUP: open
       # Every local account sees Oriel's own telemetry; a production chart gives it to the first account only.
@@ -144,14 +144,14 @@ services:
       # Every test run signs up accounts from this one machine; production keeps the defaults (10 and 20).
       SIGNUPS_PER_HOUR: "500"
       SIGNINS_PER_MINUTE: "60"
-      ORIEL_INGEST_URL: http://localhost:8080
-      ORIEL_GRPC_URL: localhost:50051
+      ORIEL_INGEST_URL: http://localhost:${ORIEL_INGEST_PORT:-8080}
+      ORIEL_GRPC_URL: localhost:${ORIEL_GRPC_PORT:-50051}
       # Alert emails go to Mailpit, which keeps them for reading at http://localhost:8025.
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
       ALERT_EMAIL_FROM: Oriel alerts <alerts@oriel.localhost>
     # Lets alert webhooks reach a receiver on the host (the tests run one); built in on Docker Desktop.
     extra_hosts: ["host.docker.internal:host-gateway"]
-    ports: ["8081:8081"]
+    ports: ["${ORIEL_PORT:-8081}:8081"]
     depends_on:
       setup: { condition: service_completed_successfully }
       mailpit: { condition: service_started }
@@ -159,10 +159,12 @@ services:
       <<: *http-health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
+  # Host ports come from .env when set (ORIEL_PORT, ORIEL_INGEST_PORT, ORIEL_GRPC_PORT, ORIEL_CLICKHOUSE_PORT,
+  # ORIEL_REDIS_PORT, ORIEL_KAFKA_PORT, ORIEL_MAIL_PORT), so Oriel can run beside a stack using the defaults.
   # Catches alert emails locally: nothing leaves the machine. Read them at http://localhost:8025.
   mailpit:
     image: axllent/mailpit:v1.27
-    ports: ["8025:8025"]
+    ports: ["${ORIEL_MAIL_PORT:-8025}:8025"]
 
   otel-collector:
     profiles: [observability]
