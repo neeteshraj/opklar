@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, Zap } from 'lucide-react'
+import { Check, ChevronsUpDown, Zap } from '@/components/icons'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'

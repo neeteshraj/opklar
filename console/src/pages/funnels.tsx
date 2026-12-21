@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowDown, Filter, Plus, X } from 'lucide-react'
+import { ArrowDown, Filter, Plus, X } from '@/components/icons'
 import { Fragment } from 'react'
 import { EventPicker, useEventNames } from '@/components/event-picker'
 import { Empty, ErrorBox, Loading, Panel, Stat, StatStrip } from '@/components/kit'

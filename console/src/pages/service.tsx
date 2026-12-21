@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Database, Globe, Waypoints } from 'lucide-react'
+import { ArrowLeft, Database, Globe, Waypoints } from '@/components/icons'
 import { TimeSeries } from '@/components/chart'
 import { MetricChart, useMetric } from '@/components/metric-chart'
 import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Stat, StatStrip } from '@/components/kit'

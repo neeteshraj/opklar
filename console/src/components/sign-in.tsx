@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Loader2 } from '@/components/icons'
 import { useState } from 'react'
 import { Logo } from '@/components/shell'
 import { Button } from '@/components/ui/button'

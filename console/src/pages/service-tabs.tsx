@@ -1,6 +1,6 @@
 // The service page's per-release, logs and exceptions tabs.
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Bug, GitBranch, ScrollText } from 'lucide-react'
+import { Bug, GitBranch, ScrollText } from '@/components/icons'
 import { MetricChart } from '@/components/metric-chart'
 import { DataTable, Delta, Empty, ErrorBox, errorTone, Loading, Panel } from '@/components/kit'
 import { type ExceptionGroup, type LogPage, useApi } from '@/lib/api'

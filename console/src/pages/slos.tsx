@@ -1,7 +1,7 @@
 // Service level objectives: promises about a service, and how much room is left to keep them.
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Plus, Target, Trash2 } from 'lucide-react'
+import { ArrowLeft, BellRing, Plus, Target, Trash2 } from '@/components/icons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'

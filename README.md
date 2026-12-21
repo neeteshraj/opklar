@@ -133,9 +133,20 @@ Each pod first runs an idempotent setup step that creates the topics, the ClickH
 
 `make helm-test` installs the chart on a throwaway k3s cluster in Docker and sends events through it. It uses its own kubeconfig and leaves your kubectl context alone.
 
-## Client examples
+## Examples
 
-Small files to copy into your project: [TypeScript](examples/typescript-node), [Python](examples/python-fastapi), [.NET](examples/dotnet-aspnet), [Java](examples/java-spring-boot), [Swift](examples/swift-ios). Each batches in the background, resends on failure and computes buckets. The Swift client also keeps unsent events on disk.
+**A service sending traces, logs and metrics.** [examples/node-server](examples/node-server) is a small Node shop API instrumented with the standard OpenTelemetry SDK. It sends a span for every request, with spans for its database and payment calls; logs tied to their trace; exceptions; and metrics of its own. It can also send itself traffic so a dashboard fills in:
+
+```sh
+cd examples/node-server && npm install
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8080 \
+OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<your ingest key>" \
+OTEL_SERVICE_NAME=node-shop TRAFFIC=5 npm start
+```
+
+Any language works the same way: set those three variables for its OpenTelemetry SDK. Settings → Connect your app shows them with your own URL and key.
+
+**Product events.** Small clients for the event API, to copy into your project: [TypeScript](examples/typescript-node), [Python](examples/python-fastapi), [.NET](examples/dotnet-aspnet), [Java](examples/java-spring-boot), [Swift](examples/swift-ios). Each batches in the background, resends on failure and computes experiment buckets. The Swift client also keeps unsent events on disk.
 
 ## Benchmarks
 

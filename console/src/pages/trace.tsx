@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, Route, ScrollText, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bug, ChevronDown, ChevronRight, Copy, Route, ScrollText, X } from '@/components/icons'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Empty, ErrorBox, Loading, Segmented, ServiceName, serviceColor } from '@/components/kit'

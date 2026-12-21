@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellOff, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BellOff, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'

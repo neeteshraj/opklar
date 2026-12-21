@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, Inbox, Plus, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Inbox, Plus, X } from '@/components/icons'
 import { type ReactNode, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

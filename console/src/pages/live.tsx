@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ChevronRight, Pause, Play } from 'lucide-react'
+import { ChevronRight, Pause, Play } from '@/components/icons'
 import { useState } from 'react'
 import { EventPicker } from '@/components/event-picker'
 import { Empty, ErrorBox, Loading } from '@/components/kit'

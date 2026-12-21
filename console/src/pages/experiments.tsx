@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Beaker, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Beaker, CheckCircle2 } from '@/components/icons'
 import { useState } from 'react'
 import { EventPicker } from '@/components/event-picker'
 import { DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'

@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { BellRing, LineChart, Search } from 'lucide-react'
+import { BellRing, LineChart, Search } from '@/components/icons'
 import { useMemo, useState } from 'react'
 import { TimeSeries } from '@/components/chart'
 import { AddToDashboard } from '@/components/add-to-dashboard'

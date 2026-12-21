@@ -1,6 +1,6 @@
 // Cmd+K: jump to any page, service, dashboard, alert or trace from anywhere.
 import { useNavigate } from '@tanstack/react-router'
-import { BellRing, LayoutDashboard, type LucideIcon, Moon, Search, Settings, Sun, Waypoints } from 'lucide-react'
+import { BellRing, LayoutDashboard, type LucideIcon, Moon, Search, Settings, Sun, Waypoints } from '@/components/icons'
 import { useEffect, useState } from 'react'
 import { ServiceName } from '@/components/kit'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'

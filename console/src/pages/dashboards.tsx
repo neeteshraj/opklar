@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Copy, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, BellRing, Copy, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2 } from '@/components/icons'
 import { type CSSProperties, useState } from 'react'
 import { toast } from 'sonner'
 import { panelId } from '@/components/add-to-dashboard'

@@ -1,4 +1,4 @@
-import { ChevronRight, Inbox } from 'lucide-react'
+import { ChevronRight, Inbox } from '@/components/icons'
 import { useState } from 'react'
 import { Empty, ErrorBox, Loading } from '@/components/kit'
 import { PageBar } from '@/components/shell'

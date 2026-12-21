@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Search, Server } from 'lucide-react'
+import { Search, Server } from '@/components/icons'
 import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Sparkline, Stat, StatStrip } from '@/components/kit'
 import { useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'

@@ -1,6 +1,6 @@
 // Named searches on a page, shared with everyone in the project.
 import { useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Trash2 } from 'lucide-react'
+import { Bookmark, Trash2 } from '@/components/icons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'

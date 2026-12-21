@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, Panel, Segmented } from '@/components/kit'

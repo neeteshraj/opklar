@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Waypoints, X } from 'lucide-react'
+import { Waypoints, X } from '@/components/icons'
 import { useState } from 'react'
 import { Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, serviceColor, Stat, StatStrip } from '@/components/kit'
 import { SavedViews } from '@/components/saved-views'

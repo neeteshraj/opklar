@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Beaker, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from 'lucide-react'
+import { Activity, Beaker, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
 import { SignIn } from '@/components/sign-in'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
 import { type Account, clearInvite, confirming, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
@@ -159,13 +161,16 @@ function AccountMenu({ account }: { account: Account }) {
     // Every cached answer belongs to the old project.
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
   }
+  const [leaving, setLeaving] = useState(false)
   const signOut = async () => {
+    setLeaving(false)
     await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
     setProject(null)
     queryClient.clear()
     queryClient.setQueryData(['account'], null)
   }
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger className="flex h-10 w-full items-center gap-2.5 rounded-[4px] px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:bg-sidebar-accent">
         <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-primary/15 text-[11px] font-semibold text-primary uppercase">{account.user.name[0]}</span>
@@ -203,12 +208,29 @@ function AccountMenu({ account }: { account: Account }) {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-[12.5px]" onSelect={signOut}>
+        <DropdownMenuItem className="text-[12.5px]" onSelect={() => setLeaving(true)}>
           <LogOut />
           Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <Dialog open={leaving} onOpenChange={setLeaving}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Sign out?</DialogTitle>
+          <DialogDescription>This browser's session ends; sign in again to come back. Your other devices stay signed in.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
+            Cancel
+          </Button>
+          <Button size="sm" onClick={signOut}>
+            Sign out
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }
 

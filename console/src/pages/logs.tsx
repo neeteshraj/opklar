@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ChevronRight, Pause, Play, ScrollText, Search, Waypoints, X } from 'lucide-react'
+import { ChevronRight, Pause, Play, ScrollText, Search, Waypoints, X } from '@/components/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Empty, ErrorBox, Loading, Segmented, ServiceName, WhereChips } from '@/components/kit'
 import { SavedViews } from '@/components/saved-views'

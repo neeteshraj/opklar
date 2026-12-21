@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Plus, X, Zap } from 'lucide-react'
+import { Plus, X, Zap } from '@/components/icons'
 import { useState } from 'react'
 import { TimeSeries } from '@/components/chart'
 import { EventPicker, useEventNames } from '@/components/event-picker'

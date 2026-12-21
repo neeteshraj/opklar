@@ -1,6 +1,6 @@
 // The fields that define a query, for each source: a metric, a trace measure, or a count of logs. Used by
 // dashboard panels and alert rules, which hold the same queries.
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Segmented, WhereChips } from '@/components/kit'
 import { GroupBy } from '@/components/metric-chart'

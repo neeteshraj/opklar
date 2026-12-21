@@ -1,4 +1,4 @@
-import { ChevronDown, LineChart } from 'lucide-react'
+import { ChevronDown, LineChart } from '@/components/icons'
 import { type ChartSeries, TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, seriesColor } from '@/components/kit'
 import { Button } from '@/components/ui/button'

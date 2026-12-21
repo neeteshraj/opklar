@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Clock, RefreshCw } from 'lucide-react'
+import { Check, ChevronDown, Clock, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PRESETS, type Preset, resolveRange, type TimeSearch } from '@/lib/time'

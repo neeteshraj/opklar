@@ -1,5 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { Activity, AlertTriangle, ArrowRight, BellRing, Bug, CheckCircle2, Gauge, Plug, ScrollText, Target, Waypoints } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowRight, BellRing, Bug, CheckCircle2, Gauge, Plug, ScrollText, Target, Waypoints } from '@/components/icons'
 import type { ReactNode } from 'react'
 import { DataTable, Delta, Empty, Panel, ServiceName, Sparkline } from '@/components/kit'
 import { useMetric } from '@/components/metric-chart'

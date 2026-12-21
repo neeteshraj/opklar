@@ -1,0 +1,24 @@
+{
+  "name": "oriel-example-node-server",
+  "private": true,
+  "type": "module",
+  "description": "A Node service sending traces, metrics and logs to Oriel with the OpenTelemetry SDK",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node --import ./instrument.ts server.ts",
+    "traffic": "TRAFFIC=5 node --import ./instrument.ts server.ts"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.303.0",
+    "@opentelemetry/exporter-metrics-otlp-proto": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.303.0",
+    "@opentelemetry/instrumentation": "^0.303.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/sdk-logs": "^3.2.0",
+    "@opentelemetry/sdk-metrics": "^3.2.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
+    "import-in-the-middle": "^3.7.2"
+  }
+}

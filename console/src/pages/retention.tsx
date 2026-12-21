@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Repeat2 } from 'lucide-react'
+import { Repeat2 } from '@/components/icons'
 import { TimeSeries } from '@/components/chart'
 import { EventPicker, useEventNames } from '@/components/event-picker'
 import { Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip } from '@/components/kit'

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Bug, CheckCheck, EyeOff, RotateCcw, Search, Waypoints } from 'lucide-react'
+import { ArrowLeft, BellRing, Bug, CheckCheck, EyeOff, RotateCcw, Search, Waypoints } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
