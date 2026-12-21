@@ -73,7 +73,9 @@ export function LlmPage() {
   const tokenSeries = useMemo(() => {
     if (!data) return []
     if (split === 'kind') return KINDS.map((k, i) => ({ label: k.label, color: seriesColor(i), values: times.map((x) => byBucket.get(x)?.[k.key] ?? 0) })).filter((s) => s.values.some((v) => v > 0))
-    const models = [...new Set(data.series.map((s) => s.model))]
+    // Busiest first, as in Calls by model, so a model keeps one colour across the page.
+    const seen = new Set(data.series.map((s) => s.model))
+    const models = data.models.map((m) => m.model).filter((m) => seen.has(m))
     return models.map((m, i) => {
       const values: (number | null)[] = times.map(() => 0)
       for (const s of data.series) if (s.model === m && at.has(s.t)) values[at.get(s.t)!] = s.tokens
@@ -221,7 +223,7 @@ export function LlmPage() {
                     <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Model, service or operation" aria-label="Find calls" className="h-7 w-56 pl-7 text-[12px]" />
                   </label>
                 }
-                bodyClassName="p-1"
+                bodyClassName="max-h-[560px] overflow-auto p-1"
               >
                 <DataTable
                   rows={calls}
