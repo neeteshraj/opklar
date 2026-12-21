@@ -376,3 +376,34 @@ export function StreamShot() {
     </Frame>
   )
 }
+
+export function ReplayShot() {
+  const requests: [string, string, string, string][] = [['0:12', '200', 'GET', '/api/cart'], ['0:19', '500', 'POST', '/api/pay'], ['0:21', '200', 'GET', '/api/cart']]
+  return (
+    <Frame crumb={['Product', 'Replays', 's_e9f1…']} right={<Pill tone="err">1 error</Pill>}>
+      <div className="fs-replay">
+        <div className="rp-stage">
+          <div className="rp-page">
+            <b>Checkout</b>
+            <span>Card number <em>••••••••••••••••</em></span>
+            <span>Password <em>••••••••</em></span>
+            <span className="rp-btns"><i>Refresh cart</i><i className="on">Pay</i></span>
+            <span className="rp-fail">payment failed: 500</span>
+          </div>
+          <div className="rp-cursor" />
+        </div>
+        <div className="rp-side">
+          {requests.map(([t, s, m, u]) => (
+            <div key={t}>
+              <span className="num dim">{t}</span>
+              <span className={`num ${s === '500' ? 'bad' : 'good'}`}>{s}</span>
+              <span className="num">{m} {u}</span>
+              <span className="rp-trace">Trace</span>
+            </div>
+          ))}
+        </div>
+        <div className="rp-scrub"><i style={{ width: '62%' }} /><b style={{ left: '58%' }} /></div>
+      </div>
+    </Frame>
+  )
+}

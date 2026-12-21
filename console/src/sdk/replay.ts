@@ -45,7 +45,8 @@ function nextChunk() {
 }
 const anonymousId = localStorage.getItem('oriel.anonymous_id') ?? `a_${random(10)}`
 localStorage.setItem('oriel.anonymous_id', anonymousId)
-let userId = ''
+// Kept for the tab's session, so pages after the sign-in still name the person.
+let userId = sessionStorage.getItem('oriel.replay.user') ?? ''
 
 let events: unknown[] = []
 let size = 0
@@ -188,6 +189,7 @@ function start() {
   replay: {
     identify(id: string) {
       userId = String(id).slice(0, 200)
+      sessionStorage.setItem('oriel.replay.user', userId)
     },
     stop() {
       stop?.()

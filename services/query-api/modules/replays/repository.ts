@@ -30,7 +30,7 @@ export class ReplayRepository extends BaseRepository {
   sessions(project: string, w: Window, o: { people: string[]; errors: boolean; limit: number }) {
     return this.rows<SessionRow>(
       `SELECT session_id, ${ISO('min(started_at)')} AS started_at, ${ISO('max(ended_at)')} AS ended_at,
-              argMax(user_id, chunk) AS user_id, any(anonymous_id) AS anonymous_id, argMin(url, chunk) AS url, any(user_agent) AS user_agent,
+              argMaxIf(user_id, chunk, user_id != '') AS user_id, any(anonymous_id) AS anonymous_id, argMin(url, chunk) AS url, any(user_agent) AS user_agent,
               count() AS chunks, sum(clicks) AS clicks, sum(errors) AS errors, sum(requests) AS requests, sum(bytes) AS bytes
        FROM replay_chunks FINAL
        WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})

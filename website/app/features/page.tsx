@@ -113,6 +113,12 @@ const AREAS: Area[] = [
         points: ['A small HTTP API for any client', 'Anonymous visits joined to signed-in users', 'Drop-off at each step', 'Cohorts, week by week'],
         shot: <Shot.ProductShot2 />,
       },
+      {
+        title: 'Session replay',
+        text: 'Watch what someone saw and did in your web app, with every request they made beside it, each one a click away from its backend trace.',
+        points: ['Form fields masked in the browser, before anything is sent', 'Each request carries the trace the backend continues', 'Errors and failed requests marked on the timeline', 'From a trace, a person or an error to the moment it happened'],
+        shot: <Shot.ReplayShot />,
+      },
     ],
   },
   {

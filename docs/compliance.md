@@ -217,6 +217,10 @@ Who reads it:
 
   ClickHouse deletes older data in the background. Older data can instead move to an S3-compatible bucket
   first, and be deleted there when its time is up.
+- **Session replay:** the replay script masks every form field in the browser, before anything is sent, and
+  records nothing inside an element with class `oriel-block`; `data-mask-text="true"` masks all text too, for
+  pages that show health or other personal data. Recordings are kept 30 days, reading them is audited when
+  reads are recorded, and erasing a person erases their recordings.
 - **Masking before storage:** log pipelines run before a log is stored. They can replace pattern matches in
   the message and attributes, remove attributes, or drop the record.
 - **Erasure of one person:** an admin, or a role given `people:erase`, can delete everything stored about a
