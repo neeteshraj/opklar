@@ -40,7 +40,8 @@ export class ReplayRepository extends BaseRepository {
        WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})
          AND (empty({people:Array(String)}) OR user_id IN {people:Array(String)} OR anonymous_id IN {people:Array(String)})
        GROUP BY session_id
-       HAVING (NOT {errors:Bool} OR errors > 0) AND (NOT {frustrated:Bool} OR rage_clicks + dead_clicks > 0)
+       -- Aggregates, not their aliases: with prefer_column_name_to_alias the names here would mean the columns.
+       HAVING (NOT {errors:Bool} OR sum(errors) > 0) AND (NOT {frustrated:Bool} OR sum(rage_clicks) + sum(dead_clicks) > 0)
        ORDER BY min(started_at) DESC LIMIT {limit:UInt32}`,
       { project, from: w.from, to: w.to, people: o.people, errors: o.errors, frustrated: o.frustrated, limit: o.limit },
     )
