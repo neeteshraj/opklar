@@ -61,7 +61,7 @@ const edgePath = (a: string, b: string) => {
 const traceId = () => Array.from({ length: 4 }, () => Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0')).join('')
 
 export function RequestJourney() {
-  const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const still = typeof matchMedia !== 'undefined' && (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce')
   // Which hop the request is on (HOPS.length once it is done), and the trace it belongs to.
   const [hop, setHop] = useState(still ? HOPS.length : 0)
   const [trace, setTrace] = useState(traceId)

@@ -83,13 +83,13 @@ export class AnalysisRepository extends BaseRepository {
          GROUP BY service, name ORDER BY gone DESC, kept ASC LIMIT 8`,
         params,
       ),
-      this.rows<{ service: string; name: string; gone_p95: number; kept_p95: number; gone_n: string }>(
+      this.rows<{ service: string; name: string; gone_p50: number; kept_p50: number; gone_n: string }>(
         `WITH ${groups}
-         SELECT s.service AS service, s.name AS name, quantileIf(0.95)(s.duration_ns, NOT g.went_on) AS gone_p95, quantileIf(0.95)(s.duration_ns, g.went_on) AS kept_p95,
+         SELECT s.service AS service, s.name AS name, quantileIf(0.5)(s.duration_ns, NOT g.went_on) AS gone_p50, quantileIf(0.5)(s.duration_ns, g.went_on) AS kept_p50,
                 toUInt64(countIf(NOT g.went_on)) AS gone_n
          FROM ${spans('')} AS s INNER JOIN groups AS g ON g.person = s.person
          GROUP BY service, name HAVING gone_n >= 3 AND countIf(g.went_on) >= 3
-         ORDER BY gone_p95 / greatest(kept_p95, 1) DESC LIMIT 8`,
+         ORDER BY gone_p50 / greatest(kept_p50, 1) DESC LIMIT 8`,
         params,
       ),
     ])

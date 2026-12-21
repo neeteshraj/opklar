@@ -126,7 +126,7 @@ type Dropoff = {
   went_on: Group
   exceptions: { type: string; fingerprint: string; service: string; left: number; went_on: number }[]
   failing: { service: string; name: string; left: number; went_on: number }[]
-  slow: { service: string; name: string; left_p95_ms: number; went_on_p95_ms: number }[]
+  slow: { service: string; name: string; left_median_ms: number; went_on_median_ms: number }[]
 }
 
 /** Why people left after a step: what they ran into, beside the people who went on. */
@@ -185,8 +185,8 @@ function Dropoff({ steps, window, from, to, step, names, onStep }: { steps: stri
             <Ranked title="Slower for those who left" empty="Nothing was notably slower for them.">
               {d.slow.map((s) => (
                 <div key={s.service + s.name} className="grid gap-0.5 py-1.5">
-                  <span className="flex items-baseline gap-2 text-[12px]"><span className="num min-w-0 flex-1 truncate">{s.name}</span><span className="num text-error">{duration(s.left_p95_ms)}</span></span>
-                  <span className="flex items-baseline gap-2 text-[11px] text-faint"><span className="min-w-0 flex-1 truncate">{s.service}</span><span className="num">{duration(s.went_on_p95_ms)} for those who went on</span></span>
+                  <span className="flex items-baseline gap-2 text-[12px]"><span className="num min-w-0 flex-1 truncate">{s.name}</span><span className="num text-error">{duration(s.left_median_ms)}</span></span>
+                  <span className="flex items-baseline gap-2 text-[11px] text-faint"><span className="min-w-0 flex-1 truncate">{s.service}</span><span className="num">median, against {duration(s.went_on_median_ms)} for those who went on</span></span>
                 </div>
               ))}
             </Ranked>

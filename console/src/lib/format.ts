@@ -24,7 +24,14 @@ export function duration(ms: number | null | undefined) {
 
 export const rate = (perSecond: number | null | undefined) => (!isNum(perSecond) ? '–' : perSecond >= 1 ? `${decimal.format(perSecond)}/s` : `${decimal.format(perSecond * 60)}/min`)
 
+let relative = true
+/** Times in tables and lists read "3m ago" (the default), or as the clock time: a preference. */
+export const setRelativeTimes = (on: boolean) => {
+  relative = on
+}
+
 export function ago(iso: string) {
+  if (!relative) return clock(iso)
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
   if (s < 60) return `${s}s ago`
   if (s < 3600) return `${Math.floor(s / 60)}m ago`

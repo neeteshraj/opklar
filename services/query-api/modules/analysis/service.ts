@@ -48,7 +48,8 @@ export class AnalysisService extends BaseService<AnalysisRepository> {
       went_on: group(true),
       exceptions: exceptions.map((e) => ({ type: e.type, fingerprint: e.fingerprint, service: e.service, left: n(e.gone), went_on: n(e.kept) })),
       failing: failing.map((f) => ({ service: f.service, name: f.name, left: n(f.gone), went_on: n(f.kept) })),
-      slow: slow.map((s) => ({ service: s.service, name: s.name, left_p95_ms: ms(s.gone_p95), went_on_p95_ms: ms(s.kept_p95) })).filter((s) => s.left_p95_ms > s.went_on_p95_ms * 1.2),
+      // Medians, not p95: a few slow requests among those who went on would hide what was typical for each.
+      slow: slow.map((s) => ({ service: s.service, name: s.name, left_median_ms: ms(s.gone_p50), went_on_median_ms: ms(s.kept_p50) })).filter((s) => s.left_median_ms > s.went_on_median_ms * 1.2),
     }
   }
 

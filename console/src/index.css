@@ -255,3 +255,17 @@
 @media (prefers-reduced-motion: reduce) {
   .journey-ring { animation: none; }
 }
+
+/* An accent chosen in preferences: the main colour, in its light or dark shade. */
+:root[data-accent='custom'] { --primary: var(--accent-light); --ring: var(--accent-light); --sidebar-primary: var(--accent-light); --accent: color-mix(in oklab, var(--accent-light) 11%, #fff); --accent-foreground: color-mix(in oklab, var(--accent-light) 85%, #000); }
+:root.dark[data-accent='custom'] { --primary: var(--accent-dark); --ring: var(--accent-dark); --sidebar-primary: var(--accent-dark); --accent: color-mix(in oklab, var(--accent-dark) 18%, #0c0d10); --accent-foreground: color-mix(in oklab, var(--accent-dark) 70%, #fff); }
+
+/* "Reduce motion" chosen in preferences, whatever the system says. */
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

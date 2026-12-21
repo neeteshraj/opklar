@@ -111,6 +111,16 @@ export const preferenceFields = {
   home: z.string().max(160).regex(/^\/[A-Za-z0-9/_-]*$/, 'a console path such as /services'),
   wrap_logs: z.boolean(),
   density: z.enum(['comfortable', 'compact']),
+  // The console's main colour, in both themes.
+  accent: z.enum(['violet', 'blue', 'teal', 'green', 'amber', 'rose']),
+  // The whole interface, scaled: 90 to 125 per cent.
+  scale: z.enum(['90', '100', '110', '125']),
+  // Animations and transitions: the system's choice, or as few as possible.
+  motion: z.enum(['system', 'reduce']),
+  // Times in tables and lists: "3m ago", or the clock time.
+  times: z.enum(['relative', 'exact']),
+  // Pages start each browser session live, refreshing this often (seconds).
+  live: z.union([z.literal(5), z.literal(10), z.literal(30), z.literal(60)]),
   // The getting-started journey: what the person wants to watch and moves from, where they got to, and
   // whether they put the setup checklist away.
   watch: z.array(z.enum(['services', 'logs', 'infrastructure', 'product'])).max(4),

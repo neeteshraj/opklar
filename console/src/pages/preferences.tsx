@@ -5,7 +5,7 @@ import { PageBar } from '@/components/shell'
 import { Input } from '@/components/ui/input'
 import { type DashboardSummary, useApi } from '@/lib/api'
 import { formatTime } from '@/lib/display'
-import { usePreferences, useSavePreferences } from '@/lib/preferences'
+import { ACCENTS, type Accent, usePreferences, useSavePreferences } from '@/lib/preferences'
 import { PRESETS, type Preset } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +65,30 @@ export function PreferencesPage() {
               ))}
             </div>
           </Choice>
+          <Choice label="Accent" hint="The colour of buttons, links, selections and focus rings.">
+            <div className="flex flex-wrap gap-3">
+              {(Object.keys(ACCENTS) as Accent[]).map((a) => {
+                const on = (p.accent ?? 'violet') === a
+                return (
+                  <button key={a} type="button" aria-pressed={on} aria-label={a} title={a} onClick={() => set({ accent: a === 'violet' ? null : a })} className="group grid justify-items-center gap-1.5">
+                    <span className={cn('grid size-10 place-items-center rounded-full ring-offset-2 ring-offset-background transition-transform group-hover:scale-105', on && 'ring-2 ring-foreground')} style={{ background: `linear-gradient(135deg, ${ACCENTS[a][0]} 50%, ${ACCENTS[a][1]} 50%)` }}>
+                      {on && <span className="size-2.5 rounded-full bg-white" />}
+                    </span>
+                    <span className={cn('text-[11.5px] capitalize', on ? 'text-foreground' : 'text-muted-foreground')}>{a}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </Choice>
+          <Choice label="Text size" hint="Scales the whole console, for a large screen or for reading comfort.">
+            <div className="grid grid-cols-4 gap-3">
+              {(['90', '100', '110', '125'] as const).map((s) => (
+                <Tile key={s} on={(p.scale ?? '100') === s} onClick={() => set({ scale: s === '100' ? null : s })} label={s === '100' ? 'Default' : `${s}%`}>
+                  <span className="font-semibold tracking-tight" style={{ fontSize: `${(Number(s) / 100) * 22}px` }}>Aa</span>
+                </Tile>
+              ))}
+            </div>
+          </Choice>
           <Choice label="Density" hint="Compact fits more table and log rows on the screen.">
             <div className="grid grid-cols-2 gap-3">
               {(['comfortable', 'compact'] as const).map((d) => (
@@ -77,6 +101,22 @@ export function PreferencesPage() {
                       </div>
                     ))}
                   </div>
+                </Tile>
+              ))}
+            </div>
+          </Choice>
+        </Section>
+
+        <Section title="Motion" text="Charts that slide, panels that fade, the background on the sign-in page.">
+          <Choice label="Animations">
+            <div className="grid grid-cols-2 gap-3">
+              {(['system', 'reduce'] as const).map((m) => (
+                <Tile key={m} on={(p.motion ?? 'system') === m} onClick={() => set({ motion: m === 'system' ? null : m })} label={m === 'system' ? 'As the system says' : 'Reduce motion'}>
+                  <span className="flex items-center gap-2">
+                    {[0, 1, 2].map((i) => (
+                      <i key={i} className={cn('size-2.5 rounded-full bg-primary', m === 'system' && 'animate-bounce')} style={{ animationDelay: `${i * 120}ms`, opacity: 1 - i * 0.25 }} />
+                    ))}
+                  </span>
                 </Tile>
               ))}
             </div>
@@ -96,6 +136,25 @@ export function PreferencesPage() {
                     {c === '12h' && <span className="ml-1 text-[13px] text-muted-foreground">PM</span>}
                   </span>
                 </Tile>
+              ))}
+            </div>
+          </Choice>
+          <Choice label="Times in tables" hint="When something happened, in lists and tables: how long ago, or the time on the clock.">
+            <div className="grid grid-cols-2 gap-3">
+              {(['relative', 'exact'] as const).map((t) => (
+                <Tile key={t} on={(p.times ?? 'relative') === t} onClick={() => set({ times: t === 'relative' ? null : t })} label={t === 'relative' ? 'How long ago' : 'Clock time'}>
+                  <span className="num text-[18px] font-medium">{t === 'relative' ? '3m ago' : formatTime(Date.now() - 180_000, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                </Tile>
+              ))}
+            </div>
+          </Choice>
+          <Choice label="Start pages live" hint="Every browser session opens with live mode on, refreshing this often. Switching it off holds for the session.">
+            <div className="flex flex-wrap gap-1.5">
+              <Chip on={!p.live} onClick={() => set({ live: null })}>Off</Chip>
+              {([5, 10, 30, 60] as const).map((s) => (
+                <Chip key={s} on={p.live === s} onClick={() => set({ live: s })}>
+                  <i className="size-1.5 rounded-full bg-ok" /> every {s < 60 ? `${s}s` : 'minute'}
+                </Chip>
               ))}
             </div>
           </Choice>

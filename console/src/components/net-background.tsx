@@ -25,7 +25,7 @@ export function NetBackground({ className }: { className?: string }) {
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce')
     let width = 0
     let height = 0
     let frame = 0

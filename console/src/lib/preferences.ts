@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { api } from '@/lib/api'
 import { setDisplay } from '@/lib/display'
+import { setRelativeTimes } from '@/lib/format'
+import { setLive } from '@/lib/live'
 import { type Account, useAccount } from '@/lib/session'
 import { setTheme } from '@/lib/theme'
 import type { Preset } from '@/lib/time'
@@ -15,6 +17,11 @@ export type Preferences = {
   home?: string
   wrap_logs?: boolean
   density?: 'comfortable' | 'compact'
+  accent?: Accent
+  scale?: '90' | '100' | '110' | '125'
+  motion?: 'system' | 'reduce'
+  times?: 'relative' | 'exact'
+  live?: 5 | 10 | 30 | 60
   watch?: Watch[]
   coming_from?: ComingFrom
   onboarded?: boolean
@@ -45,4 +52,36 @@ export function useApplyPreferences() {
   useEffect(() => {
     document.documentElement.dataset.density = p.density ?? 'comfortable'
   }, [p.density])
+  // The main colour: the theme's own unless one is chosen; each accent has a shade for light and for dark.
+  useEffect(() => {
+    const root = document.documentElement
+    const a = p.accent && p.accent !== 'violet' ? ACCENTS[p.accent] : null
+    for (const [name, i] of [['--accent-light', 0], ['--accent-dark', 1]] as const) {
+      if (a) root.style.setProperty(name, a[i])
+      else root.style.removeProperty(name)
+    }
+    root.dataset.accent = a ? 'custom' : ''
+  }, [p.accent])
+  useEffect(() => {
+    document.documentElement.style.zoom = p.scale && p.scale !== '100' ? String(Number(p.scale) / 100) : ''
+  }, [p.scale])
+  useEffect(() => {
+    document.documentElement.dataset.motion = p.motion ?? 'system'
+  }, [p.motion])
+  useEffect(() => setRelativeTimes(p.times !== 'exact'), [p.times])
+  // Live from the start of a browser session, unless live was already switched on or off in this one.
+  useEffect(() => {
+    if (p.live && sessionStorage.getItem('oriel.live') === null) setLive(p.live)
+  }, [p.live])
+}
+
+export type Accent = 'violet' | 'blue' | 'teal' | 'green' | 'amber' | 'rose'
+/** Each accent's shade on light pages, then on dark ones. */
+export const ACCENTS: Record<Accent, [string, string]> = {
+  violet: ['#5a49ee', '#7262ff'],
+  blue: ['#2563eb', '#4f8cff'],
+  teal: ['#0d9488', '#2dd4bf'],
+  green: ['#16a34a', '#3fd59b'],
+  amber: ['#d97706', '#f5b04a'],
+  rose: ['#e11d48', '#ff6b8f'],
 }

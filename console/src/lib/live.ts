@@ -30,8 +30,8 @@ schedule()
 /** Turns live mode on (seconds between refreshes) or off (0). */
 export function setLive(seconds: number) {
   every = seconds
-  if (seconds) sessionStorage.setItem(KEY, String(seconds))
-  else sessionStorage.removeItem(KEY)
+  // Off is remembered too, so a "start live" preference does not switch it back on in this session.
+  sessionStorage.setItem(KEY, String(seconds))
   now = Date.now()
   schedule()
   notify()
