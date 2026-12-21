@@ -89,7 +89,7 @@ export function SettingsPage() {
   return (
     <>
       <PageBar title="Settings" />
-      <div className="grid w-full lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid w-full flex-1 lg:min-h-[calc(100svh-4.5rem)] lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="border-b bg-card/40 lg:border-r lg:border-b-0">
         <nav aria-label="Settings" className="px-4 py-6 lg:sticky lg:top-16">
           <div className="mb-5 grid gap-1 px-2">

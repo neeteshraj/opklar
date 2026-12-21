@@ -118,7 +118,7 @@ export function AuditLog({ owner, project }: { owner: boolean; project: boolean 
         </Button>
       </div>
       <ErrorBox error={error} />
-      <Panel title={`${entries.length.toLocaleString()} ${entries.length === 2000 ? 'newest entries' : 'entries'}`} bodyClassName="p-0">
+      <Panel title={`${entries.length.toLocaleString()} ${entries.length === 2000 ? 'newest entries' : entries.length === 1 ? 'entry' : 'entries'}`} bodyClassName="p-0">
         {isLoading ? (
           <Loading rows={8} />
         ) : (
