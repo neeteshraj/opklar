@@ -1,8 +1,5 @@
 import { useEffect, useRef } from 'react'
 
-type Node = { x: number; y: number; z: number; phase: number; flash: number; links: number[] }
-type Pulse = { from: number; to: number; t: number; speed: number; color: string; hops: number }
-
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 function rgba(hex: string, alpha: number) {
   const h = hex.replace('#', '')
@@ -10,10 +7,16 @@ function rgba(hex: string, alpha: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }
 
+/** Grid size: columns across, rows into the distance. */
+const COLS = 46
+const ROWS = 34
+/** A request travelling the grid: along a row (dir 0) or a column (dir 1), from one crossing to the next. */
+type Pulse = { c: number; r: number; dir: 0 | 1; step: 1 | -1; t: number; speed: number; color: string; hops: number }
+
 /**
- * A net of points and links behind the sign-in page, with requests travelling it: pulses hop from point to
- * point along the links and a point flares as one arrives. The net leans with the pointer for depth. Drawn
- * once and left still for people who ask for less motion; paused while the tab is hidden.
+ * A mesh behind the sign-in page: a grid laid on a slow, rolling surface that runs to the horizon, with requests
+ * travelling its lines in the series colours; a crossing flares as one arrives. The surface swells under the
+ * pointer. Drawn once and left still for people who ask for less motion; paused while the tab is hidden.
  */
 export function NetBackground({ className }: { className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -25,17 +28,28 @@ export function NetBackground({ className }: { className?: string }) {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     let width = 0
     let height = 0
-    let nodes: Node[] = []
-    let pulses: Pulse[] = []
-    let colors = { line: '', node: '', pulse: [] as string[] }
-    const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
     let frame = 0
+    let colors = { fg: '#888888', pulse: [] as string[] }
+    const pointer = { x: -1e4, y: -1e4, tx: -1e4, ty: -1e4 }
+    const flash = new Float32Array(COLS * ROWS)
+    const xs = new Float32Array(COLS * ROWS)
+    const ys = new Float32Array(COLS * ROWS)
+    const depth = new Float32Array(COLS * ROWS)
+    let pulses: Pulse[] = []
 
     const paint = () => {
-      const fg = css('--foreground') || '#888888'
-      colors = { line: rgba(fg, 0.075), node: rgba(fg, 0.24), pulse: ['--s1', '--s2', '--s4', '--s5'].map((v) => css(v) || '#7262ff') }
+      colors = { fg: css('--foreground') || '#888888', pulse: ['--s1', '--s2', '--s4', '--s5', '--primary'].map((v) => css(v) || '#7262ff') }
     }
-
+    const spawn = (t = 0): Pulse => ({
+      c: 2 + Math.floor(Math.random() * (COLS - 4)),
+      r: 2 + Math.floor(Math.random() * (ROWS - 4)),
+      dir: Math.random() < 0.5 ? 0 : 1,
+      step: Math.random() < 0.5 ? 1 : -1,
+      t,
+      speed: 0.02 + Math.random() * 0.03,
+      color: colors.pulse[Math.floor(Math.random() * colors.pulse.length)]!,
+      hops: 0,
+    })
     const build = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       width = canvas.clientWidth
@@ -43,106 +57,124 @@ export function NetBackground({ className }: { className?: string }) {
       canvas.width = width * dpr
       canvas.height = height * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      // A loose triangular lattice: even enough to read as a net, jittered so it never looks like graph paper.
-      const gap = Math.max(90, Math.min(130, width / 13))
-      nodes = []
-      let row = 0
-      for (let y = -gap; y < height + gap; y += gap * 0.87, row++) {
-        for (let x = -gap; x < width + gap; x += gap) {
-          nodes.push({ x: x + (row % 2 ? gap / 2 : 0) + (Math.random() - 0.5) * gap * 0.55, y: y + (Math.random() - 0.5) * gap * 0.45, z: 0.35 + Math.random() * 0.65, phase: Math.random() * Math.PI * 2, flash: 0, links: [] })
-        }
-      }
-      for (let i = 0; i < nodes.length; i++) {
-        for (let j = i + 1; j < nodes.length; j++) {
-          const a = nodes[i]!
-          const b = nodes[j]!
-          if (Math.hypot(a.x - b.x, a.y - b.y) < gap * 1.3 && Math.random() < 0.78) {
-            a.links.push(j)
-            b.links.push(i)
-          }
-        }
-      }
-      pulses = []
-      const count = Math.round(nodes.length * 0.1)
-      for (let i = 0; i < count; i++) pulses.push(spawn(Math.random()))
+      pulses = Array.from({ length: 26 }, () => spawn(Math.random()))
     }
 
-    const spawn = (t = 0): Pulse => {
-      let from = Math.floor(Math.random() * nodes.length)
-      for (let tries = 0; nodes[from]!.links.length === 0 && tries < 20; tries++) from = Math.floor(Math.random() * nodes.length)
-      const links = nodes[from]!.links
-      return { from, to: links[Math.floor(Math.random() * links.length)] ?? from, t, speed: 0.004 + Math.random() * 0.008, color: colors.pulse[Math.floor(Math.random() * colors.pulse.length)]!, hops: 0 }
+    // The surface: a plane seen from above at a low angle, rolled by three slow waves.
+    const project = (time: number) => {
+      const horizon = -height * 0.18
+      const focal = height * 0.9
+      const camera = 1.4
+      for (let r = 0; r < ROWS; r++) {
+        const z = 0.9 + (r / (ROWS - 1)) * 7.5
+        for (let c = 0; c < COLS; c++) {
+          const x = (c / (COLS - 1) - 0.5) * 9
+          const wave = 0.16 * Math.sin(x * 0.9 + time * 0.00035) + 0.12 * Math.sin(z * 0.8 - time * 0.00028) + 0.06 * Math.sin((x + z) * 1.9 + time * 0.0006)
+          const i = r * COLS + c
+          let sx = width / 2 + (x * focal) / z
+          let sy = horizon + ((camera - wave) * focal) / z
+          // The pointer lifts the surface beneath it, nearer crossings more.
+          const dx = sx - pointer.x
+          const dy = sy - pointer.y
+          const lift = Math.exp(-(dx * dx + dy * dy) / (2 * 140 * 140))
+          sy -= lift * 26 * (1.2 - r / ROWS)
+          sx += (dx / 140) * lift * 6
+          xs[i] = sx
+          ys[i] = sy
+          depth[i] = 1 - r / (ROWS - 1)
+        }
+      }
     }
-
-    // Where a point is drawn: its place, a slow drift, and a lean towards the pointer, more for nearer points.
-    const at = (n: Node, time: number) => ({
-      x: n.x + Math.sin(time * 0.00025 + n.phase) * 5 * n.z + pointer.x * 26 * n.z,
-      y: n.y + Math.cos(time * 0.0002 + n.phase) * 4 * n.z + pointer.y * 18 * n.z,
-    })
 
     const draw = (time: number) => {
       ctx.clearRect(0, 0, width, height)
-      pointer.x += (pointer.tx - pointer.x) * 0.04
-      pointer.y += (pointer.ty - pointer.y) * 0.04
-      const pos = nodes.map((n) => at(n, time))
+      pointer.x += (pointer.tx - pointer.x) * 0.08
+      pointer.y += (pointer.ty - pointer.y) * 0.08
+      project(time)
       ctx.lineWidth = 1
-      ctx.strokeStyle = colors.line
-      ctx.beginPath()
-      nodes.forEach((n, i) => {
-        for (const j of n.links) {
-          if (j < i) continue
-          ctx.moveTo(pos[i]!.x, pos[i]!.y)
-          ctx.lineTo(pos[j]!.x, pos[j]!.y)
-        }
-      })
-      ctx.stroke()
-      nodes.forEach((n, i) => {
-        const p = pos[i]!
-        ctx.fillStyle = colors.node
+      // Rows, then columns; each segment as bright as it is near, a little brighter under the pointer.
+      const segment = (i: number, j: number) => {
+        const near = (depth[i]! + depth[j]!) / 2
+        const mx = (xs[i]! + xs[j]!) / 2 - pointer.x
+        const my = (ys[i]! + ys[j]!) / 2 - pointer.y
+        const glow = Math.exp(-(mx * mx + my * my) / (2 * 160 * 160))
+        // Far lines fade out entirely, so the rows bunching at the horizon never pile into a band.
+        const alpha = near ** 1.8 * 0.11 + glow * near * 0.14
+        if (alpha < 0.006) return
+        ctx.strokeStyle = rgba(colors.fg, alpha)
         ctx.beginPath()
-        ctx.arc(p.x, p.y, 0.9 + n.z * 1.4, 0, Math.PI * 2)
-        ctx.fill()
-        if (n.flash > 0.02) {
-          ctx.strokeStyle = rgba(colors.pulse[0]!, n.flash * 0.6)
-          ctx.beginPath()
-          ctx.arc(p.x, p.y, 3 + (1 - n.flash) * 10, 0, Math.PI * 2)
-          ctx.stroke()
-          n.flash *= 0.94
-        }
-      })
-      for (const [k, p] of pulses.entries()) {
-        const a = pos[p.from]!
-        const b = pos[p.to]!
-        const head = { x: a.x + (b.x - a.x) * p.t, y: a.y + (b.y - a.y) * p.t }
-        const tail = Math.max(0, p.t - 0.35)
-        const grad = ctx.createLinearGradient(a.x + (b.x - a.x) * tail, a.y + (b.y - a.y) * tail, head.x, head.y)
-        grad.addColorStop(0, rgba(p.color, 0))
-        grad.addColorStop(1, rgba(p.color, 0.9))
-        ctx.strokeStyle = grad
-        ctx.lineWidth = 1.6
-        ctx.beginPath()
-        ctx.moveTo(a.x + (b.x - a.x) * tail, a.y + (b.y - a.y) * tail)
-        ctx.lineTo(head.x, head.y)
+        ctx.moveTo(xs[i]!, ys[i]!)
+        ctx.lineTo(xs[j]!, ys[j]!)
         ctx.stroke()
-        ctx.fillStyle = p.color
+      }
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS - 1; c++) segment(r * COLS + c, r * COLS + c + 1)
+      for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS - 1; r++) segment(r * COLS + c, (r + 1) * COLS + c)
+      // Crossings: points near the viewer, and any that a request just reached.
+      for (let i = 0; i < COLS * ROWS; i++) {
+        const near = depth[i]!
+        if (near > 0.45) {
+          ctx.fillStyle = rgba(colors.fg, near * 0.22)
+          ctx.fillRect(xs[i]! - 0.8, ys[i]! - 0.8, 1.6, 1.6)
+        }
+        if (flash[i]! > 0.02 && near > 0.3) {
+          ctx.strokeStyle = rgba(colors.pulse[0]!, flash[i]! * 0.55)
+          ctx.beginPath()
+          ctx.arc(xs[i]!, ys[i]!, 2 + (1 - flash[i]!) * 12 * (0.4 + near), 0, Math.PI * 2)
+          ctx.stroke()
+          flash[i] = flash[i]! * 0.93
+        }
+      }
+      // Requests: a bright head with a fading tail along the line they travel.
+      for (const [k, p] of pulses.entries()) {
+        const a = p.r * COLS + p.c
+        const nc = p.dir === 0 ? p.c + p.step : p.c
+        const nr = p.dir === 1 ? p.r + p.step : p.r
+        if (nc < 0 || nc >= COLS || nr < 0 || nr >= ROWS) {
+          pulses[k] = spawn()
+          continue
+        }
+        const b = nr * COLS + nc
+        const hx = xs[a]! + (xs[b]! - xs[a]!) * p.t
+        const hy = ys[a]! + (ys[b]! - ys[a]!) * p.t
+        const near = depth[a]!
+        if (near < 0.12) {
+          pulses[k] = spawn()
+          continue
+        }
+        const grad = ctx.createLinearGradient(xs[a]!, ys[a]!, hx, hy)
+        grad.addColorStop(0, rgba(p.color, 0))
+        grad.addColorStop(1, rgba(p.color, 0.35 + near * 0.6))
+        ctx.strokeStyle = grad
+        ctx.lineWidth = 1 + near * 1.2
         ctx.beginPath()
-        ctx.arc(head.x, head.y, 1.9, 0, Math.PI * 2)
+        ctx.moveTo(xs[a]!, ys[a]!)
+        ctx.lineTo(hx, hy)
+        ctx.stroke()
+        ctx.lineWidth = 1
+        ctx.fillStyle = rgba(p.color, 0.5 + near * 0.5)
+        ctx.beginPath()
+        ctx.arc(hx, hy, 0.8 + near * 1.8, 0, Math.PI * 2)
         ctx.fill()
         if (still) continue
         p.t += p.speed
         if (p.t >= 1) {
-          // Arrived: the point flares, and the request goes on to a neighbour, or a new one starts elsewhere.
-          nodes[p.to]!.flash = 1
-          const next = nodes[p.to]!.links.filter((j) => j !== p.from)
-          pulses[k] = p.hops < 5 && next.length ? { ...p, from: p.to, to: next[Math.floor(Math.random() * next.length)]!, t: 0, hops: p.hops + 1 } : spawn()
+          // Arrived: the crossing flares; the request goes on, sometimes turning, or a new one starts.
+          flash[b] = 1
+          const turn = Math.random() < 0.3
+          pulses[k] = p.hops < 14 ? { ...p, c: nc, r: nr, t: 0, hops: p.hops + 1, dir: turn ? ((1 - p.dir) as 0 | 1) : p.dir, step: turn ? (Math.random() < 0.5 ? 1 : -1) : p.step } : spawn()
         }
       }
       if (!still) frame = requestAnimationFrame(draw)
     }
 
     const onMove = (e: PointerEvent) => {
-      pointer.tx = e.clientX / window.innerWidth - 0.5
-      pointer.ty = e.clientY / window.innerHeight - 0.5
+      const r = canvas.getBoundingClientRect()
+      pointer.tx = e.clientX - r.left
+      pointer.ty = e.clientY - r.top
+    }
+    const onLeave = () => {
+      pointer.tx = -1e4
+      pointer.ty = -1e4
     }
     const onResize = () => {
       build()
@@ -160,12 +192,14 @@ export function NetBackground({ className }: { className?: string }) {
     build()
     frame = requestAnimationFrame(draw)
     window.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerleave', onLeave)
     window.addEventListener('resize', onResize)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelAnimationFrame(frame)
       themes.disconnect()
       window.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerleave', onLeave)
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', onVisibility)
     }

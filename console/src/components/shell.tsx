@@ -76,8 +76,14 @@ function placeOf(path: string) {
   return null
 }
 
+/** Where to go after signing in: a page of the console only, never another site. */
+export function safeNext(next: unknown) {
+  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') && !next.startsWith('/sign-in') ? next : null
+}
+
 export function Shell() {
   const account = useAccount()
+  const location = useRouterState({ select: (r) => r.location })
   useApplyPreferences()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -90,14 +96,24 @@ export function Shell() {
       else if (err) toast.error(err.message)
     })
   }, [])
+  // Signed out (by choice, or the session ended): the address says so, and remembers the page to come back to.
+  const signedOut = !account.isLoading && !account.data
+  useEffect(() => {
+    if (!signedOut || location.pathname === '/sign-in') return
+    const here = `${location.pathname}${location.searchStr}`
+    navigate({ to: '/sign-in', search: { next: location.pathname === '/' ? undefined : here }, replace: true })
+  }, [signedOut, location.pathname, location.searchStr, navigate])
   if (account.isLoading) return <div className="grid min-h-svh place-items-center"><Logo className="size-8 animate-pulse" /></div>
   if (!account.data)
     return (
       <SignIn
         onDone={async (welcome) => {
+          const next = safeNext((location.search as { next?: unknown }).next)
           queryClient.clear()
           await account.refetch()
           if (welcome) navigate({ to: '/welcome' })
+          else if (next) navigate({ href: next, replace: true })
+          else navigate({ to: '/', replace: true })
         }}
       />
     )
@@ -224,8 +240,11 @@ function UserMenu({ account }: { account: Account }) {
     setLeaving(false)
     await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
     setProject(null)
-    queryClient.clear()
+    // Signed out first, while the console still watches the account; then everything else is forgotten.
+    // (Clearing first removed the very query the console watches, and it kept showing the old account.)
     queryClient.setQueryData(['account'], null)
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
+    navigate({ to: '/sign-in', search: {}, replace: true })
   }
   return (
     <>

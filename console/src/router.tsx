@@ -139,11 +139,18 @@ const infraPod = createRoute({ getParentRoute: () => root, path: '/infrastructur
 const external = createRoute({ getParentRoute: () => root, path: '/external', component: page(() => import('@/pages/external'), 'ExternalApisPage'), validateSearch: timeSearch.extend({ show: z.enum(['internal', 'all']).optional().catch(undefined) }) })
 const externalApi = createRoute({ getParentRoute: () => root, path: '/external/$target', component: page(() => import('@/pages/external'), 'ExternalApiPage'), validateSearch: timeSearch })
 const usage = createRoute({ getParentRoute: () => root, path: '/usage', component: page(() => import('@/pages/usage'), 'UsagePage') })
+// Signed out, the console shows sign-in at any address and moves here; signed in, this address goes on to `next`.
+const signIn = createRoute({
+  getParentRoute: () => root,
+  path: '/sign-in',
+  validateSearch: z.object({ next: z.string().max(2000).optional().catch(undefined) }),
+  component: page(() => import('@/components/signed-in-redirect'), 'SignedInRedirect'),
+})
 const oncall = createRoute({ getParentRoute: () => root, path: '/oncall', component: page(() => import('@/pages/oncall'), 'OncallPage') })
 const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, pipelines, deadLetters, usage, preferences, welcome, llm, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 
