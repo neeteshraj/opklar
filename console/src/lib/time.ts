@@ -19,12 +19,21 @@ export const timeSearch = z.object({
 })
 export type TimeSearch = z.infer<typeof timeSearch>
 
-/** Resolves the URL's range to absolute times, rounded to the second so repeated renders share a cache key. */
-export function resolveRange(s: TimeSearch, fallback: Preset = '1h') {
+/** The presets no longer than `max`: what a page whose API caps its window may offer. */
+export const presetsUpTo = (max: Preset = '30d') => (Object.keys(PRESETS) as Preset[]).filter((p) => PRESETS[p].ms <= PRESETS[max].ms)
+
+/**
+ * Resolves the URL's range to absolute times, rounded to the second so repeated renders share a cache key.
+ * A range longer than the page's `max` (a link from a page that allows more) shrinks to it rather than fail.
+ */
+export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset = '30d') {
+  const longest = PRESETS[max].ms
   if (s.from && s.to && !Number.isNaN(Date.parse(s.from)) && !Number.isNaN(Date.parse(s.to))) {
-    return { from: Date.parse(s.from), to: Date.parse(s.to), label: 'Custom range', preset: null }
+    const to = Date.parse(s.to)
+    return { from: Math.max(Date.parse(s.from), to - longest), to, label: 'Custom range', preset: null }
   }
-  const preset = s.range ?? fallback
+  const wanted = s.range ?? fallback
+  const preset = PRESETS[wanted].ms > longest ? max : wanted
   // Rounded down to 10s: a stable window for caching, fresh enough for live data.
   const to = Math.floor(Date.now() / 10_000) * 10_000 + 10_000
   return { from: to - PRESETS[preset].ms, to, label: PRESETS[preset].label, preset }

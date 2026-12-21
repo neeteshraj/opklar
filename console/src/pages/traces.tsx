@@ -18,7 +18,7 @@ import { listedProtocol } from '@/lib/protocol'
 export function TracesPage() {
   const search = useSearch({ from: '/traces' })
   const navigate = useNavigate({ from: '/traces' })
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '7d')
   const window = { from: iso(range.from), to: iso(range.to) }
   const set = (patch: Partial<typeof search>) => navigate({ search: (s) => ({ ...s, ...patch }), replace: true })
   const services = useApi<{ services: ServiceSummary[] }>('/v1/services', window)
@@ -46,7 +46,7 @@ export function TracesPage() {
     <>
       <PageBar title="Traces">
         <SavedViews page="traces" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
-        <TimeRangePicker />
+        <TimeRangePicker max="7d" />
       </PageBar>
       <div className="flex min-h-[calc(100svh-48px)]">
         <aside aria-label="Filters" className="w-[232px] shrink-0 border-r bg-panel">

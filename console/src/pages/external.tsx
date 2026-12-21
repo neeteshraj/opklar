@@ -26,7 +26,7 @@ type HostDetail = {
 const perMinute = (v: number) => (v >= 100 ? `${compact(Math.round(v))}/min` : `${v.toFixed(v >= 10 ? 0 : 1)}/min`)
 
 export function ExternalApisPage() {
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '7d')
   const search = useSearch({ from: '/external' })
   const navigate = useNavigate({ from: '/external' })
   const show = search.show ?? 'external'
@@ -49,7 +49,7 @@ export function ExternalApisPage() {
             { value: 'all', label: 'All' },
           ]}
         />
-        <TimeRangePicker />
+        <TimeRangePicker max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
@@ -105,7 +105,7 @@ export function ExternalApisPage() {
 export function ExternalApiPage() {
   const { target } = useParams({ from: '/external/$target' })
   const search = useSearch({ from: '/external/$target' })
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '7d')
   const { data: d, error } = useApi<HostDetail>(`/v1/external/${encodeURIComponent(target)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
   const calls = d?.endpoints.reduce((n, e) => n + e.calls, 0) ?? 0
   const errors = d?.endpoints.reduce((n, e) => n + e.errors, 0) ?? 0
@@ -130,7 +130,7 @@ export function ExternalApiPage() {
           </span>
         }
       >
-        <TimeRangePicker />
+        <TimeRangePicker max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
@@ -238,7 +238,7 @@ type DatastoreDetail = {
 /** A database or cache, from the client spans calling it: operations, callers, slow statements, failures. */
 export function DatastorePage() {
   const { target } = useParams({ from: '/datastores/$target' })
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '7d')
   const { data: d, error } = useApi<DatastoreDetail>(`/v1/external/datastores/${encodeURIComponent(target)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
   const calls = d?.operations.reduce((n, o) => n + o.calls, 0) ?? 0
   const errors = d?.operations.reduce((n, o) => n + o.errors, 0) ?? 0
@@ -264,7 +264,7 @@ export function DatastorePage() {
           </span>
         }
       >
-        <TimeRangePicker />
+        <TimeRangePicker max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />

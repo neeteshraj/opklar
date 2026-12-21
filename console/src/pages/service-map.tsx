@@ -88,7 +88,7 @@ function useStored<T>(key: string, initial: T) {
 }
 
 export function ServiceMapPage() {
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '24h')
   const navigate = useNavigate()
   const { resolved } = useTheme()
   const project = useProjectId() ?? ''
@@ -235,7 +235,7 @@ export function ServiceMapPage() {
             { value: 'structured', label: 'Structured' },
           ]}
         />
-        <TimeRangePicker />
+        <TimeRangePicker max="24h" />
       </PageBar>
       <div className="p-4">
         <ErrorBox error={map.error} />

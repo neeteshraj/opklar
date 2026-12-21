@@ -3,18 +3,18 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Clock, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { PRESETS, type Preset, resolveRange, type TimeSearch } from '@/lib/time'
+import { PRESETS, type Preset, presetsUpTo, resolveRange, type TimeSearch } from '@/lib/time'
 
-/** The time range for the whole page, read from and written to the URL. */
-export function useTimeRange(fallback: Preset = '1h') {
+/** The time range for the whole page, read from and written to the URL; `max` is the longest its API serves. */
+export function useTimeRange(fallback: Preset = '1h', max?: Preset) {
   const search = useSearch({ strict: false }) as TimeSearch
-  return resolveRange(search, fallback)
+  return resolveRange(search, fallback, max)
 }
 
-export function TimeRangePicker({ fallback = '1h' }: { fallback?: Preset }) {
+export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; max?: Preset }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const range = useTimeRange(fallback)
+  const range = useTimeRange(fallback, max)
   return (
     <div className="flex items-center gap-1.5">
       <DropdownMenu>
@@ -26,7 +26,7 @@ export function TimeRangePicker({ fallback = '1h' }: { fallback?: Preset }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
-          {(Object.keys(PRESETS) as Preset[]).map((p) => (
+          {presetsUpTo(max).map((p) => (
             <DropdownMenuItem
               key={p}
               className="text-[12.5px]"

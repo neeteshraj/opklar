@@ -18,7 +18,7 @@ export function ServicePage() {
   const { service } = useParams({ from: '/services/$service' })
   const search = useSearch({ from: '/services/$service' })
   const navigate = useNavigate({ from: '/services/$service' })
-  const range = useTimeRange()
+  const range = useTimeRange('1h', '7d')
   const window = { from: iso(range.from), to: iso(range.to) }
   const tab = search.tab ?? 'overview'
   const detail = useApi<ServiceDetail>(`/v1/services/${encodeURIComponent(service)}`, window, { refetchInterval: 30_000 })
@@ -59,7 +59,7 @@ export function ServicePage() {
         <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => toTraces()}>
           <Waypoints className="size-3.5" /> Traces
         </Button>
-        <TimeRangePicker />
+        <TimeRangePicker max="7d" />
       </PageBar>
       <div className="flex flex-col gap-3 p-4">
         <ErrorBox error={detail.error} />

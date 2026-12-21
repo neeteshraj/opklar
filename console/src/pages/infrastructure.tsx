@@ -86,7 +86,7 @@ function NodeStatus({ n }: { n: K8sNode }) {
 type View = 'nodes' | 'pods' | 'deployments' | 'namespaces' | 'events'
 
 export function InfrastructurePage() {
-  const range = useTimeRange('1h')
+  const range = useTimeRange('1h', '7d')
   const search = useSearch({ from: '/infrastructure' })
   const navigate = useNavigate({ from: '/infrastructure' })
   const view: View = search.view ?? 'nodes'
@@ -135,7 +135,7 @@ export function InfrastructurePage() {
       <>
         <PageBar title="Infrastructure">
           {sectionPicker}
-          <TimeRangePicker fallback="1h" />
+          <TimeRangePicker fallback="1h" max="7d" />
         </PageBar>
         <HostsSection q={search.q} onQuery={(q) => set({ q })} />
       </>
@@ -148,7 +148,7 @@ export function InfrastructurePage() {
         {(data?.clusters.length ?? 0) > 1 && (
           <Segmented label="Cluster" value={cluster ?? ''} onChange={(c) => set({ cluster: c || undefined })} options={[{ value: '', label: 'All clusters' }, ...data!.clusters.map((c) => ({ value: c, label: c }))]} />
         )}
-        <TimeRangePicker fallback="1h" />
+        <TimeRangePicker fallback="1h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
@@ -364,7 +364,7 @@ function BackToList({ view }: { view: View }) {
 
 export function InfraNodePage() {
   const { node } = useParams({ from: '/infrastructure/nodes/$node' })
-  const range = useTimeRange('1h')
+  const range = useTimeRange('1h', '7d')
   const { data: n, error } = useApi<K8sNode & { step: number; series: UsagePoint[]; pod_list: Pod[]; events: K8sEvent[] }>(`/v1/infra/kubernetes/nodes/${encodeURIComponent(node)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
   const usage = useUsageSeries(n?.series ?? [], n?.step ?? 60, range)
   return (
@@ -373,7 +373,7 @@ export function InfraNodePage() {
         <Link to="/infrastructure/hosts/$host" params={{ host: node }} search={keepTime} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary" title="The machine's own CPU, load, memory, disks and network">
           <Monitor className="size-3.5" /> Machine
         </Link>
-        <TimeRangePicker fallback="1h" />
+        <TimeRangePicker fallback="1h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
@@ -411,7 +411,7 @@ export function InfraNodePage() {
 
 export function InfraPodPage() {
   const { namespace, pod } = useParams({ from: '/infrastructure/pods/$namespace/$pod' })
-  const range = useTimeRange('1h')
+  const range = useTimeRange('1h', '7d')
   const { data: p, error } = useApi<Pod & { step: number; series: UsagePoint[]; services: { service: string; spans: number; errors: number }[]; logs: { level: string; n: number }[]; events: K8sEvent[] }>(
     `/v1/infra/kubernetes/pods/${encodeURIComponent(namespace)}/${encodeURIComponent(pod)}`,
     { from: iso(range.from), to: iso(range.to) },
@@ -427,7 +427,7 @@ export function InfraPodPage() {
   return (
     <>
       <PageBar back={<BackToList view="pods" />} title={<span className="flex items-center gap-2"><Box className="size-3.5 text-faint" /><span className="num">{pod}</span>{p && <Phase phase={p.phase} pod={p} />}</span>}>
-        <TimeRangePicker fallback="1h" />
+        <TimeRangePicker fallback="1h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
@@ -579,7 +579,7 @@ type Host = {
 const perSecond = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${bytes(v)}/s`)
 
 function HostsSection({ q, onQuery }: { q?: string; onQuery: (q: string | undefined) => void }) {
-  const range = useTimeRange('1h')
+  const range = useTimeRange('1h', '7d')
   const navigate = useNavigate()
   const { data, error, isLoading } = useApi<{ hosts: Host[] }>('/v1/infra/hosts', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
   const hosts = (data?.hosts ?? []).filter((h) => h.name.toLowerCase().includes((q ?? '').toLowerCase()))
@@ -655,7 +655,7 @@ function HostsSection({ q, onQuery }: { q?: string; onQuery: (q: string | undefi
 
 export function InfraHostPage() {
   const { host } = useParams({ from: '/infrastructure/hosts/$host' })
-  const range = useTimeRange('1h')
+  const range = useTimeRange('1h', '7d')
   const { data: h, error } = useApi<Host & { step: number; series: { bucket: number; cpu: number | null; memory: number | null; load1: number | null }[]; io: { metric: string; direction: string; bucket: number; rate: number }[] }>(
     `/v1/infra/hosts/${encodeURIComponent(host)}`,
     { from: iso(range.from), to: iso(range.to) },
@@ -686,7 +686,7 @@ export function InfraHostPage() {
             <Ship className="size-3.5" /> Kubernetes node
           </Link>
         )}
-        <TimeRangePicker fallback="1h" />
+        <TimeRangePicker fallback="1h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />

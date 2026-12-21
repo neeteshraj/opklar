@@ -50,7 +50,7 @@ export function ExceptionsPage() {
   const search = useSearch({ from: '/exceptions' })
   const navigate = useNavigate({ from: '/exceptions' })
   const set = (patch: Partial<typeof search>) => navigate({ search: (s) => ({ ...s, ...patch }), replace: true })
-  const range = useTimeRange('24h')
+  const range = useTimeRange('24h', '7d')
   const status = search.status ?? 'open'
   const list = useApi<{ groups: ExceptionGroup[]; interval_seconds: number }>(
     '/v1/exceptions',
@@ -64,7 +64,7 @@ export function ExceptionsPage() {
     <>
       <PageBar title="Exceptions">
         <SavedViews page="exceptions" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
-        <TimeRangePicker fallback="24h" />
+        <TimeRangePicker fallback="24h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -168,7 +168,7 @@ export function ExceptionPage() {
   const queryClient = useQueryClient()
   const canTriage = useCan('exceptions:triage')
   const canAlert = useCan('alerts:write')
-  const range = useTimeRange('24h')
+  const range = useTimeRange('24h', '7d')
   const path = `/v1/exceptions/${fingerprint}`
   const q = useApi<ExceptionDetail>(path, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
   const d = q.data
@@ -229,7 +229,7 @@ export function ExceptionPage() {
         )}
         </>
         )}
-        <TimeRangePicker fallback="24h" />
+        <TimeRangePicker fallback="24h" max="7d" />
       </PageBar>
       <div className="grid gap-3 p-4">
         <div className="grid gap-1">
