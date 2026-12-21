@@ -41,3 +41,31 @@ test('up, down, redirects, body text and timeouts', async () => {
   assert.match((await probe(spec('/slow', { timeout_ms: 100 }))).error, /timed out/)
   assert.match((await probe({ ...spec('/'), url: 'http://127.0.0.1:1/' })).error, /refused/)
 })
+
+test('every probe of an HTTPS address reads the certificate, even when probed again later', async () => {
+  const { createServer: createTls } = await import('node:https')
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'probe-'))
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=127.0.0.1', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem')], { stdio: 'ignore' })
+  const tls = createTls({ key: readFileSync(join(dir, 'k.pem')), cert: readFileSync(join(dir, 'c.pem')) }, (_req, res) => res.end('ok'))
+  // Idle connections close quickly, so a later probe opens a new one, where a cached TLS session would resume.
+  tls.keepAliveTimeout = 50
+  await new Promise<void>((ok) => tls.listen(0, '127.0.0.1', ok))
+  const url = `https://127.0.0.1:${(tls.address() as AddressInfo).port}/`
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+  try {
+    for (let i = 0; i < 3; i++) {
+      const r = await probe({ ...spec('/'), url })
+      assert.ok(r.cert_expires_at, `probe ${i} read no certificate: ${r.error}`)
+      assert.ok(Math.abs(Date.parse(r.cert_expires_at!) - (Date.now() + 30 * 86_400_000)) < 2 * 86_400_000)
+      // Long enough for an idle connection to close, so the next probe would resume the session.
+      await new Promise((ok) => setTimeout(ok, 300))
+    }
+  } finally {
+    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
+    tls.close()
+  }
+})

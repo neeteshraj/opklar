@@ -1,7 +1,7 @@
 // One uptime probe: an HTTP(S) request, timed, with redirects followed, the status and body checked, and the
 // TLS certificate's expiry read from the connection (which fetch does not expose).
-import { request as http } from 'node:http'
-import { request as https } from 'node:https'
+import { Agent as HttpAgent, request as http } from 'node:http'
+import { Agent as HttpsAgent, request as https } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 
 export type ProbeSpec = {
@@ -17,6 +17,9 @@ export type ProbeSpec = {
 export type ProbeResult = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 
 const MAX_REDIRECTS = 5
+// A new connection and a full TLS handshake every time: a probe should pay what a new visitor pays, and a
+// resumed TLS session does not resend the certificate, so its expiry could not be read.
+const agents = { http: new HttpAgent({ keepAlive: false }), https: new HttpsAgent({ keepAlive: false, maxCachedSessions: 0 }) }
 const MAX_BODY = 256 * 1024
 
 /** Whether a status matches an expectation such as "2xx,301" or "200-204". */
@@ -38,7 +41,7 @@ function hop(url: URL, spec: ProbeSpec, deadline: number): Promise<Hop> {
     if (remaining <= 0) return reject(new Error(`timed out after ${spec.timeout_ms} ms`))
     const req = (url.protocol === 'https:' ? https : http)(
       url,
-      { method: spec.method, headers: { 'user-agent': 'oriel-uptime/1', accept: '*/*' }, timeout: remaining },
+      { method: spec.method, headers: { 'user-agent': 'oriel-uptime/1', accept: '*/*' }, timeout: remaining, agent: url.protocol === 'https:' ? agents.https : agents.http },
       (res) => {
         const socket = res.socket as TLSSocket
         const peer = typeof socket.getPeerCertificate === 'function' ? socket.getPeerCertificate() : null

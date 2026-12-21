@@ -14,6 +14,8 @@ const TICK_SECONDS = 15
 /** Probes in flight at once, so a hundred checks do not open a hundred connections together. */
 const PARALLEL = 20
 const BARS = 48
+/** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
+const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
 @Service(UptimeRepository, Notifier)
 export class UptimeService extends BaseService<UptimeRepository> {
@@ -111,9 +113,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
       ...check,
       state: state ?? { status: 'unknown' as const, since: '', fails: 0 },
       uptime: { day: pct(s?.day_ok, s?.day_n), week: pct(s?.week_ok, s?.week_n), month: pct(s?.month_ok, s?.month_n) },
-      response: { avg_ms: s?.avg_ms != null ? Number(s.avg_ms) : null, p95_ms: s?.p95_ms != null ? Number(s.p95_ms) : null },
+      response: { avg_ms: ms(s?.avg_ms), p95_ms: ms(s?.p95_ms) },
       cert_expires_at: s?.cert && !s.cert.startsWith('1970') ? s.cert : null,
-      bars: bars.map((b) => ({ t: Number(b.t) * 1000, n: Number(b.n), failed: Number(b.failed), avg_ms: Number.isFinite(Number(b.avg_ms)) ? Number(b.avg_ms) : null })),
+      bars: bars.map((b) => ({ t: Number(b.t) * 1000, n: Number(b.n), failed: Number(b.failed), avg_ms: ms(b.avg_ms) })),
     }
   }
 
