@@ -555,6 +555,10 @@ curl -X POST ${CONSOLE}/v1/deployments \
        "environment":"production","url":"https://github.com/acme/shop/commit/'$GIT_SHA'"}'
 `}</Code>
         <p>A service&apos;s Versions tab compares the releases it is running side by side, for canaries.</p>
+        <H2 id="markers">On the charts</H2>
+        <p>
+          Each deploy is a dashed line on its service&apos;s charts, and on dashboard and alert charts of trace data (only the deploys of the services a chart is filtered to, when it is). A deploy judged worse is drawn in red. Hover near the line to see the version.
+        </p>
         <H2 id="alerts">Alerts on bad deploys</H2>
         <p>
           <strong>Alert on bad deploys</strong>, on the Deployments page, opens a rule that fires when a deploy is judged worse, naming the service, the version and what got worse. It reaches the same channels and on-call routes as any other alert, and resolves once the deploy is older than the rule&apos;s window.

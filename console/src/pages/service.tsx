@@ -4,7 +4,7 @@ import { ArrowLeft, Database, Globe, Star, StarFilled, Waypoints } from '@/compo
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
-import { MetricChart, useMetric } from '@/components/metric-chart'
+import { MetricChart, useDeployMarkers, useMetric } from '@/components/metric-chart'
 import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, Segmented, ServiceName, Stat, StatStrip } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -24,6 +24,7 @@ export function ServicePage() {
   const navigate = useNavigate({ from: '/services/$service' })
   const range = useTimeRange('1h', '7d')
   const window = { from: iso(range.from), to: iso(range.to) }
+  const deploys = useDeployMarkers(range, [service])
   const tab = search.tab ?? 'overview'
   const detail = useApi<ServiceDetail>(`/v1/services/${encodeURIComponent(service)}`, window, { refetchInterval: 30_000 })
   const deps = useApi<Dependencies>(tab === 'dependencies' ? `/v1/services/${encodeURIComponent(service)}/dependencies` : null, window)
@@ -116,6 +117,7 @@ export function ServicePage() {
                 <Panel title="Latency" bodyClassName="p-3">
                   <TimeSeries
                     times={times}
+                    markers={deploys}
                     format={(v) => duration(v)}
                     series={[
                       { label: 'p50', color: 'var(--s2)', values: chart((p) => p.p50_ms) },
@@ -125,13 +127,13 @@ export function ServicePage() {
                   />
                 </Panel>
                 <Panel title="Throughput" bodyClassName="p-3">
-                  <TimeSeries times={times} area format={(v) => rate(v)} series={[{ label: 'requests', color: 'var(--s1)', values: chart((p) => p.rate_per_second) }]} />
+                  <TimeSeries times={times} markers={deploys} area format={(v) => rate(v)} series={[{ label: 'requests', color: 'var(--s1)', values: chart((p) => p.rate_per_second) }]} />
                 </Panel>
                 <Panel title="Error rate" bodyClassName="p-3">
-                  <TimeSeries times={times} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: chart((p) => p.error_rate) }]} />
+                  <TimeSeries times={times} markers={deploys} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: chart((p) => p.error_rate) }]} />
                 </Panel>
                 <Panel title="Apdex" actions={detail.data && <ApdexThreshold value={detail.data.apdex_threshold_ms} editable={canConfigure} onSave={(apdex_ms) => saveSettings({ apdex_ms })} />} bodyClassName="p-3">
-                  <TimeSeries times={times} format={(v) => v.toFixed(2)} series={[{ label: 'apdex', color: 'var(--ok)', values: chart((p) => p.apdex) }]} />
+                  <TimeSeries times={times} markers={deploys} format={(v) => v.toFixed(2)} series={[{ label: 'apdex', color: 'var(--ok)', values: chart((p) => p.apdex) }]} />
                 </Panel>
                 <Panel title={<span className="inline-flex items-center gap-1.5"><StarFilled className="size-3.5 text-warn" />Key operations</span>} bodyClassName="p-1">
                   {keyOps.length ? (

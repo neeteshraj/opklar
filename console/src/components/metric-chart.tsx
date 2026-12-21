@@ -1,5 +1,5 @@
 import { ChevronDown, LineChart } from '@/components/icons'
-import { type ChartSeries, TimeSeries } from '@/components/chart'
+import { type ChartMarker, type ChartSeries, TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, ChartSkeleton, Loading, seriesColor } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -80,6 +80,20 @@ export function useMetric(q: AnyQuery | null, range: { from: number; to: number 
 type Metric = ReturnType<typeof useMetric>
 
 /** One metric query drawn as a line chart, a single number, or a table of series. */
+/** Deploys in the range as chart markers: all of them, or only those of `services`. Red when judged worse. */
+export function useDeployMarkers(range: { from: number; to: number }, services?: string[], enabled = true): ChartMarker[] {
+  // One request per range, shared by every chart on the page; filtered here.
+  const { data } = useApi<{ deployments: { service: string; version: string; at: string; verdict: { verdict: string } | null }[] }>(
+    enabled ? '/v1/deployments' : null,
+    { from: iso(range.from), to: iso(range.to) },
+    { staleTime: 60_000 },
+  )
+  if (!enabled) return []
+  return (data?.deployments ?? [])
+    .filter((d) => !services?.length || services.includes(d.service))
+    .map((d) => ({ at: Date.parse(d.at) / 1000, label: `${services?.length === 1 ? '' : `${d.service} `}${d.version} deployed${d.verdict?.verdict === 'worse' ? ', made it worse' : ''}`, bad: d.verdict?.verdict === 'worse' }))
+}
+
 export function MetricView({
   query,
   range,
@@ -89,6 +103,7 @@ export function MetricView({
   threshold,
 }: { query: AnyQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
   const m = useMetric(query, range)
+  const markers = useDeployMarkers(range, query.source === 'traces' ? query.service : undefined, query.source === 'traces')
   if (m.result.isLoading) return view === 'table' ? <Loading rows={4} /> : <ChartSkeleton height={height} />
   if (m.missing || (m.result.data && m.series.length === 0))
     return <Empty icon={<LineChart className="size-5" />} title={`No ${queryLabel(query)} data`}>{empty ?? 'Nothing reported in this time range.'}</Empty>
@@ -97,9 +112,9 @@ export function MetricView({
   if (view === 'stat') return <Stat m={m} height={height} />
   if (view === 'pie') return <Donut m={m} height={height} />
   if (view === 'toplist') return <TopList m={m} height={height} />
-  if (view === 'bar') return <TimeSeries times={m.times} series={m.series} height={height} bars format={(v) => m.format(v)} />
+  if (view === 'bar') return <TimeSeries times={m.times} series={m.series} height={height} bars format={(v) => m.format(v)} markers={markers} />
   const series = threshold === undefined ? m.series : [...m.series, { label: 'threshold', color: 'var(--error)', dashed: true, values: m.times.map(() => threshold), labels: {} }]
-  return <TimeSeries times={m.times} series={series} height={height} format={(v) => m.format(v)} />
+  return <TimeSeries times={m.times} series={series} height={height} format={(v) => m.format(v)} markers={markers} />
 }
 export const MetricChart = MetricView
 
