@@ -88,7 +88,7 @@ export class AuthService {
     return this.mailer.email && !!this.mailer.link('/')
   }
 
-  async signup(input: { name: string; email: string; password: string; project?: string; invite?: string }, ip: string) {
+  async signup(input: { name: string; email: string; password: string; project?: string; invite?: string }, ip: string, userAgent = '') {
     // An invitation opens sign-up for the address it was sent to, even where sign-up is closed.
     const invited = input.invite ? await this.repo.invite(sha256(input.invite)) : null
     if (input.invite && invited?.email !== input.email) throw fail(400, 'this invitation is not valid for this email address; it may have expired or been used')
@@ -111,14 +111,14 @@ export class AuthService {
       const self = this.config.selfProject
       if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id, first ? 'editor' : 'viewer')
       const joined = invited ? await this.useInvite(input.invite!, user) : undefined
-      return { user: this.public(user), project, keys, joined, token: await this.startSession(id) }
+      return { user: this.public(user), project, keys, joined, token: await this.startSession(id, userAgent) }
     } catch (err) {
       await this.repo.releaseEmail(input.email)
       throw err
     }
   }
 
-  async signin(input: { email: string; password: string }, ip: string) {
+  async signin(input: { email: string; password: string }, ip: string, userAgent = '') {
     if ((await this.repo.hit(`signin:ip:${ip}`, 60)) > this.config.limits.signinsPerMinute) throw fail(429, 'too many sign-in attempts from this address; wait a minute')
     const failures = `signin:fail:${input.email}`
     // Counted per address whether or not it has an account, so a lockout says nothing about existence.
@@ -135,7 +135,7 @@ export class AuthService {
     }
     await this.repo.clear(failures)
     // Always a new session: a token planted before sign-in is never upgraded (no session fixation).
-    return { user: this.public(user), token: await this.startSession(user.id) }
+    return { user: this.public(user), token: await this.startSession(user.id, userAgent) }
   }
 
   /** The signed-in user for a session token, or null. */
@@ -144,7 +144,46 @@ export class AuthService {
     const digest = sha256(token)
     const session = await this.repo.session(digest)
     const user = session ? await this.repo.user(session.user) : null
+    // When it was last used, to the nearest five minutes: enough to tell devices apart, without a write per request.
+    if (session && user && Date.now() - Date.parse(session.last_seen ?? session.created_at) > 5 * 60_000) void this.repo.touchSession(digest, new Date().toISOString()).catch(() => {})
     return user ? { user: this.public(user), digest } : null
+  }
+
+  // ---------- the person's own profile and devices ----------
+
+  async updateProfile(identity: Identity, name: string, title: string) {
+    await this.repo.setProfile(identity.user.id, name, title)
+    return { ...identity.user, name, ...(title ? { title } : { title: undefined }) }
+  }
+
+  /** Stores a new picture (already a small square, made by the console), or removes it with null. */
+  async setAvatar(identity: Identity, image: string | null) {
+    return { avatar: await this.repo.setAvatar(identity.user.id, image) }
+  }
+
+  /** Someone's picture, as bytes and type, for anyone signed in to this server. */
+  async avatar(userId: string) {
+    const image = await this.repo.avatar(userId)
+    const m = image ? /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(image) : null
+    if (!m) throw fail(404, 'no picture')
+    return { type: m[1]!, bytes: Buffer.from(m[2]!, 'base64') }
+  }
+
+  /** Where the person is signed in: each browser, since when and when last used; this one marked. */
+  async sessions(identity: Identity) {
+    const all = await this.repo.sessions(identity.user.id)
+    return all
+      .map((s) => ({ id: s.digest.slice(0, 16), created_at: s.created_at, last_seen: s.last_seen ?? s.created_at, user_agent: s.user_agent ?? '', current: s.digest === identity.digest }))
+      .sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen.localeCompare(a.last_seen))
+  }
+
+  /** Signs out one other browser, or (no id) every browser but this one. */
+  async endSessions(identity: Identity, id?: string) {
+    const all = await this.repo.sessions(identity.user.id)
+    const targets = all.filter((s) => s.digest !== identity.digest && (!id || s.digest.startsWith(id)))
+    if (id && !targets.length) throw fail(404, 'no such session')
+    for (const s of targets) await this.repo.deleteSession(s.digest, identity.user.id)
+    return targets.length
   }
 
   async signout(identity: Identity) {
@@ -470,9 +509,10 @@ export class AuthService {
 
   // ---------- helpers ----------
 
-  private async startSession(userId: string) {
+  private async startSession(userId: string, userAgent = '') {
     const token = randomBytes(32).toString('base64url')
-    await this.repo.createSession(sha256(token), { user: userId, created_at: new Date().toISOString() }, SESSION_TTL)
+    const now = new Date().toISOString()
+    await this.repo.createSession(sha256(token), { user: userId, created_at: now, last_seen: now, user_agent: userAgent.slice(0, 300) }, SESSION_TTL)
     return token
   }
 
@@ -484,6 +524,6 @@ export class AuthService {
   }
 
   private public(user: User & { verified_at?: string }): User {
-    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at, verified: !!user.verified_at || !this.canMail }
+    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at, verified: !!user.verified_at || !this.canMail, ...(user.title ? { title: user.title } : {}), ...(user.avatar ? { avatar: user.avatar } : {}) }
   }
 }

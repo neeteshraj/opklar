@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody, avatarBody, profileBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -25,14 +25,14 @@ export class AuthController extends BaseController<AuthService> {
 
   @Post('/signup', { status: 201 })
   async signup(req: FastifyRequest, reply: FastifyReply) {
-    const { token, ...account } = await this.service.signup(this.parse(signupBody, req.body), req.ip)
+    const { token, ...account } = await this.service.signup(this.parse(signupBody, req.body), req.ip, req.headers['user-agent'] ?? '')
     reply.header('set-cookie', this.service.cookie(token))
     return account
   }
 
   @Post('/signin')
   async signin(req: FastifyRequest, reply: FastifyReply) {
-    const { token, user } = await this.service.signin(this.parse(signinBody, req.body), req.ip)
+    const { token, user } = await this.service.signin(this.parse(signinBody, req.body), req.ip, req.headers['user-agent'] ?? '')
     reply.header('set-cookie', this.service.cookie(token))
     return { user, projects: await this.service.projects(user.id) }
   }
@@ -55,6 +55,47 @@ export class AuthController extends BaseController<AuthService> {
   @Put('/me/preferences')
   async setPreferences(req: FastifyRequest) {
     return { preferences: await this.service.updatePreferences(await this.signedIn(req), this.parse(preferencesBody, req.body)) }
+  }
+
+  /** The person's name and title. */
+  @Put('/me/profile')
+  async profile(req: FastifyRequest) {
+    const { name, title } = this.parse(profileBody, req.body)
+    return { user: await this.service.updateProfile(await this.signedIn(req), name, title) }
+  }
+
+  @Put('/me/avatar')
+  async setAvatar(req: FastifyRequest) {
+    return this.service.setAvatar(await this.signedIn(req), this.parse(avatarBody, req.body).image)
+  }
+
+  @Delete('/me/avatar', { status: 204 })
+  async removeAvatar(req: FastifyRequest) {
+    await this.service.setAvatar(await this.signedIn(req), null)
+  }
+
+  /** Someone's picture, for anyone signed in here: shown beside their name in the console. */
+  @Get('/avatars/:user')
+  async avatar(req: FastifyRequest<{ Params: { user: string } }>, reply: FastifyReply) {
+    await this.signedIn(req)
+    const { type, bytes } = await this.service.avatar(req.params.user)
+    return reply.header('content-type', type).header('content-security-policy', "default-src 'none'").send(bytes)
+  }
+
+  @Get('/me/sessions')
+  async sessions(req: FastifyRequest) {
+    return { sessions: await this.service.sessions(await this.signedIn(req)) }
+  }
+
+  /** Signs out every other browser. */
+  @Delete('/me/sessions', { status: 200 })
+  async endOthers(req: FastifyRequest) {
+    return { ended: await this.service.endSessions(await this.signedIn(req)) }
+  }
+
+  @Delete('/me/sessions/:id', { status: 200 })
+  async endOne(req: FastifyRequest<{ Params: { id: string } }>) {
+    return { ended: await this.service.endSessions(await this.signedIn(req), req.params.id.slice(0, 64)) }
   }
 
   @Put('/password', { status: 204 })

@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { DAY, HOUR, keyValue, repeated, windowSchema } from '../../lib/http.ts'
+import { HOUR, keyValue, repeated } from '../../lib/http.ts'
+import { retainedWindow } from '../../lib/retention.ts'
 
-export const metricWindow = windowSchema(HOUR, 30 * DAY, 'metrics are kept for 30 days')
+export const metricWindow = retainedWindow('metrics', HOUR)
 
 /** The aggregations each kind of metric supports; the first is the default. */
 export const AGGS = {

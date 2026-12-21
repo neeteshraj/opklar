@@ -4,6 +4,7 @@ import { Activity, Bot, Users, UserRound, Globe, Ship, Gauge, BellRing, Bug, Che
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
+import { Avatar } from '@/components/avatar'
 import { SignIn } from '@/components/sign-in'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -250,8 +251,8 @@ function UserMenu({ account }: { account: Account }) {
   return (
     <>
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`Account: ${account.user.name}`} className="grid size-7 place-items-center rounded-full bg-primary text-[11.5px] font-semibold text-white uppercase outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
-        {account.user.name[0]}
+      <DropdownMenuTrigger aria-label={`Account: ${account.user.name}`} className="rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
+        <Avatar user={account.user} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <div className="px-2 py-1.5">

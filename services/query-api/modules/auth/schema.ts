@@ -80,7 +80,8 @@ export const keyBody = z.strictObject({ name: name, scope: z.enum(['ingest', 'qu
 export const projectBody = z.strictObject({ name })
 
 /** verified: the address is confirmed, or this server cannot send email so nothing can be confirmed. */
-export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean }
+/** A person. `avatar` is the version of their picture, when they have one: it changes with each upload. */
+export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string }
 /** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 /** An invitation to join a project, for one email address. */
@@ -106,7 +107,7 @@ export const preferenceFields = {
   timezone: z.string().max(64).refine(zoneExists, 'not a time zone'),
   clock: z.enum(['24h', '12h']),
   // The time range a page opens with when its link names none.
-  range: z.enum(['5m', '15m', '1h', '6h', '24h', '7d', '30d']),
+  range: z.enum(['5m', '15m', '1h', '6h', '24h', '7d', '30d', '90d', '1y']),
   // The page / opens: a console path such as /services or /dashboards/abc.
   home: z.string().max(160).regex(/^\/[A-Za-z0-9/_-]*$/, 'a console path such as /services'),
   wrap_logs: z.boolean(),
@@ -135,3 +136,13 @@ export const preferencesBody = z.strictObject(
     [K in keyof typeof preferenceFields]: z.ZodOptional<z.ZodNullable<(typeof preferenceFields)[K]>>
   },
 )
+
+/** The signed-in person's own details. */
+export const profileBody = z.strictObject({ name, title: z.string().trim().max(80).default('') })
+/** A picture, as the console makes it: a small square image, already resized. */
+export const avatarBody = z.strictObject({
+  image: z
+    .string()
+    .max(400_000, 'the picture is too large: at most about 300 KB')
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/, 'a PNG, JPEG or WebP image'),
+})

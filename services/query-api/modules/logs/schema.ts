@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { HOUR, isoTime, keyValue, repeated } from '../../lib/http.ts'
+import { retention } from '../../lib/retention.ts'
 
-const MAX = 15 * 24 * HOUR
+/** What this server keeps of logs, read at each request. */
+const max = () => retention().logs * 24 * HOUR
 const LEVEL = z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'unknown'])
 
 export const filters = z
@@ -20,11 +22,11 @@ export const filters = z
   .transform((f) => {
     const to = f.to ?? Date.now()
     // A trace id pins the search to one request: look across the whole retention window.
-    const from = f.from ?? (f.trace_id ? to - MAX : to - HOUR)
+    const from = f.from ?? (f.trace_id ? to - max() : to - HOUR)
     return { ...f, from, to }
   })
   .refine((f) => f.from < f.to, { path: ['from'], message: 'must be before to' })
-  .refine((f) => f.to - f.from <= MAX, { path: ['from'], message: 'logs are kept for 15 days' })
+  .refine((f) => f.to - f.from <= max(), { path: ['from'], message: 'the window is longer than this server keeps logs' })
 export type Filters = z.infer<typeof filters>
 
 export const listQuery = filters.and(

@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces } from '@/components/icons'
+import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces, Server } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip } from '@/components/kit'
+import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip, Loading } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
 import { CodeBlock, Endpoint, Secret } from '@/components/setup'
@@ -15,6 +15,8 @@ import { api, useApi } from '@/lib/api'
 import { ago, compact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SourceMaps } from '@/components/source-maps'
+import { Avatar } from '@/components/avatar'
+import { RetentionSettings } from '@/components/retention'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
@@ -24,7 +26,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'retention' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -36,6 +38,10 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
       { id: 'roles', label: 'Roles and access', icon: ShieldCheck },
       { id: 'sourcemaps', label: 'Source maps', icon: Braces },
     ],
+  },
+  {
+    group: 'This server',
+    items: [{ id: 'retention', label: 'Data retention', icon: Server }],
   },
   {
     group: 'You',
@@ -52,6 +58,7 @@ const HEADINGS: Record<Section, [string, string]> = {
   members: ['Members', 'Everyone here reads everything in the project; their role says what else they may change.'],
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
   sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
+  retention: ['Data retention', 'How long this server keeps each kind of data, for every project on it, and when older data moves to object storage.'],
   account: ['Account', 'You, as you sign in, wherever you are signed in.'],
   projects: ['Your projects', 'Each project keeps its own data, keys, dashboards, alerts and team.'],
 }
@@ -121,6 +128,7 @@ export function SettingsPage() {
           {section === 'members' && project && !self && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
           {section === 'roles' && project && !self && <Roles projectId={project.id} editable={canRoles} />}
           {section === 'sourcemaps' && <SourceMaps />}
+          {section === 'retention' && <RetentionSettings />}
           {section === 'account' && <AccountSection />}
           {section === 'projects' && <Projects />}
         </section>
@@ -549,7 +557,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
       <ul className="divide-y rounded-md border text-[12.5px]">
         {(members.data?.members ?? []).map((m) => (
           <li key={m.id} className="flex items-center gap-3 px-3 py-2">
-            <span className="grid size-6 place-items-center rounded-full bg-secondary text-[11px] font-medium uppercase">{m.name.slice(0, 1)}</span>
+            <Avatar user={m} className="size-6 bg-secondary text-[11px] text-foreground" />
             <span className="min-w-0 flex-1">
               <span className="font-medium">{m.name}</span>
               {m.id === me?.id && <span className="ml-1.5 text-faint">(you)</span>}
@@ -728,18 +736,79 @@ function Projects() {
 
 function AccountSection() {
   const account = useAccount()
+  const queryClient = useQueryClient()
+  const user = account.data?.user
+  const [name, setName] = useState(user?.name ?? '')
+  const [title, setTitle] = useState(user?.title ?? '')
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  const [busy, setBusy] = useState(false)
+  const sessions = useApi<{ sessions: { id: string; created_at: string; last_seen: string; user_agent: string; current: boolean }[] }>('/v1/auth/me/sessions')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['account'] })
+  if (!user) return null
+  const dirty = name.trim() !== user.name || title.trim() !== (user.title ?? '')
+
+  // The picture is cut to a centred square and made 256 pixels wide here, so the server only keeps a small image.
+  const upload = async (file: File) => {
+    if (!file.type.startsWith('image/')) return toast.error('Choose an image file')
+    setBusy(true)
+    try {
+      const bitmap = await createImageBitmap(file)
+      const side = Math.min(bitmap.width, bitmap.height)
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 256
+      canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256)
+      const image = canvas.toDataURL('image/webp', 0.86)
+      await api('/v1/auth/me/avatar', {}, { method: 'PUT', body: { image: image.startsWith('data:image/webp') ? image : canvas.toDataURL('image/jpeg', 0.86) } })
+      await refresh()
+      toast.success('Picture updated')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not use that picture')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <Panel bodyClassName="grid gap-4 p-4 sm:grid-cols-2">
-      <Row label="Signed in as">
-        <p className="text-[13px]">
-          {account.data?.user.name} <span className="text-muted-foreground">· {account.data?.user.email}</span>
-        </p>
-      </Row>
-      <Row label="Change password">
+    <div className="grid gap-3">
+      <Panel title="Profile" bodyClassName="grid gap-5 p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="grid justify-items-center gap-2">
+          <Avatar user={user} className="size-20 text-[28px]" />
+          <label className={cn('cursor-pointer text-[12px] text-primary hover:underline', busy && 'pointer-events-none opacity-50')}>
+            {user.avatar ? 'Change picture' : 'Add a picture'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          </label>
+          {user.avatar && (
+            <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" onClick={async () => { await api('/v1/auth/me/avatar', {}, { method: 'DELETE' }); await refresh() }}>
+              Remove
+            </button>
+          )}
+        </div>
         <form
-          className="grid gap-2"
+          className="grid content-start gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            await api('/v1/auth/me/profile', {}, { method: 'PUT', body: { name: name.trim(), title: title.trim() } }).then(
+              async () => { await refresh(); toast.success('Profile saved') },
+              (err: Error) => toast.error(err.message),
+            )
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-[12px] text-muted-foreground">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="h-8 text-[13px] text-foreground" /></label>
+            <label className="grid gap-1 text-[12px] text-muted-foreground">Title<Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Platform engineer" className="h-8 text-[13px] text-foreground" /></label>
+          </div>
+          <div className="grid gap-1 text-[12px] text-muted-foreground">
+            Email
+            <span className="flex items-center gap-2 text-[13px] text-foreground">{user.email}{user.verified ? <span className="text-[11px] text-ok">confirmed</span> : <span className="text-[11px] text-warn">not confirmed yet</span>}</span>
+          </div>
+          <Button type="submit" size="sm" className="h-8 w-fit" disabled={!dirty || !name.trim()}>Save profile</Button>
+        </form>
+      </Panel>
+
+      <Panel title="Password" bodyClassName="p-4">
+        <form
+          className="grid max-w-md gap-2"
           onSubmit={async (e) => {
             e.preventDefault()
             await api('/v1/auth/password', {}, { method: 'PUT', body: { current, next } }).then(
@@ -747,6 +816,7 @@ function AccountSection() {
                 toast.success('Password changed; your other sessions were signed out')
                 setCurrent('')
                 setNext('')
+                sessions.refetch()
               },
               (err: Error) => toast.error(err.message),
             )
@@ -756,9 +826,48 @@ function AccountSection() {
           <Input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} placeholder="New password, 12 characters or more" aria-label="New password" className="h-8 rounded-md text-[12.5px]" />
           <Button type="submit" size="sm" variant="outline" className="h-8 w-fit" disabled={!current || next.length < 12}>Change password</Button>
         </form>
-      </Row>
-    </Panel>
+      </Panel>
+
+      <Panel
+        title="Where you are signed in"
+        actions={
+          (sessions.data?.sessions.length ?? 0) > 1 && (
+            <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={async () => {
+              const { ended } = await api<{ ended: number }>('/v1/auth/me/sessions', {}, { method: 'DELETE' })
+              toast.success(`Signed out of ${ended} other ${ended === 1 ? 'browser' : 'browsers'}`)
+              sessions.refetch()
+            }}>Sign out everywhere else</Button>
+          )
+        }
+        bodyClassName="p-1"
+      >
+        {sessions.isLoading ? <Loading rows={2} /> : (
+          <ul className="grid">
+            {(sessions.data?.sessions ?? []).map((s) => (
+              <li key={s.id} className="flex items-center gap-3 border-b px-3 py-2.5 last:border-0">
+                <span className={cn('size-2 shrink-0 rounded-full', s.current ? 'bg-ok' : 'bg-faint')} />
+                <div className="grid min-w-0 flex-1">
+                  <span className="text-[13px]">{device(s.user_agent)}{s.current && <span className="ml-2 text-[11px] text-ok">this browser</span>}</span>
+                  <span className="text-[11.5px] text-muted-foreground">signed in {ago(s.created_at)} · last used {s.current ? 'now' : ago(s.last_seen)}</span>
+                </div>
+                {!s.current && (
+                  <Button variant="ghost" size="sm" className="h-7 text-[12px]" onClick={async () => { await api(`/v1/auth/me/sessions/${s.id}`, {}, { method: 'DELETE' }); sessions.refetch() }}>Sign out</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
   )
+}
+
+/** A browser, in words, from its user agent: "Chrome on macOS". */
+function device(ua: string) {
+  if (!ua) return 'A browser'
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|node|python/i.test(ua) ? 'A script' : 'A browser'
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
+  return os ? `${browser} on ${os}` : browser
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

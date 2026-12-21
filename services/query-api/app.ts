@@ -22,6 +22,8 @@ import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
 import { OncallController } from './modules/alerts/oncall-controller.ts'
 import { PeopleController } from './modules/people/controller.ts'
+import { ServerController } from './modules/server/controller.ts'
+import { ServerService } from './modules/server/service.ts'
 import { PipelineController } from './modules/pipelines/controller.ts'
 import { SourceMapController } from './modules/sourcemaps/controller.ts'
 import { SloController } from './modules/slos/controller.ts'
@@ -51,6 +53,7 @@ const CONTROLLERS = [
   SloController,
   PipelineController,
   PeopleController,
+  ServerController,
   OncallController,
   SourceMapController,
   ViewController,
@@ -177,7 +180,11 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   })
 
   const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)
-  app.addHook('onClose', async () => stopEvaluator())
+  const stopRetention = container.get(ServerService).startRefresh()
+  app.addHook('onClose', async () => {
+    stopEvaluator()
+    stopRetention()
+  })
   return app
 }
 

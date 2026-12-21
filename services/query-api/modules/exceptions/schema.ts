@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { DAY, repeated, windowSchema } from '../../lib/http.ts'
+import { DAY, repeated } from '../../lib/http.ts'
+import { retainedWindow } from '../../lib/retention.ts'
 
-export const exceptionWindow = windowSchema(DAY, 15 * DAY, 'exceptions are kept for 15 days')
+export const exceptionWindow = retainedWindow('exceptions', DAY)
 export const fingerprint = z.string().regex(/^[0-9a-f]{16}$/)
 
 export const listQuery = z.object({

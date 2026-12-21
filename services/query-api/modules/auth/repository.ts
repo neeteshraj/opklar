@@ -11,7 +11,8 @@ import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
 import type { Invite, KeyInfo, Project, Role, RoleDef, User } from './schema.ts'
 
-export type Session = { user: string; created_at: string }
+/** A signed-in browser: whose, since when, what it is, and when it was last used. */
+export type Session = { user: string; created_at: string; user_agent?: string; last_seen?: string }
 
 @Repository(REDIS)
 export class AccountRepository {
@@ -35,7 +36,8 @@ export class AccountRepository {
   }
   async createUser(user: User & { verified_at?: string }, passwordHash: string) {
     await this.redis.hset(`user:${user.id}`, { ...user, password: passwordHash })
-    await this.redis.incr('users:count')
+    // The first account owns the server: it alone sets server-wide things such as retention.
+    if ((await this.redis.incr('users:count')) === 1) await this.redis.set('server:owner', user.id, 'NX')
   }
   async user(id: string): Promise<(User & { password: string; verified_at?: string }) | null> {
     const u = await this.redis.hgetall(`user:${id}`)
@@ -59,6 +61,25 @@ export class AccountRepository {
     return Number((await this.redis.get('users:count')) ?? 0)
   }
 
+  // ---------- profile: name, title and picture ----------
+
+  setProfile(id: string, name: string, title: string) {
+    return this.redis.hset(`user:${id}`, { name, title })
+  }
+  /** The picture apart from the user, so reading an account never carries it. */
+  async setAvatar(id: string, image: string | null) {
+    if (image === null) {
+      await this.redis.multi().del(`user:${id}:avatar`).hdel(`user:${id}`, 'avatar').exec()
+      return null
+    }
+    const version = Date.now().toString(36)
+    await this.redis.multi().set(`user:${id}:avatar`, image).hset(`user:${id}`, 'avatar', version).exec()
+    return version
+  }
+  avatar(id: string) {
+    return this.redis.get(`user:${id}:avatar`)
+  }
+
   // ---------- sessions ----------
 
   async createSession(digest: string, session: Session, ttlSeconds: number) {
@@ -67,6 +88,17 @@ export class AccountRepository {
   async session(digest: string): Promise<Session | null> {
     const s = await this.redis.hgetall(`session:${digest}`)
     return s.user ? (s as Session) : null
+  }
+  /** Every live session of a user; ones that have expired are tidied away. */
+  async sessions(userId: string): Promise<(Session & { digest: string })[]> {
+    const digests = await this.redis.smembers(`user:${userId}:sessions`)
+    const all = await Promise.all(digests.map(async (digest) => ({ digest, ...(await this.redis.hgetall(`session:${digest}`)) }) as Session & { digest: string }))
+    const gone = all.filter((s) => !s.user).map((s) => s.digest)
+    if (gone.length) await this.redis.srem(`user:${userId}:sessions`, ...gone)
+    return all.filter((s) => s.user)
+  }
+  touchSession(digest: string, at: string) {
+    return this.redis.hset(`session:${digest}`, 'last_seen', at)
   }
   async deleteSession(digest: string, userId: string) {
     await this.redis.multi().del(`session:${digest}`).srem(`user:${userId}:sessions`, digest).exec()
@@ -127,8 +159,10 @@ export class AccountRepository {
   }
   async members(projectId: string): Promise<User[]> {
     const ids = await this.redis.smembers(`project:${projectId}:members`)
-    const users = await Promise.all(ids.map((id) => this.redis.hmget(`user:${id}`, 'id', 'email', 'name', 'created_at')))
-    return users.filter(([id]) => id).map(([id, email, name, created_at]) => ({ id: id!, email: email!, name: name!, created_at: created_at! }))
+    const users = await Promise.all(ids.map((id) => this.redis.hmget(`user:${id}`, 'id', 'email', 'name', 'created_at', 'title', 'avatar')))
+    return users
+      .filter(([id]) => id)
+      .map(([id, email, name, created_at, title, avatar]) => ({ id: id!, email: email!, name: name!, created_at: created_at!, ...(title ? { title } : {}), ...(avatar ? { avatar } : {}) }))
   }
   async leaveProject(projectId: string, userId: string) {
     await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).hdel(`project:${projectId}:roles`, userId).exec()

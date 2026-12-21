@@ -9,6 +9,8 @@ export const PRESETS = {
   '24h': { label: 'Last 24 hours', ms: 24 * 3_600_000 },
   '7d': { label: 'Last 7 days', ms: 7 * 86_400_000 },
   '30d': { label: 'Last 30 days', ms: 30 * 86_400_000 },
+  '90d': { label: 'Last 90 days', ms: 90 * 86_400_000 },
+  '1y': { label: 'Last year', ms: 365 * 86_400_000 },
 } as const
 export type Preset = keyof typeof PRESETS
 

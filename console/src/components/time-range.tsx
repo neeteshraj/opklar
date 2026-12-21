@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LIVE_EVERY, setLive, useLive } from '@/lib/live'
+import { useApi } from '@/lib/api'
 import { usePreferences } from '@/lib/preferences'
 import { PRESETS, type Preset, presetsUpTo, resolveRange, type TimeSearch } from '@/lib/time'
 
@@ -20,6 +21,7 @@ export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; m
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const range = useTimeRange(fallback, max)
+  const longest = useLongestRetained()
   return (
     <div className="flex items-center gap-1.5">
       <DropdownMenu>
@@ -31,7 +33,7 @@ export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; m
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
-          {presetsUpTo(max).map((p) => (
+          {presetsUpTo(max ?? longest).map((p) => (
             <DropdownMenuItem
               key={p}
               className="text-[12.5px]"
@@ -84,4 +86,11 @@ function LiveToggle({ custom }: { custom: boolean }) {
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+/** The longest preset worth offering on pages with no limit of their own: what this server keeps, at least 30 days. */
+function useLongestRetained(): Preset {
+  const r = useApi<{ retention: { traces: number; logs: number; exceptions: number; metrics: number } }>('/v1/server/retention', {}, { staleTime: 5 * 60_000 }).data?.retention
+  const days = r ? Math.max(r.traces, r.logs, r.exceptions, r.metrics) : 30
+  return days >= 365 ? '1y' : days >= 90 ? '90d' : '30d'
 }

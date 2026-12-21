@@ -13,8 +13,8 @@ export const repeated = <T extends z.ZodType>(item: T) => z.union([item.transfor
 export const keyValue = z.string().max(1024).regex(/^[^:]+:/, 'must look like key:value')
 
 export type Window = { from: number; to: number }
-/** from and to: by default the last `fallback` ms, at most `max` ms long. */
-export const windowSchema = (fallback: number, max: number, tooLong: string) =>
+/** from and to: by default the last `fallback` ms, at most `max` ms long (a function: read at each request). */
+export const windowSchema = (fallback: number, max: number | (() => number), tooLong: string | (() => string)) =>
   z
     .object({ from: isoTime.optional(), to: isoTime.optional() })
     .transform((w): Window => {
@@ -22,4 +22,7 @@ export const windowSchema = (fallback: number, max: number, tooLong: string) =>
       return { to, from: w.from ?? to - fallback }
     })
     .refine((w) => w.from < w.to, { path: ['from'], message: 'must be before to' })
-    .refine((w) => w.to - w.from <= max, { path: ['from'], message: tooLong })
+    .superRefine((w, ctx) => {
+      const limit = typeof max === 'function' ? max() : max
+      if (w.to - w.from > limit) ctx.addIssue({ code: 'custom', path: ['from'], message: typeof tooLong === 'function' ? tooLong() : tooLong })
+    })
