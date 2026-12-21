@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   license: { name: MIT, identifier: MIT }
   description: |
-    Event ingestion and analytics for any application. Experiments are an optional layer on top.
+    Oriel's own HTTP API for product events (ingest, query, dead letters). Traces, logs and metrics arrive over
+    OTLP, as the OpenTelemetry specification defines it, on the same port as /v1/events/batch.
 
     Ingestion is safe to retry: resend the same `event_id`s after any timeout, 429 or 503.
     W3C `traceparent` headers are continued through to storage.
@@ -13,7 +14,6 @@ security: [{ apiKey: [] }]
 tags:
   - { name: ingestion, description: "Needs an ingest key" }
   - { name: events, description: "Needs a query key" }
-  - { name: experiments, description: "Optional. Needs a query key" }
 
 paths:
   /v1/events/batch:
@@ -326,63 +326,6 @@ paths:
                         payload: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
-  /v1/experiments:
-    servers: [{ url: "http://localhost:8081" }]
-    get:
-      operationId: listExperiments
-      tags: [experiments]
-      summary: Experiments seen in this project, most recently active first
-      responses:
-        "200":
-          description: At most 1000 experiments
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [experiments]
-                properties:
-                  experiments:
-                    type: array
-                    items:
-                      type: object
-                      required: [experiment_id, visitors, first_seen, last_seen]
-                      properties:
-                        experiment_id: { type: string }
-                        visitors: { type: integer }
-                        first_seen: { type: string, format: date-time, description: Hour precision }
-                        last_seen: { type: string, format: date-time, description: Hour precision }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-
-  /v1/experiments/{id}/results:
-    servers: [{ url: "http://localhost:8081" }]
-    get:
-      operationId: getExperimentResults
-      tags: [experiments]
-      summary: Conversion, lift, significance and sample ratio check
-      parameters:
-        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
-        - name: metric
-          in: query
-          required: true
-          description: The event_name that counts as a conversion
-          schema: { $ref: "#/components/schemas/Id" }
-        - name: control
-          in: query
-          description: The variant to compare against. Defaults to the one named "control", else the first alphabetically.
-          schema: { type: string }
-        - name: split
-          in: query
-          description: Configured traffic weights, used to detect a sample ratio mismatch. Defaults to equal.
-          schema: { type: string, pattern: '^[^:,]+:\d+(\.\d+)?(,[^:,]+:\d+(\.\d+)?)+$' }
-          example: "control:50,variant_b:50"
-      responses:
-        "200":
-          description: Results per variant
-          content: { application/json: { schema: { $ref: "#/components/schemas/Results" } } }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/Error" }
-
 components:
   securitySchemes:
     apiKey: { type: apiKey, in: header, name: X-API-Key }
@@ -421,22 +364,16 @@ components:
       type: object
       additionalProperties: false
       required: [event_id, event_name, timestamp]
-      dependentRequired: { experiment_id: [variant], variant: [experiment_id] }
       properties:
         event_id: { type: string, format: uuid, description: Idempotency key }
         event_name:
           $ref: "#/components/schemas/Id"
           description: |
-            Any name you like. Two are reserved, for experiments and identity. `$exposure` records that a person saw a variant and requires
-            experiment_id and variant. `$identify` links anonymous_id to user_id and requires both.
+            Any name you like. `$identify` is reserved: it links anonymous_id to user_id and requires both.
         timestamp: { type: string, format: date-time, description: Within the last 90 days and at most 1 day ahead }
         project_id: { $ref: "#/components/schemas/Id", description: "Optional. If sent, it must match the API key." }
         anonymous_id: { $ref: "#/components/schemas/Id", description: "Browser, device or installation id. Omit both ids for events nobody caused, such as a job finishing. Events with the same id are processed in order." }
         user_id: { $ref: "#/components/schemas/Id" }
-        experiment_id:
-          $ref: "#/components/schemas/Id"
-          description: Only needed on exposures. Later events are attributed automatically.
-        variant: { $ref: "#/components/schemas/Id" }
         properties: { type: object, additionalProperties: true, description: "Your own data. Top-level keys can be filtered, grouped and aggregated in /v1/events/stats." }
     IngestResult:
       type: object
@@ -454,38 +391,3 @@ components:
               index: { type: integer, description: Position in the request }
               event_id: { type: string }
               errors: { type: array, items: { type: string } }
-    Results:
-      type: object
-      required: [experiment_id, metric, control, variants, sample_ratio]
-      properties:
-        experiment_id: { type: string }
-        metric: { type: string }
-        control: { type: string }
-        variants:
-          type: array
-          items:
-            type: object
-            required: [variant, visitors, conversions, conversion_rate, vs_control]
-            properties:
-              variant: { type: string }
-              visitors: { type: integer, description: Unique people who entered this variant }
-              conversions: { type: integer, description: Unique people who then did the metric event }
-              conversion_rate: { type: number }
-              vs_control:
-                description: Null for the control itself
-                oneOf:
-                  - { type: "null" }
-                  - type: object
-                    required: [absolute_difference, confidence_interval_95, relative_lift, p_value, significant]
-                    properties:
-                      absolute_difference: { type: number }
-                      confidence_interval_95: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
-                      relative_lift: { type: [number, "null"], description: Null if the control never converted }
-                      p_value: { type: number, description: Pooled chi-squared test of two proportions }
-                      significant: { type: boolean, description: p_value below 0.05 }
-        sample_ratio:
-          type: object
-          required: [p_value, mismatch]
-          properties:
-            p_value: { type: number }
-            mismatch: { type: boolean, description: "True below p = 0.001. Do not trust the results until it is explained." }

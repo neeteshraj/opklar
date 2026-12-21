@@ -6,28 +6,29 @@ export const EVENTS_PER_BATCH = 50
 export const accepted = new Counter('events_accepted')
 export const ackLatency = new Trend('ack_latency', true)
 const KEY = __ENV.API_KEY || 'load-ingest-key'
-const VARIANTS = ['control', 'variant_b']
+// The Makefile passes the host ports from .env, for a stack moved off the defaults.
+const INGEST = `http://localhost:${__ENV.ORIEL_INGEST_PORT || 8080}`
+const GRPC = `localhost:${__ENV.ORIEL_GRPC_PORT || 50051}`
+const PAGES = ['/', '/products', '/cart', '/checkout']
 
 export function makeBatch(eventName, prefix = 'load') {
   const now = new Date().toISOString()
   const events = []
   for (let i = 0; i < EVENTS_PER_BATCH; i++) {
     const person = Math.floor(Math.random() * 100000)
-    const exposure = i % 5 === 0
     events.push({
       event_id: crypto.randomUUID(),
-      event_name: exposure ? '$exposure' : eventName,
+      event_name: eventName,
       timestamp: now,
       anonymous_id: `${prefix}_${person}`,
-      ...(exposure && { experiment_id: `exp_${prefix}`, variant: VARIANTS[person % 2] }),
-      properties: { cart_value: 149.5, currency: 'USD', path: '/checkout', run: prefix },
+      properties: { cart_value: 149.5, currency: 'USD', path: PAGES[person % PAGES.length], run: prefix },
     })
   }
   return { batch_id: crypto.randomUUID(), sent_at: now, events }
 }
 
 export function sendRest(batch) {
-  const res = http.post('http://localhost:8080/v1/events/batch', JSON.stringify(batch), {
+  const res = http.post(`${INGEST}/v1/events/batch`, JSON.stringify(batch), {
     headers: { 'content-type': 'application/json', 'x-api-key': KEY },
     timeout: '10s',
   })
@@ -40,7 +41,7 @@ client.load(['../contracts'], 'oriel.proto')
 let connected = false
 export function sendGrpc(batch) {
   if (!connected) {
-    client.connect('localhost:50051', { plaintext: true })
+    client.connect(GRPC, { plaintext: true })
     connected = true
   }
   const start = Date.now()

@@ -5,7 +5,7 @@
 import { request as httpRequest, createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logs, metrics, SeverityNumber, trace } from '@opentelemetry/api'
-import { Oriel } from '../typescript-node/oriel.ts'
+import { Oriel } from './oriel.ts'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const CATALOG = process.env.CATALOG_URL ?? 'http://localhost:8000'
@@ -66,12 +66,6 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     named('/api/products/:id')
     const r = await call(CATALOG, 'GET', `/products/${product[1]}`)
     if (r.status === 200) events.track({ event_name: 'product_viewed', anonymous_id: visitor, properties: { product_id: product[1] } })
-    return send(r.status, r.body)
-  }
-
-  if (req.method === 'GET' && url.pathname === '/api/pricing') {
-    named('/api/pricing')
-    const r = await call(CATALOG, 'GET', `/pricing?anonymous_id=${encodeURIComponent(visitor)}`)
     return send(r.status, r.body)
   }
 

@@ -11,11 +11,7 @@ CREATE TABLE IF NOT EXISTS oriel.raw_events
     ingested_at   DateTime64(3, 'UTC') DEFAULT now64(3),
     anonymous_id  String,
     user_id       String,
-    experiment_id LowCardinality(String), -- exactly as the client sent them
-    variant       LowCardinality(String),
-    properties    String CODEC(ZSTD),     -- JSON, read with JSONExtract*
-    -- Empty unless experiments are used. Every experiment this event counts towards, resolved by the stream worker.
-    attributions  Array(Tuple(experiment_id String, variant String, subject String))
+    properties    String CODEC(ZSTD)      -- JSON, read with JSONExtract*
 )
 ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMM(timestamp)
@@ -23,32 +19,10 @@ PARTITION BY toYYYYMM(timestamp)
 -- events with the same timestamp would merge into one. Redelivered copies share all four and collapse.
 ORDER BY (project_id, event_name, timestamp, event_id);
 
--- Unique people, not row counts, so redelivered events cannot inflate the numbers.
--- uniqExact, not uniq: an approximate count's error is large enough to fake a sample ratio mismatch.
-CREATE TABLE IF NOT EXISTS oriel.experiment_conversion_rollups
-(
-    project_id    LowCardinality(String),
-    experiment_id String,
-    variant       LowCardinality(String),
-    event_name    LowCardinality(String),
-    hour          DateTime('UTC'),
-    subjects      AggregateFunction(uniqExact, String)
-)
-ENGINE = AggregatingMergeTree
-PARTITION BY toYYYYMM(hour)
-ORDER BY (project_id, experiment_id, event_name, variant, hour);
-
-CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.experiment_conversion_rollups_mv
-TO oriel.experiment_conversion_rollups AS
-SELECT
-    project_id,
-    a.experiment_id AS experiment_id,
-    a.variant AS variant,
-    event_name,
-    toStartOfHour(toDateTime(timestamp, 'UTC')) AS hour,
-    uniqExactState(a.subject) AS subjects
-FROM (SELECT project_id, event_name, timestamp, arrayJoin(attributions) AS a FROM oriel.raw_events)
-GROUP BY project_id, experiment_id, variant, event_name, hour;
+-- Removed with the experiments feature: the view goes first, since it reads the columns below.
+DROP VIEW IF EXISTS oriel.experiment_conversion_rollups_mv;
+DROP TABLE IF EXISTS oriel.experiment_conversion_rollups;
+ALTER TABLE oriel.raw_events DROP COLUMN IF EXISTS attributions, DROP COLUMN IF EXISTS variant, DROP COLUMN IF EXISTS experiment_id;
 
 -- A queryable copy of the DLQ for the console, per project. Kafka's telemetry.dlq stays the source
 -- of truth and is what make replay-dlq reads. Payloads with no readable project_id are only in Kafka.

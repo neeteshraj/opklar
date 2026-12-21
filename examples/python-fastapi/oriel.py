@@ -9,35 +9,8 @@ from datetime import datetime, timezone
 import httpx
 
 log = logging.getLogger("oriel")
-MASK = 0xFFFFFFFF
 MAX_BATCH = 500
 MAX_BUFFER = 10_000
-
-
-def murmur3(text: str) -> int:
-    """MurmurHash3_x86_32 with seed 0, over UTF-8."""
-
-    def rotl(x: int, n: int) -> int:
-        return ((x << n) | (x >> (32 - n))) & MASK
-
-    def mix(k: int) -> int:
-        return rotl(k * 0xCC9E2D51 & MASK, 15) * 0x1B873593 & MASK
-
-    data = text.encode()
-    tail = len(data) & ~3
-    h = 0
-    for i in range(0, tail, 4):
-        h = (rotl(h ^ mix(int.from_bytes(data[i : i + 4], "little")), 13) * 5 + 0xE6546B64) & MASK
-    h ^= mix(int.from_bytes(data[tail:], "little"))
-    h ^= len(data)
-    h = (h ^ (h >> 16)) * 0x85EBCA6B & MASK
-    h = (h ^ (h >> 13)) * 0xC2B2AE35 & MASK
-    return h ^ (h >> 16)
-
-
-def bucket(experiment_id: str, entity_id: str) -> int:
-    """Stable bucket 0..9999. For a 50/50 test: "control" if bucket(...) < 5000 else "variant_b"."""
-    return murmur3(f"{experiment_id}:{entity_id}") % 10_000
 
 
 def _now() -> str:
@@ -64,7 +37,7 @@ class Oriel:
         await self._http.aclose()
 
     def track(self, event_name: str, **fields: object) -> None:
-        """Never blocks. Fields: anonymous_id, user_id, experiment_id, variant, properties."""
+        """Never blocks. Fields: anonymous_id, user_id, properties."""
         self._buffer.append({"event_id": str(uuid.uuid4()), "event_name": event_name, "timestamp": _now(), **fields})
 
     async def _run(self) -> None:

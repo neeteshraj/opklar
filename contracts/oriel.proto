@@ -25,13 +25,13 @@ message IngestBatchRequest {
 // Field rules are identical to the Event schema in openapi.yaml.
 message Event {
   string event_id = 1; // UUID, the idempotency key
-  string event_name = 2; // "$exposure" and "$identify" are reserved
+  string event_name = 2; // "$identify" is reserved
   google.protobuf.Timestamp timestamp = 3;
   optional string project_id = 4; // if set, must match the API key
-  optional string anonymous_id = 5; // optional, but required for experiments
+  optional string anonymous_id = 5;
   optional string user_id = 6;
-  optional string experiment_id = 7; // only for experiments, together with variant
-  optional string variant = 8;
+  reserved 7, 8; // were experiment_id and variant
+  reserved "experiment_id", "variant";
   google.protobuf.Struct properties = 9;
 }
 

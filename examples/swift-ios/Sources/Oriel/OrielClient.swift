@@ -39,21 +39,16 @@ public struct Event: Codable, Sendable {
     public var eventName: String
     public var anonymousId: String?
     public var userId: String?
-    public var experimentId: String?
-    public var variant: String?
     public var properties: [String: Value]?
     let eventId: UUID
     let timestamp: Date
 
     public init(
-        _ eventName: String, anonymousId: String? = nil, userId: String? = nil,
-        experimentId: String? = nil, variant: String? = nil, properties: [String: Value]? = nil
+        _ eventName: String, anonymousId: String? = nil, userId: String? = nil, properties: [String: Value]? = nil
     ) {
         self.eventName = eventName
         self.anonymousId = anonymousId
         self.userId = userId
-        self.experimentId = experimentId
-        self.variant = variant
         self.properties = properties
         eventId = UUID()
         timestamp = Date()
@@ -62,7 +57,7 @@ public struct Event: Codable, Sendable {
     // Spelled out because .convertToSnakeCase would also rewrite the keys inside `properties`.
     enum CodingKeys: String, CodingKey {
         case eventName = "event_name", anonymousId = "anonymous_id", userId = "user_id"
-        case experimentId = "experiment_id", variant, properties, eventId = "event_id", timestamp
+        case properties, eventId = "event_id", timestamp
     }
 }
 

@@ -17,6 +17,6 @@
     "services",
     "tests",
     "load-tests/*.ts",
-    "examples/typescript-node"
+    "examples/node-server"
   ]
 }

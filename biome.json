@@ -4,7 +4,7 @@
       "services/**",
       "tests/**",
       "load-tests/**",
-      "examples/typescript-node/**"
+      "examples/node-server/**"
     ]
   },
   "formatter": {

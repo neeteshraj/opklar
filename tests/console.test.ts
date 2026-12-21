@@ -23,7 +23,7 @@ async function seed(run: string) {
   for (let p = 0; p < 40; p++) {
     const anon = `console_${run}_${p}`
     const at = (dt: number) => new Date(now - 600_000 + dt).toISOString()
-    events.push({ event_name: '$exposure', anonymous_id: anon, experiment_id: `exp_console_${run}`, variant: p % 2 ? 'b' : 'a', timestamp: at(0) })
+    events.push({ event_name: `signup_${run}`, anonymous_id: anon, timestamp: at(0), properties: { plan: p % 2 ? 'pro' : 'free' } })
     events.push({ event_name: `view_${run}`, anonymous_id: anon, timestamp: at(1000), properties: { path: p % 3 ? '/a' : '/b', ms: 100 + p } })
     if (p % 4 === 0) events.push({ event_name: `buy_${run}`, anonymous_id: anon, timestamp: at(2000), properties: { amount: 10 } })
   }
@@ -227,9 +227,6 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/events?event=view_${run}&measure=avg&property=ms&group=path&range=1h`, 'table tbody tr'],
       [`/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h`, 'ol[aria-label="Funnel steps"]'],
       [`/retention?start=view_${run}&unit=day`, 'table tbody tr'],
-      ['/experiments', `table tbody tr`],
-      [`/experiments/exp_console_${run}?metric=buy_${run}`, 'table tbody tr'],
-      [`/experiments/exp_console_${run}?metric=buy_${run}&split=a:90,b:10`, '[role=alert]'],
       [`/live?event=view_${run}`, 'button[aria-expanded]'],
       ['/dead-letters', 'h1'],
     ]

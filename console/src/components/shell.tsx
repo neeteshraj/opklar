@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { Activity, Beaker, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
+import { Activity, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
@@ -8,7 +8,7 @@ import { SignIn } from '@/components/sign-in'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { type AlertRule, api, type Experiment, useApi, whenSignedOut } from '@/lib/api'
+import { type AlertRule, api, useApi, whenSignedOut } from '@/lib/api'
 import { type Account, clearInvite, confirming, pendingInvite, setProject, useAccount, useCurrentProject } from '@/lib/session'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -93,11 +93,6 @@ function SignedIn({ account }: { account: Account }) {
       (err: Error) => toast.error(err.message),
     )
   }, [queryClient])
-  // Experiments are an optional module: listed only for projects that run them.
-  const { data: experiments } = useApi<{ experiments: Experiment[] }>('/v1/experiments', {}, { staleTime: 60_000 })
-  const sections = experiments?.experiments.length
-    ? SECTIONS.map((s) => (s.label === 'Product' ? { ...s, items: [...s.items, { to: '/experiments', label: 'Experiments', icon: Beaker }] } : s))
-    : SECTIONS
   // Rules firing now, counted beside Alerts wherever you are.
   const { data: alerts } = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const firing = alerts?.rules.filter((r) => r.enabled && r.state?.state === 'firing').length ?? 0
@@ -112,9 +107,9 @@ function SignedIn({ account }: { account: Account }) {
         <div className="px-2 pt-3">
           <PaletteButton onClick={() => setPalette(true)} />
         </div>
-        <CommandPalette pages={sections.flatMap((s) => s.items)} open={palette} onOpenChange={setPalette} />
+        <CommandPalette pages={SECTIONS.flatMap((s) => s.items)} open={palette} onOpenChange={setPalette} />
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3">
-          {sections.map((section) => (
+          {SECTIONS.map((section) => (
             <div key={section.label} className="mb-4">
               <div className="px-2 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-faint uppercase">{section.label}</div>
               {section.items.map((item) => (

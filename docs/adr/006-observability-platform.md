@@ -13,8 +13,8 @@ An earlier decision kept SplitStream's own monitoring in Grafana and Jaeger and 
 - Rename to **Oriel**, and treat OpenTelemetry traces, logs and metrics as first-class signals beside product events.
 - Store every signal in ClickHouse, ingested through the same pipeline: the ingestion API, Kafka (Redpanda), then batched writes by the stream worker, with retries and a dead-letter queue.
 - Precompute what pages read often. Per-minute request, error and latency figures per service and operation come from a materialised view, so service pages do not scan raw spans.
-- Keep experiments as an optional module, shown only to projects that use them.
-- Oriel's own health can still be exported to Grafana, Prometheus and Jaeger in development (`make up OBSERVABILITY=1`). In time Oriel should observe itself.
+- Oriel observes itself: its services send their traces and metrics into their own project. (This replaced a development-only export to Grafana, Prometheus and Jaeger; see [ADR 010](010-experiments-removed.md).)
+- Experiments were kept as an optional module at first, and later removed ([ADR 010](010-experiments-removed.md)).
 
 ## Consequences
 

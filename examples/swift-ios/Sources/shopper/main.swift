@@ -1,5 +1,5 @@
 // The shopper: stands in for the shop's mobile app. Each visit opens the app, browses products, sometimes
-// looks at pricing and checks out, through the gateway. App events go to Oriel with the Swift client, which
+// checks out, through the gateway. App events go to Oriel with the Swift client, which
 // keeps unsent ones on disk the way the app would.
 //   GATEWAY_URL=http://localhost:3000 RATE=3 swift run shopper
 import Foundation
@@ -43,7 +43,6 @@ func visit() async {
     await send("GET", "api/products", visitor: visitor)
     let product = Double.random(in: 0..<1) < 0.05 ? "p9" : products.randomElement()!  // now and then, a stale link
     await send("GET", "api/products/\(product)", visitor: visitor)
-    if Double.random(in: 0..<1) < 0.3 { await send("GET", "api/pricing", visitor: visitor) }
     if Double.random(in: 0..<1) < 0.05 { await send("GET", "api/report", visitor: visitor) }
     if Double.random(in: 0..<1) < 0.55 {
         let status = await send("POST", "api/checkout", visitor: visitor, body: ["product_id": product, "quantity": Int.random(in: 1...3)])

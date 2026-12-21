@@ -152,18 +152,11 @@ export type RecentEvent = {
   anonymous_id: string
   properties: string
 }
-export type Experiment = { experiment_id: string; visitors: number; first_seen: string; last_seen: string }
-export type Comparison = { absolute_difference: number; confidence_interval_95: [number, number]; relative_lift: number | null; p_value: number; significant: boolean }
-export type Results = {
-  control: string
-  variants: { variant: string; visitors: number; conversions: number; conversion_rate: number; vs_control: Comparison | null }[]
-  sample_ratio: { p_value: number; mismatch: boolean }
-}
 export type Funnel = { window_seconds: number; steps: { event_name: string; people: number; conversion_from_previous: number; conversion_from_start: number }[] }
 export type Retention = { unit: 'day' | 'week' | 'month'; periods: number; cohorts: { cohort: string; people: number; returned: (number | null)[] }[] }
 export type DeadLetter = { failed_at: string; error_type: string; error_message: string; stack_hash: string; source: string; payload: string }
 
-export const RESERVED = new Set(['$exposure', '$identify'])
+export const RESERVED = new Set(['$identify'])
 
 export type LogLine = {
   id: string

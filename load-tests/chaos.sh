@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Breaks things under load, then proves that every event arrived exactly once and that alerts fired.
+# Breaks things under load, then proves that every event arrived exactly once, and that Oriel's own
+# metrics (the oriel-self project) recorded each failure, so an alert rule on them would have fired.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . load-tests/common.sh
 run="chaos$(date +%s)"
+start=$(date -u +%FT%TZ)
 out=$(mktemp)
 dc() { docker compose "$@" >/dev/null 2>&1; }
 trap 'dc unpause redis || true; dc start clickhouse || true; kill %1 2>/dev/null || true' EXIT
@@ -12,7 +14,7 @@ dlq_size() { docker compose exec -T redpanda rpk topic describe telemetry.dlq -p
 
 dlq_before=$(dlq_size)
 step "load: 5000 events/s for 90s"
-k6 run --quiet -e RUN_ID="$run" -e OUT="$out" load-tests/k6-chaos.js &
+k6 run --quiet -e ORIEL_INGEST_PORT="${ORIEL_INGEST_PORT:-8080}" -e ORIEL_GRPC_PORT="${ORIEL_GRPC_PORT:-50051}" -e RUN_ID="$run" -e OUT="$out" load-tests/k6-chaos.js &
 sleep 10
 step "SIGKILL ClickHouse for 30s"
 dc kill clickhouse
@@ -40,9 +42,17 @@ fail=0
 [ "$generated" = "$stored" ] || { echo "FAIL: $((generated - stored)) events lost"; fail=1; }
 [ "$rows" = "$generated" ] || { echo "FAIL: duplicates survived"; fail=1; }
 [ "$poisoned" -ge 500 ] || { echo "FAIL: poison events missing from the DLQ"; fail=1; }
-for alert in ClickHouseInsertsFailing RedisFailOpen EventsDeadLettered; do
-  fired=$(curl -sG localhost:9090/api/v1/query --data-urlencode "query=max_over_time(ALERTS{alertname=\"$alert\",alertstate=\"firing\"}[5m])")
-  if grep -q '"value"' <<<"$fired"; then echo "alert fired: $alert"; else echo "FAIL: $alert did not fire"; fail=1; fi
-done
+# Counters are cumulative per process, so any point above zero since the start means it happened.
+seen() {
+  sql "SELECT max(value) > 0 FROM oriel.metric_points WHERE project_id = 'oriel-self' AND metric = '$1'
+       AND timestamp > parseDateTime64BestEffort('$start') AND $2"
+}
+while read -r what metric where; do
+  if [ "$(seen "$metric" "$where")" = 1 ]; then echo "recorded: $what"; else echo "FAIL: Oriel's own metrics did not record $what"; fail=1; fi
+done <<'EOF2'
+inserts-retried-while-ClickHouse-was-down oriel.worker.events attributes['outcome'] = 'retried'
+events-dead-lettered oriel.worker.events attributes['outcome'] = 'dead_lettered' AND attributes['signal'] = 'events'
+Redis-fail-open oriel.ingest.redis_fail_open 1
+EOF2
 [ $fail = 0 ] && echo "PASS"
 exit $fail

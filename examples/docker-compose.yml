@@ -22,7 +22,7 @@ x-telemetry: &telemetry
 
 services:
   gateway:
-    build: { context: ., dockerfile: node-server/Dockerfile }
+    build: node-server
     environment:
       <<: *telemetry
       OTEL_SERVICE_NAME: gateway

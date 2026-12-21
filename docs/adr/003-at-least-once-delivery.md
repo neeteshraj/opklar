@@ -26,11 +26,8 @@ The Redis key is written *after* the broker confirms. Written before, a failed p
 | Unparseable or invalid payload | DLQ at once |
 | ClickHouse rejects a row's data | Split the batch in halves until the row is alone, then DLQ |
 | Any other ClickHouse error | Retry topic, backoff from 1 s to 30 s, no attempt limit |
-| Redis unavailable | Stop the partition and re-read |
 
-Unknown errors count as temporary. A wrong guess then delays data instead of discarding it, and an alert fires.
-
-Redis failures do not use the retry topic, because order matters there: a purchase that overtakes its exposure would never be attributed.
+Unknown errors count as temporary. A wrong guess then delays data instead of discarding it, and Oriel's own metrics show the retries (`oriel.worker.events`, outcome `retried`), which an alert rule can watch.
 
 **If Redis is down, the API keeps accepting events**, without rate limiting or early deduplication. Keys it has seen before keep working; new ones get a 503.
 
@@ -38,6 +35,5 @@ Redis failures do not use the retry topic, because order matters there: a purcha
 
 - `load-tests/chaos.sh` checks this: ClickHouse killed, Redis frozen, worker restarted under load, and every event must be stored exactly once.
 - Events with the same `anonymous_id`, or else `user_id`, are processed in order. Events with neither have no order.
-- The retry topic loses ordering. Attribution is computed before the insert, so it is not affected.
+- The retry topic loses ordering. Nothing stored depends on it: funnels and retention order events by their timestamps.
 - An outage longer than the 7-day topic retention loses data.
-- Attribution is read from and written to Redis without a lock. If two partitions meet the same person for the first time at the same instant, one batch may credit a different variant or id.

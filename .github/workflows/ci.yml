@@ -37,11 +37,10 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 200
 
+  # Builds every example service's image: each language's code compiles, and its Dockerfile works.
   examples:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: { language: [typescript, python, dotnet, java, swift] }
     steps:
       - uses: actions/checkout@v7
-      - run: sh examples/verify.sh ${{ matrix.language }}
+      - run: docker compose -f examples/docker-compose.yml build
+        env: { ORIEL_API_KEY: ci }

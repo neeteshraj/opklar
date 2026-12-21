@@ -11,8 +11,8 @@ shopper (Swift) ──> gateway (Node) ──> catalog (Python) ──> Redis, c
 
 | Service | Directory | Instrumented with | Product events |
 | --- | --- | --- | --- |
-| gateway | [node-server](node-server) | OpenTelemetry Node SDK, loaded with `--import` | `product_viewed`, `checkout_started` via [typescript-node](typescript-node) |
-| catalog | [python-fastapi](python-fastapi) | Zero-code: `opentelemetry-instrument` (FastAPI, Redis, logging) | `$exposure` for the pricing experiment |
+| gateway | [node-server](node-server) | OpenTelemetry Node SDK, loaded with `--import` | `product_viewed`, `checkout_started` |
+| catalog | [python-fastapi](python-fastapi) | Zero-code: `opentelemetry-instrument` (FastAPI, Redis, logging) | `out_of_stock` |
 | orders | [dotnet-aspnet](dotnet-aspnet) | OpenTelemetry .NET (ASP.NET Core, HttpClient, logs) | `order_placed` |
 | payments | [java-spring-boot](java-spring-boot) | OpenTelemetry Java agent, no code changes | `payment_declined` |
 | shopper | [swift-ios](swift-ios) | Stands in for the mobile app and drives traffic | `app_opened`, `purchase_completed` |
@@ -45,4 +45,4 @@ It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touch
 
 ## The event clients
 
-The `oriel` files in each directory are small clients for Oriel's product event API: they batch in the background, resend on failure and compute experiment buckets the same way in every language. `sh examples/verify.sh` checks each against the shared vectors in `contracts/`.
+The `oriel` files in each directory are small clients for Oriel's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.

@@ -3,7 +3,6 @@
 // where to, and with which key, come from the standard OTEL_EXPORTER_OTLP_* variables.
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using System.Text.Json;
 using Oriel;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -11,8 +10,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
-var url = builder.Configuration["ORIEL_URL"];
-builder.Services.AddOriel(new Uri(url ?? "http://localhost:8080"), builder.Configuration["ORIEL_API_KEY"] ?? "dev-ingest-key");
+builder.Services.AddOriel(new Uri(builder.Configuration["ORIEL_URL"] ?? "http://localhost:8080"), builder.Configuration["ORIEL_API_KEY"] ?? "dev-ingest-key");
 
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "orders"))
@@ -72,34 +70,6 @@ app.MapPost("/orders", async (OrderRequest req, IHttpClientFactory http, OrielCl
     return Results.Created($"/orders/{orderId}", new { order_id = orderId, amount });
 });
 
-app.MapGet("/pricing", (string anonymousId, OrielClient client) =>
-{
-    var variant = Bucketing.Bucket("exp_pricing_v2", anonymousId) < 5000 ? "control" : "variant_b";
-    client.Track(new TrackedEvent("$exposure", anonymousId, ExperimentId: "exp_pricing_v2", Variant: variant));
-    return new { variant };
-});
-
-// dotnet run -- --verify ../../contracts/bucketing-vectors.json
-if (args is ["--verify", var path])
-{
-    using var doc = JsonDocument.Parse(File.ReadAllText(path));
-    var vectors = doc.RootElement.GetProperty("vectors").EnumerateArray().ToList();
-    foreach (var v in vectors)
-    {
-        var (exp, id) = (v.GetProperty("experiment_id").GetString()!, v.GetProperty("entity_id").GetString()!);
-        if (Bucketing.Murmur3($"{exp}:{id}") != v.GetProperty("hash").GetUInt32() || Bucketing.Bucket(exp, id) != v.GetProperty("bucket").GetInt32())
-            throw new InvalidOperationException($"mismatch: {v}");
-    }
-    Console.WriteLine($"dotnet: {vectors.Count} vectors ok");
-    if (url is not null)
-    {
-        await app.StartAsync();
-        app.Services.GetRequiredService<OrielClient>().Track(
-            new TrackedEvent("example_dotnet", "example", Properties: new Dictionary<string, object> { ["ok"] = true }));
-        await app.StopAsync();
-    }
-    return;
-}
 app.Run();
 
 record OrderRequest(

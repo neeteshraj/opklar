@@ -1,4 +1,4 @@
-"""The catalog service of the example shop: products, stock, and a pricing experiment.
+"""The catalog service of the example shop: products and stock.
 
 Products are cached in Redis. Traced with OpenTelemetry's zero-code instrumentation, which wraps FastAPI,
 the Redis client and the logging module:
@@ -12,12 +12,12 @@ import os
 import random
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from opentelemetry import trace
 from pydantic import BaseModel
 from redis import asyncio as aioredis
 
-from oriel import Oriel, bucket
+from oriel import Oriel
 
 log = logging.getLogger("catalog")
 log.setLevel(logging.INFO)
@@ -106,6 +106,7 @@ async def reserve(r: Reservation):
             raise HTTPException(503, "stock is busy; try again")
     if STOCK.get(r.product_id, 0) < r.quantity:
         log.warning("out of stock: %s", r.product_id)
+        app.state.oriel.track("out_of_stock", properties={"product_id": r.product_id, "quantity": r.quantity})
         raise HTTPException(409, "out of stock")
     STOCK[r.product_id] -= r.quantity
     await cache.delete(f"product:{r.product_id}")  # its stock changed
@@ -114,12 +115,3 @@ async def reserve(r: Reservation):
         log.info("restocked %s", r.product_id)
     return {"product_id": r.product_id, "left": STOCK[r.product_id]}
 
-
-@app.get("/pricing")
-async def pricing(anonymous_id: str, request: Request):
-    """An experiment: which price page this visitor sees, recorded as an exposure event."""
-    variant = "control" if bucket("exp_pricing_v2", anonymous_id) < 5000 else "variant_b"
-    request.app.state.oriel.track(
-        "$exposure", anonymous_id=anonymous_id, experiment_id="exp_pricing_v2", variant=variant
-    )
-    return {"variant": variant}

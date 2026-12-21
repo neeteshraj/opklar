@@ -39,7 +39,7 @@ export class CatalogRepository extends BaseRepository {
     return this.rows(
       `SELECT event_id, event_name, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS timestamp,
               formatDateTime(ingested_at, '%FT%T.%fZ', 'UTC') AS ingested_at,
-              user_id, anonymous_id, experiment_id, variant, properties
+              user_id, anonymous_id, properties
        FROM raw_events
        WHERE project_id = {project:String} AND timestamp > now() - INTERVAL 1 DAY
          ${event ? 'AND event_name = {event:String}' : ''}

@@ -62,7 +62,6 @@ function contentId(event: object, nanos: bigint): string {
  * Maps OTLP log records that are events (they have an event name) to Oriel events.
  *
  * - Name: `eventName`, or the `event.name` attribute used before that field existed.
- * - `feature_flag.evaluation` events become `$exposure`: key -> experiment_id, result.variant -> variant.
  * - user_id from `user.id`; anonymous_id from `anonymous.id`, else the `device.id` resource attribute.
  * - event_id from a UUID `event.id` attribute, else derived from the content.
  * - properties: resource attributes, then record attributes, then the body (a map is merged, anything else is `body`).
@@ -75,15 +74,13 @@ export function toEvents(request: ExportLogsRequest) {
     for (const sl of rl.scopeLogs ?? []) {
       for (const record of sl.logRecords ?? []) {
         const a = attributes(record.attributes)
-        let name = text(record.eventName) ?? text(a['event.name'])
+        const name = text(record.eventName) ?? text(a['event.name'])
         if (!name) {
           skipped.push('log record has no event name (eventName or the event.name attribute)')
           continue
         }
         const nanos = BigInt(record.timeUnixNano || 0) || BigInt(record.observedTimeUnixNano || 0)
         const body = value(record.body)
-        const flag = name === 'feature_flag.evaluation'
-        if (flag) name = '$exposure'
         const properties: Record<string, unknown> = {
           ...resource,
           ...a,
@@ -95,7 +92,6 @@ export function toEvents(request: ExportLogsRequest) {
           timestamp: new Date(Number(nanos / 1_000_000n)).toISOString(),
           user_id: text(a['user.id']),
           anonymous_id: text(a['anonymous.id']) ?? text(resource['device.id']),
-          ...(flag && { experiment_id: text(a['feature_flag.key']), variant: text(a['feature_flag.result.variant']) }),
           properties,
         }
         events.push({ event_id: UUID.test(String(a['event.id'])) ? a['event.id'] : contentId(event, nanos), ...event })

@@ -25,7 +25,6 @@ import { ViewController } from './modules/views/controller.ts'
 import { InfraController } from './modules/infra/controller.ts'
 import { ExternalController } from './modules/external/controller.ts'
 import { UsageController } from './modules/usage/controller.ts'
-import { ExperimentController } from './modules/experiments/controller.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
 import { MetricController } from './modules/metrics/controller.ts'
 import { TraceController } from './modules/traces/controller.ts'
@@ -37,7 +36,6 @@ const CONTROLLERS = [
   CatalogController,
   EventStatsController,
   AnalysisController,
-  ExperimentController,
   TraceController,
   LogsController,
   MetricController,

@@ -65,8 +65,8 @@ export function DashboardsPage() {
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
         {canEdit && (
-        <section aria-labelledby="templates" className="grid gap-2">
-          <h2 id="templates" className="text-[11px] font-medium tracking-wide text-faint uppercase">Start from a template</h2>
+        <section aria-label="Templates" className="grid gap-2">
+          <h2 className="text-[11px] font-medium tracking-wide text-faint uppercase">Start from a template</h2>
           <div className="grid gap-3 sm:grid-cols-3">
           {TEMPLATES.map((t) => (
             <button

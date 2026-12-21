@@ -1,15 +1,15 @@
 name: oriel
 
-# Local development and evaluation only: single nodes, default credentials, no TLS.
-# Telemetry export is off unless observability is on: make up OBSERVABILITY=1.
+# Local development and the tests: built from source, single nodes, default credentials, no TLS.
+# To run Oriel on a server, use deploy/ instead (published image, secrets in .env, an installer).
 # Oriel monitors itself: its services send their own traces and metrics to its own ingestion API, into
-# the "Oriel (this server)" project. OBSERVABILITY=1 sends them to the Collector (Grafana, Jaeger) instead.
+# the "Oriel (this server)" project.
 x-otel: &otel
-  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT:-http://ingestion-api:8080}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://ingestion-api:8080
   OTEL_EXPORTER_OTLP_HEADERS: x-api-key=oriel-self-ingest-key
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-  OTEL_TRACES_EXPORTER: ${OTEL_EXPORTER:-otlp}
-  OTEL_METRICS_EXPORTER: ${OTEL_EXPORTER:-otlp}
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
   OTEL_METRIC_EXPORT_INTERVAL: 5000
   OTEL_LOGS_EXPORTER: none
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
@@ -41,17 +41,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Turns on Redpanda's consumer lag metrics, which only Prometheus reads.
-  redpanda-init:
-    profiles: [observability]
-    image: redpandadata/redpanda:v26.3.2
-    depends_on: { redpanda: { condition: service_healthy } }
-    entrypoint: ["bash", "-euc"]
-    environment: { RPK_BROKERS: "redpanda:9092", RPK_ADMIN_HOSTS: "redpanda:9644" }
-    command:
-      - |
-        rpk cluster config set enable_consumer_group_metrics '["group","partition","consumer_lag"]'
-
   clickhouse:
     image: clickhouse/clickhouse-server:26.11
     environment:
@@ -71,7 +60,7 @@ services:
 
   redis:
     image: redis:8-alpine
-    # volatile-ttl: under memory pressure the 10-minute dedupe keys go first, then attribution; API keys never.
+    # volatile-ttl: under memory pressure the short-lived dedupe and rate-limit keys go first; accounts and API keys never.
     command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy volatile-ttl
     ports: ["127.0.0.1:${ORIEL_REDIS_PORT:-6379}:6379"]
     volumes: [redis:/data]
@@ -117,7 +106,6 @@ services:
       <<: *otel
       OTEL_SERVICE_NAME: stream-worker
       KAFKA_BROKERS: redpanda:9092
-      REDIS_URL: redis://redis:6379
       CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
     depends_on:
       setup: { condition: service_completed_successfully }
@@ -165,39 +153,6 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     ports: ["${ORIEL_MAIL_PORT:-8025}:8025"]
-
-  otel-collector:
-    profiles: [observability]
-    image: otel/opentelemetry-collector-contrib:0.167.0
-    volumes: ["./docker/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    restart: unless-stopped
-
-  jaeger:
-    profiles: [observability]
-    image: jaegertracing/jaeger:2.23.0
-    ports: ["127.0.0.1:16686:16686"]
-    restart: unless-stopped
-
-  prometheus:
-    profiles: [observability]
-    image: prom/prometheus:v3.17.0
-    depends_on: { redpanda-init: { condition: service_completed_successfully } }
-    volumes: ["./docker/prometheus:/etc/prometheus:ro"]
-    ports: ["127.0.0.1:9090:9090"]
-    restart: unless-stopped
-
-  grafana:
-    profiles: [observability]
-    image: grafana/grafana:13.4.0
-    environment:
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/oriel.json
-    volumes:
-      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./docker/grafana/dashboards:/dashboards:ro
-    ports: ["127.0.0.1:3000:3000"]
-    restart: unless-stopped
 
 volumes:
   redpanda:

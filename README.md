@@ -2,9 +2,9 @@
 
 # Oriel
 
-Open, self-hosted observability for any application. Oriel takes OpenTelemetry traces, log events and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
+Open, self-hosted observability for any application. Oriel takes OpenTelemetry traces, logs and metrics, Kubernetes and host data, and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
 
-![Clients and services send telemetry to the ingestion API, which queues it in Redpanda. The stream worker writes it to ClickHouse, and the query API and console read it.](docs/architecture.png)
+![Services, the OpenTelemetry Collector and apps send OTLP and product events to the ingestion API, which checks keys and limits in Redis and queues them in Redpanda. The stream worker batches them into ClickHouse, with retries and a dead-letter topic. The query API reads ClickHouse and Redis, serves the console, evaluates alerts and SLOs, and sends notifications.](docs/architecture.png)
 
 ## Quick start
 
@@ -26,7 +26,7 @@ Open the console at [localhost:8081](http://localhost:8081) and **create an acco
 
 **Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `ORIEL_PORT` (console and query API), `ORIEL_INGEST_PORT`, `ORIEL_GRPC_PORT`, `ORIEL_CLICKHOUSE_PORT`, `ORIEL_REDIS_PORT`, `ORIEL_KAFKA_PORT`, `ORIEL_MAIL_PORT`. The links Oriel shows and the tests follow them.
 
-With `make up OBSERVABILITY=1`, Oriel's own health is also exported: Grafana at [localhost:3000](http://localhost:3000), Jaeger at [localhost:16686](http://localhost:16686), Prometheus alerts at [localhost:9090/alerts](http://localhost:9090/alerts).
+Oriel watches itself: its services send their own traces and metrics into the **Oriel (this server)** project, which every local account can open. Alert emails are caught by Mailpit at [localhost:8025](http://localhost:8025).
 
 ## Send telemetry
 
@@ -79,18 +79,9 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email with a role: viewer, editor, admin, or one you define by ticking the scopes it allows. Each invitation is a one-use link for that address. New accounts confirm their email address, and forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
-**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: every account can open the `oriel-self` project with its own services' traces and metrics.
+**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: the `oriel-self` project holds its own services' traces and metrics, open to the first account (every account, locally).
 
 Every view's state lives in the URL, so any view can be bookmarked or shared.
-
-## Experiments (optional module)
-
-**Attribution.** When you show someone a variant, send a `$exposure` event with `experiment_id` and `variant`. Everything the person does later counts towards that experiment, in any session. `$identify`, with both ids, links an anonymous visitor to a user, so a pre-login exposure is credited with a post-login purchase. The first variant a person sees is the one that counts.
-
-**Results.** `/v1/experiments/{id}/results?metric=purchase` gives, for each variant, unique visitors, unique converters, rate, lift over control, 95% confidence interval and p-value (chi-squared). `sample_ratio.mismatch` warns when traffic does not match the configured split. Pass the split if it is not equal: `&split=control:90,variant_b:10`.
-
-**Choosing variants.** Clients hash `experiment_id:entity_id` into 10,000 buckets and need no network call. [60 test vectors](contracts/bucketing-vectors.json) keep every language in agreement.
-
 
 ## Roadmap
 
@@ -98,7 +89,7 @@ Oriel aims to cover everything an observability platform should, then go further
 
 | | |
 |---|---|
-| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards over metrics, traces, logs and exceptions, alerts on all four (thresholds, anomalies, new exceptions and regressions; to email, Slack and webhooks), exceptions grouped by cause with the service where each failure started, product events, funnels, retention, experiments |
+| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards over metrics, traces, logs and exceptions, alerts on all four (thresholds, anomalies, new exceptions and regressions; to email, Slack and webhooks), exceptions grouped by cause with the service where each failure started, Kubernetes and hosts, product events, funnels, retention |
 | **Next** | Source maps for minified stacks; dashboard variables; alert silencing and on-call routing |
 | **Beyond** | One user's or device's timeline across events, requests, logs and errors; funnel drop-off linked to the errors and slow requests behind it; the users and actions an incident affected |
 
@@ -178,7 +169,7 @@ Measured on an Apple M5 Pro (Docker: 15 CPUs, 7.7 GiB), with k6 on the same mach
 
 Latency is the time to acknowledge a batch of 50 events. Every batch is written to all Kafka replicas before it is acknowledged. After the load stops, storage catches up in 4 seconds. Draining a backlog, the worker stores about 50,000 events/s.
 
-**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic, and the three matching alerts fired.
+**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic. The test also checks that Oriel's own metrics (the `oriel-self` project) recorded the retried inserts, the dead letters and Redis failing open, which is what an alert rule on them watches.
 
 The p99 needs a quiet machine. With a large build running at the same time, it rose to seconds.
 
@@ -188,20 +179,19 @@ The p99 needs a quiet machine. With a large build running at the same time, it r
 |---|---|
 | `make test` | Lint, types, unit tests |
 | `make e2e` | The running stack, from request to result, and every console page in headless Chrome |
-| `make vectors` | All five clients against the bucketing vectors |
 | `make bench` / `make burst` | Sustained load / a spike past the rate limit (needs [k6](https://k6.io)) |
-| `make chaos` | No lost events under failure, and alerts that fire |
+| `make chaos` | No lost events under failure, and each failure visible in Oriel's own metrics |
 | `make helm-test` | The Helm chart, installed on a throwaway Kubernetes cluster |
 
 ## Before production
 
-The compose file is for development. For real use you need:
+The root `docker-compose.yml` is for development: default passwords, open sign-up, fixed test keys. For real use, start from [deploy/](deploy) (above) or the Helm chart, and also plan for:
 
-- **TLS** in front of both APIs. They speak plain HTTP and plaintext gRPC.
-- **Your own keys.** Delete the `dev-*` keys and create new ones with `make api-key SCOPE=ingest KEY=… PROJECT=…` (and `SCOPE=query`). Ingest keys can ship in apps; query keys must stay private.
+- **TLS** in front of the console and both ingestion ports. They speak plain HTTP and plaintext gRPC.
+- **Keys.** Each project's keys are made and revoked in Settings. Ingest keys can ship in apps; query keys must stay private.
 - **Replication.** Redpanda runs as one broker without fsync, so a host crash can lose acknowledged events. See [ADR 002](docs/adr/002-redpanda-vs-kafka.md).
-- **Persistent Redis.** It holds API keys and 90 days of attribution.
-- **A retention policy.** Nothing deletes events from ClickHouse.
+- **Backups** of ClickHouse (telemetry, dashboards, alert rules, SLOs and saved views) and Redis (accounts, sessions, projects and keys).
+- **Retention.** Traces, logs and exceptions are kept 15 days, metrics 30, alert history 90. Product events are kept until you delete them.
 
 Design decisions are recorded in [docs/adr](docs/adr), including how the console is built and served ([005](docs/adr/005-built-in-console.md)).
 

@@ -1,38 +1,10 @@
-// Uses only web standard APIs: works in Node 20+, Next.js edge, Deno, Bun and browsers.
-
-/** MurmurHash3_x86_32 with seed 0, over UTF-8. */
-export function murmur3(text: string): number {
-  const bytes = new TextEncoder().encode(text)
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
-  const tail = bytes.length & ~3
-  const mix = (k: number) => {
-    k = Math.imul(k, 0xcc9e2d51)
-    return Math.imul((k << 15) | (k >>> 17), 0x1b873593)
-  }
-  let h = 0
-  for (let i = 0; i < tail; i += 4) {
-    h ^= mix(view.getUint32(i, true))
-    h = (h << 13) | (h >>> 19)
-    h = (Math.imul(h, 5) + 0xe6546b64) | 0
-  }
-  let k = 0
-  for (let i = bytes.length - 1; i >= tail; i--) k = (k << 8) | bytes[i]!
-  if (bytes.length > tail) h ^= mix(k)
-  h ^= bytes.length
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
-  return (h ^ (h >>> 16)) >>> 0
-}
-
-/** Stable bucket 0..9999. For a 50/50 test: bucket(...) < 5000 ? 'control' : 'variant_b' */
-export const bucket = (experimentId: string, entityId: string) => murmur3(`${experimentId}:${entityId}`) % 10000
+// A small client for Oriel's product event API. Uses only web standard APIs: works in Node 20+,
+// Next.js edge, Deno, Bun and browsers.
 
 export type Event = {
   event_name: string
   anonymous_id?: string
   user_id?: string
-  experiment_id?: string
-  variant?: string
   properties?: Record<string, unknown>
 }
 

@@ -30,7 +30,6 @@ async function read(path: string) {
   const res = await fetch(`${QUERY_URL}${path}`, { headers: { 'x-api-key': 'test-query-key' } })
   return { status: res.status, body: (await res.json()) as any }
 }
-const results = (experiment: string, query: string) => read(`/v1/experiments/${experiment}/results?${query}`)
 async function sql(query: string): Promise<string> {
   const res = await fetch(`${CLICKHOUSE_URL}/`, {
     method: 'POST', body: query, headers: { 'x-clickhouse-user': 'oriel', 'x-clickhouse-key': 'oriel' },
@@ -69,8 +68,8 @@ test('rejects bad keys, envelopes and compressed bodies', async () => {
   assert.equal((await post(null, { 'content-encoding': 'gzip' }, Buffer.from('not gzip'))).status, 400)
   const bomb = gzipSync(Buffer.alloc(20 * 1024 * 1024, ' '))
   assert.equal((await post(null, { 'content-encoding': 'gzip' }, bomb)).status, 413)
-  assert.equal((await results('x', 'metric=m&typo=1')).status, 400)
-  assert.equal((await fetch(`${QUERY_URL}/v1/experiments`, { headers: { 'x-api-key': 'test-ingest-key' } })).status, 401)
+  // An ingest key sends; it never reads.
+  assert.equal((await fetch(`${QUERY_URL}/v1/events`, { headers: { 'x-api-key': 'test-ingest-key' } })).status, 401)
 })
 
 test('gzip batch: good events stored, bad ones reported by index, duplicates dropped', async () => {
@@ -83,7 +82,7 @@ test('gzip batch: good events stored, bad ones reported by index, duplicates dro
     event('x', { project_id: 'other' }),
     event('x', { timestamp: '1999-01-01T00:00:00Z' }),
     event('$identify'),
-    event('x', { experiment_id: 'no-variant' }),
+    event('x', { experiment_id: 'gone' }),
     null,
   ]
   const body = batch(events)
@@ -107,13 +106,12 @@ test('two same-named events by one person on one day are both kept', async () =>
   })
 })
 
-test('works without people or experiments: service events, aggregated by property', async () => {
+test('service events without people, aggregated by property', async () => {
   const name = `job_${run}`
   const job = (region: string, ms: unknown, minute: number) =>
     event(name, { anonymous_id: undefined, timestamp: `${new Date().toISOString().slice(0, 14)}0${minute}:00Z`, properties: { region, ms, ok: true } })
   const sent = await post(batch([job('eu', 10, 1), job('eu', 30, 2), job('us', 100, 2), job('us', 'n/a', 2), event(name, { anonymous_id: undefined })]))
   assert.equal(sent.body.accepted, 5)
-  assert.equal((await post(batch([event('x', { anonymous_id: undefined, experiment_id: 'e', variant: 'v' })]))).status, 400)
   // A fixed future end: the timestamps above may be a few minutes ahead of now.
   const to = new Date(Date.now() + 3_600_000).toISOString()
   const stats = async (q: string) => (await read(`/v1/events/stats?event_name=${name}&to=${to}&${q}`)).body.rows
@@ -153,30 +151,6 @@ test('gRPC stores exactly what REST stores', async () => {
     assert.deepEqual(JSON.parse(row.properties), { n: 1.5, zero: 0, no: false, empty: '', list: ['a', null] })
     assert.equal(Number(row.t), now)
   })
-})
-
-test('anonymous exposure -> login -> purchase in another session is attributed, once per person', async () => {
-  const exp = `exp_${run}`
-  const people = ['control', 'control', 'variant_b', 'variant_b'].map((variant, i) => ({ variant, anon: `a${i}_${run}`, user: `u${i}_${run}` }))
-  await post(batch([
-    ...people.map((p) => event('$exposure', { anonymous_id: p.anon, experiment_id: exp, variant: p.variant })),
-    ...people.map((p) => event('$identify', { anonymous_id: p.anon, user_id: p.user })),
-  ]))
-  await eventually(async () => assert.equal((await results(exp, 'metric=purchase')).status, 200))
-  // Server-side purchases: no anonymous_id and no experiment fields. u2 buys twice, u1 is re-exposed to the other arm.
-  const buy = (i: number) => event('purchase', { anonymous_id: undefined, user_id: people[i]!.user })
-  await post(batch([buy(0), buy(2), buy(2), buy(3), event('$exposure', { anonymous_id: undefined, user_id: people[1]!.user, experiment_id: exp, variant: 'variant_b' })]))
-  await eventually(async () => {
-    const { body } = await results(exp, 'metric=purchase&split=control:50,variant_b:50')
-    assert.deepEqual(body.variants.map((v: any) => [v.variant, v.visitors, v.conversions]), [['control', 2, 1], ['variant_b', 2, 2]])
-    assert.equal(body.variants[1].vs_control.relative_lift, 1)
-    assert.equal(body.sample_ratio.mismatch, false)
-  })
-  const { experiments } = (await read('/v1/experiments')).body
-  assert.equal(experiments.find((e: any) => e.experiment_id === exp).visitors, 4)
-  assert.match(experiments[0].last_seen, /^\d{4}-\d\d-\d\dT\d\d:00:00Z$/)
-  assert.equal((await results(exp, 'metric=purchase&control=nope')).status, 400)
-  assert.equal((await results('missing', 'metric=purchase')).status, 404)
 })
 
 test('poison on the topic is dead-lettered and can be listed; later events still flow', async () => {

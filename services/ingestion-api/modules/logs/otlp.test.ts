@@ -26,7 +26,7 @@ const request = {
   }],
 }
 
-test('maps OTLP events, turns flag evaluations into exposures, skips plain logs', () => {
+test('maps OTLP events, keeps a flag evaluation as an event with its attributes, skips plain logs', () => {
   const { events, skipped } = toEvents(request)
   assert.equal(skipped.length, 1)
   const [paid, flag] = events as any[]
@@ -34,7 +34,8 @@ test('maps OTLP events, turns flag evaluations into exposures, skips plain logs'
   assert.equal(paid.timestamp, new Date(Number(now / 1_000_000n)).toISOString())
   assert.deepEqual([paid.user_id, paid.anonymous_id], ['u1', 'dev_1'])
   assert.deepEqual(paid.properties, { 'service.name': 'billing', 'device.id': 'dev_1', amount: 149.5, seats: 3, plan: 'pro' })
-  assert.deepEqual([flag.event_name, flag.experiment_id, flag.variant, flag.event_id], ['$exposure', 'new_checkout', 'on', '0d6f1b3e-6c0a-4c56-9f2e-6b8c1f9d7a11'])
+  assert.deepEqual([flag.event_name, flag.event_id], ['feature_flag.evaluation', '0d6f1b3e-6c0a-4c56-9f2e-6b8c1f9d7a11'])
+  assert.deepEqual([flag.properties['feature_flag.key'], flag.properties['feature_flag.result.variant']], ['new_checkout', 'on'])
   assert.equal(flag.properties.body, 'evaluated')
 })
 

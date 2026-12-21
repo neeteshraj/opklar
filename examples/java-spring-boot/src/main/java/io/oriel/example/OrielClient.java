@@ -30,7 +30,7 @@ public final class OrielClient implements AutoCloseable {
     sender = Thread.ofVirtual().name("oriel").start(this::run);
   }
 
-  /** Never blocks. Fields: anonymous_id, user_id, experiment_id, variant, properties. */
+  /** Never blocks. Fields: anonymous_id, user_id, properties. */
   public void track(String eventName, Map<String, Object> fields) {
     var event = new HashMap<>(fields);
     event.put("event_id", UUID.randomUUID());

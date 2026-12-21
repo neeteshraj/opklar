@@ -14,6 +14,6 @@ The client is `@confluentinc/kafka-javascript` (librdkafka). KafkaJS is no longe
 
 ## Consequences
 
-- Any Kafka-compatible broker works: change `KAFKA_BROKERS`. The consumer lag and DLQ alerts use Redpanda's metric names and would need renaming.
+- Any Kafka-compatible broker works: change `KAFKA_BROKERS`.
 - Redpanda is licensed under the BSL, not an OSI-approved licence. That is fine for self-hosting, but not for reselling it as a service.
 - Compose runs one broker in `dev-container` mode, which skips fsync. **Acknowledged events can be lost if the host crashes.** Production needs three brokers, replication factor 3 and production mode.

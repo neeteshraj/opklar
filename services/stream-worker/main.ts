@@ -1,9 +1,8 @@
 import { env, kafkaLogger, log, onShutdown } from '../shared/runtime.ts'
 import { createClient } from '@clickhouse/client'
 import { KafkaJS } from '@confluentinc/kafka-javascript'
-import { Redis } from 'ioredis'
 import { Container } from '../shared/di.ts'
-import { DB, PRODUCER, REDIS } from '../shared/tokens.ts'
+import { DB, PRODUCER } from '../shared/tokens.ts'
 import { startConsumers } from './lib/consumer.ts'
 import { EventConsumer } from './modules/events/consumer.ts'
 import { LogConsumer } from './modules/logs/consumer.ts'
@@ -12,9 +11,6 @@ import { SpanConsumer } from './modules/spans/consumer.ts'
 
 /** Every signal's consumer: each subscribes to its topic and its retry topic. */
 const CONSUMERS = [EventConsumer, SpanConsumer, LogConsumer, MetricConsumer]
-
-const redis = new Redis(env('REDIS_URL'), { maxRetriesPerRequest: 2, commandTimeout: 5000 })
-redis.on('error', (err) => log.warn({ err: err.message }, 'redis unavailable'))
 
 const clickhouse = createClient({
   url: env('CLICKHOUSE_URL'),
@@ -34,7 +30,7 @@ const producer = kafka.producer({
 })
 await producer.connect()
 
-const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(PRODUCER, producer)
+const container = new Container().provide(DB, clickhouse).provide(PRODUCER, producer)
 const consumers = await startConsumers(kafka, container, CONSUMERS, { batchRows: 1000, batchWaitMs: 500, partitions: 6 })
 log.info('stream worker started')
 
@@ -43,5 +39,4 @@ onShutdown(async () => {
   await Promise.all(consumers.map((c) => c.disconnect()))
   await producer.disconnect()
   await clickhouse.close()
-  redis.disconnect()
 })

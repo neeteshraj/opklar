@@ -27,16 +27,11 @@ const fields = z.strictObject({
   project_id: id.optional(),
   anonymous_id: id.optional(),
   user_id: id.optional(),
-  experiment_id: id.optional(),
-  variant: id.optional(),
   properties: z.record(z.string(), z.json()).optional(),
 })
 
 function crossFieldRules(e: z.infer<typeof fields>, ctx: z.RefinementCtx) {
   const fail = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message })
-  if (!e.experiment_id !== !e.variant) fail('variant', 'experiment_id and variant must be sent together')
-  if (e.experiment_id && !e.user_id && !e.anonymous_id) fail('anonymous_id', 'experiments need anonymous_id or user_id')
-  if (e.event_name === '$exposure' && !e.experiment_id) fail('experiment_id', 'required for $exposure')
   if (e.event_name === '$identify' && !(e.user_id && e.anonymous_id)) {
     fail('user_id', '$identify requires both anonymous_id and user_id')
   }

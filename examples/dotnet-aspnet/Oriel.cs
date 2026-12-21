@@ -1,43 +1,13 @@
-using System.Buffers.Binary;
 using System.Net;
-using System.Numerics;
-using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
 namespace Oriel;
 
-public static class Bucketing
-{
-    /// <summary>MurmurHash3_x86_32 with seed 0, over UTF-8.</summary>
-    public static uint Murmur3(string text)
-    {
-        static uint Mix(uint k) => BitOperations.RotateLeft(k * 0xcc9e2d51, 15) * 0x1b873593;
-
-        ReadOnlySpan<byte> data = Encoding.UTF8.GetBytes(text);
-        var length = (uint)data.Length;
-        uint h = 0;
-        for (; data.Length >= 4; data = data[4..])
-            h = BitOperations.RotateLeft(h ^ Mix(BinaryPrimitives.ReadUInt32LittleEndian(data)), 13) * 5 + 0xe6546b64;
-        uint k = 0;
-        for (var i = data.Length - 1; i >= 0; i--) k = (k << 8) | data[i];
-        h ^= Mix(k);
-        h ^= length;
-        h = (h ^ (h >> 16)) * 0x85ebca6b;
-        h = (h ^ (h >> 13)) * 0xc2b2ae35;
-        return h ^ (h >> 16);
-    }
-
-    /// <summary>Stable bucket 0..9999. For a 50/50 test: below 5000 is control.</summary>
-    public static int Bucket(string experimentId, string entityId) => (int)(Murmur3($"{experimentId}:{entityId}") % 10_000);
-}
-
 public sealed record TrackedEvent(
     [property: JsonPropertyName("event_name")] string EventName,
     [property: JsonPropertyName("anonymous_id")] string? AnonymousId = null,
     [property: JsonPropertyName("user_id")] string? UserId = null,
-    [property: JsonPropertyName("experiment_id")] string? ExperimentId = null,
-    [property: JsonPropertyName("variant")] string? Variant = null,
     [property: JsonPropertyName("properties")] IReadOnlyDictionary<string, object>? Properties = null)
 {
     [JsonPropertyName("event_id")] public Guid EventId { get; } = Guid.NewGuid();
