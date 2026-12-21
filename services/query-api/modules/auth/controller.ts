@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody, avatarBody, profileBody } from './schema.ts'
+import { challengeBody, codeBody, confirmBody, acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody, avatarBody, profileBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -32,10 +32,48 @@ export class AuthController extends BaseController<AuthService> {
 
   @Post('/signin')
   async signin(req: FastifyRequest, reply: FastifyReply) {
-    const { token, user } = await this.service.signin(this.parse(signinBody, req.body), req.ip, req.headers['user-agent'] ?? '')
+    const result = await this.service.signin(this.parse(signinBody, req.body), req.ip, req.headers['user-agent'] ?? '')
+    actedAs(req, result.user)
+    // Two-factor sign-in: no session yet, only the challenge the code is sent back with.
+    if (result.challenge) return { two_factor: true, challenge: result.challenge }
+    reply.header('set-cookie', this.service.cookie(result.token!))
+    return { user: result.user, projects: await this.service.projects(result.user.id) }
+  }
+
+  @Post('/signin/code')
+  async signinCode(req: FastifyRequest, reply: FastifyReply) {
+    const { challenge, code } = this.parse(challengeBody, req.body)
+    const { token, user } = await this.service.signinCode(challenge, code, req.ip, req.headers['user-agent'] ?? '')
     actedAs(req, user)
     reply.header('set-cookie', this.service.cookie(token))
     return { user, projects: await this.service.projects(user.id) }
+  }
+
+  @Get('/me/2fa')
+  async twoFactor(req: FastifyRequest) {
+    return this.service.twoFactor(await this.signedIn(req))
+  }
+
+  @Post('/me/2fa/setup')
+  async startTwoFactor(req: FastifyRequest) {
+    return this.service.startTwoFactor(await this.signedIn(req))
+  }
+
+  @Post('/me/2fa/enable')
+  async enableTwoFactor(req: FastifyRequest) {
+    return this.service.enableTwoFactor(await this.signedIn(req), this.parse(codeBody, req.body).code)
+  }
+
+  @Post('/me/2fa/disable', { status: 204 })
+  async disableTwoFactor(req: FastifyRequest) {
+    const { password, code } = this.parse(confirmBody, req.body)
+    await this.service.disableTwoFactor(await this.signedIn(req), password, code)
+  }
+
+  @Post('/me/2fa/recovery')
+  async newRecoveryCodes(req: FastifyRequest) {
+    const { password, code } = this.parse(confirmBody, req.body)
+    return this.service.newRecoveryCodes(await this.signedIn(req), password, code)
   }
 
   @Post('/signout', { status: 204 })

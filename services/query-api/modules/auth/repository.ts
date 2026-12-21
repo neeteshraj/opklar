@@ -12,6 +12,8 @@ import { REDIS } from '../../../shared/tokens.ts'
 import type { Invite, KeyInfo, Project, Role, RoleDef, User } from './schema.ts'
 
 /** A signed-in browser: whose, since when, what it is, and when it was last used. */
+/** A user as kept: never returned as it is (see AuthService.public). */
+export type StoredUser = User & { password: string; verified_at?: string; totp?: string; totp_step?: string; totp_since?: string; totp_pending?: string }
 export type Session = { user: string; created_at: string; user_agent?: string; last_seen?: string }
 
 @Repository(REDIS)
@@ -39,9 +41,9 @@ export class AccountRepository {
     // The first account owns the server: it alone sets server-wide things such as retention.
     if ((await this.redis.incr('users:count')) === 1) await this.redis.set('server:owner', user.id, 'NX')
   }
-  async user(id: string): Promise<(User & { password: string; verified_at?: string }) | null> {
+  async user(id: string): Promise<StoredUser | null> {
     const u = await this.redis.hgetall(`user:${id}`)
-    return u.id ? (u as unknown as User & { password: string; verified_at?: string }) : null
+    return u.id ? (u as unknown as StoredUser) : null
   }
   setVerified(id: string) {
     return this.redis.hset(`user:${id}`, 'verified_at', new Date().toISOString())
@@ -170,12 +172,49 @@ export class AccountRepository {
 
   // ---------- emailed links: {kind}:{sha256(token)} -> user id, with TTL (reset:, verify:) ----------
 
-  async createLink(kind: 'reset' | 'verify', digest: string, userId: string, ttlSeconds: number) {
+  async createLink(kind: 'reset' | 'verify' | 'mfa', digest: string, userId: string, ttlSeconds: number) {
     await this.redis.set(`${kind}:${digest}`, userId, 'EX', ttlSeconds)
   }
   /** The user a link is for, using it up: a second use finds nothing. */
-  takeLink(kind: 'reset' | 'verify', digest: string) {
+  takeLink(kind: 'reset' | 'verify' | 'mfa', digest: string) {
     return this.redis.getdel(`${kind}:${digest}`)
+  }
+  /** The user a link is for, leaving it in place (a wrong code may be retried). */
+  peekLink(kind: 'mfa', digest: string) {
+    return this.redis.get(`${kind}:${digest}`)
+  }
+
+  // ---------- two-factor sign-in: fields on the user hash, and a set of hashed recovery codes ----------
+
+  /** The secret being set up, until a first code confirms it. */
+  setPendingTotp(id: string, secret: string) {
+    return this.redis.hset(`user:${id}`, 'totp_pending', secret)
+  }
+  async enableTotp(id: string, secret: string, step: number, recovery: string[]) {
+    await this.redis
+      .multi()
+      .hset(`user:${id}`, { totp: secret, totp_step: String(step), totp_since: new Date().toISOString() })
+      .hdel(`user:${id}`, 'totp_pending')
+      .del(`user:${id}:recovery`)
+      .sadd(`user:${id}:recovery`, ...recovery)
+      .exec()
+  }
+  async disableTotp(id: string) {
+    await this.redis.multi().hdel(`user:${id}`, 'totp', 'totp_step', 'totp_since', 'totp_pending').del(`user:${id}:recovery`).exec()
+  }
+  /** The last step used, so a code is good once. */
+  setTotpStep(id: string, step: number) {
+    return this.redis.hset(`user:${id}`, 'totp_step', String(step))
+  }
+  async replaceRecovery(id: string, digests: string[]) {
+    await this.redis.multi().del(`user:${id}:recovery`).sadd(`user:${id}:recovery`, ...digests).exec()
+  }
+  /** Uses up a recovery code: true the first time only. */
+  async takeRecovery(id: string, digest: string) {
+    return (await this.redis.srem(`user:${id}:recovery`, digest)) === 1
+  }
+  recoveryLeft(id: string) {
+    return this.redis.scard(`user:${id}:recovery`)
   }
 
   // ---------- invitations ----------

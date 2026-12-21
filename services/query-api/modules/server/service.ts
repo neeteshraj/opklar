@@ -56,6 +56,8 @@ export class ServerService extends BaseService<ServerRepository> {
   /** Audit and sign-out settings: the owner's alone, like retention, since they cover every project. */
   async updateSecurity(userId: string | undefined, next: Security) {
     if (!userId || userId !== (await this.repo.owner())) throw fail(403, "only this server's owner (its first account) can change security settings")
+    // Requiring it while the owner has it off would lock the owner out of this very setting.
+    if (next.require_2fa && !(await this.repo.hasTwoFactor(userId))) throw fail(400, 'turn on two-factor sign-in for your own account first (Settings, Account)')
     await this.repo.saveSecurity(next)
     setSecurityCache(next)
     log.info(next, 'security settings changed')

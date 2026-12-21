@@ -18,6 +18,7 @@ import { SourceMaps } from '@/components/source-maps'
 import { Avatar } from '@/components/avatar'
 import { RetentionSettings } from '@/components/retention'
 import { AuditLog, SecuritySettings } from '@/components/audit'
+import { TwoFactor } from '@/components/two-factor'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
@@ -744,6 +745,7 @@ function Projects() {
 }
 
 function AccountSection() {
+  const required2fa = useQuery({ queryKey: ['auth-config'], queryFn: () => api<{ require_2fa?: boolean }>('/v1/auth/config') }).data?.require_2fa
   const account = useAccount()
   const queryClient = useQueryClient()
   const user = account.data?.user
@@ -836,6 +838,8 @@ function AccountSection() {
           <Button type="submit" size="sm" variant="outline" className="h-8 w-fit" disabled={!current || next.length < 12}>Change password</Button>
         </form>
       </Panel>
+
+      <TwoFactor required={!!required2fa} />
 
       <Panel
         title="Where you are signed in"

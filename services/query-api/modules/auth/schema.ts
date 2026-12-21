@@ -76,13 +76,18 @@ const emailed = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'not a link this server 
 export const resetBody = z.strictObject({ token: emailed, password })
 export const verifyBody = z.strictObject({ token: emailed })
 export const signinBody = z.strictObject({ email, password: z.string().min(1).max(256) })
+// A code from an authenticator app (6 digits) or a recovery code (xxxxx-xxxxx).
+const code = z.string().trim().min(6).max(16)
+export const challengeBody = z.strictObject({ challenge: z.string().regex(/^[A-Za-z0-9_-]{40,64}$/), code })
+export const codeBody = z.strictObject({ code })
+export const confirmBody = z.strictObject({ password: z.string().min(1).max(256), code: code.optional() })
 export const passwordBody = z.strictObject({ current: z.string().min(1).max(256), next: password })
 export const keyBody = z.strictObject({ name: name, scope: z.enum(['ingest', 'query']) })
 export const projectBody = z.strictObject({ name })
 
 /** verified: the address is confirmed, or this server cannot send email so nothing can be confirmed. */
 /** A person. `avatar` is the version of their picture, when they have one: it changes with each upload. */
-export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string }
+export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean }
 /** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 /** An invitation to join a project, for one email address. */

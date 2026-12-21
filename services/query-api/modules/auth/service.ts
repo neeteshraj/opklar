@@ -5,13 +5,14 @@
 // Sign-in: one answer and about one duration for a wrong password, an unknown email and a locked account,
 // so nobody can learn which addresses have accounts; failures per address and attempts per IP are limited.
 // API keys: 24 random bytes, shown once; only their SHA-256 is stored, as with every other key.
-import { expired } from '../../lib/security.ts'
+import { expired, security } from '../../lib/security.ts'
+import { newSecret, otpauthUri, recoveryCodes, verify as verifyTotp } from '../../lib/totp.ts'
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
-import { AccountRepository } from './repository.ts'
+import { AccountRepository, type StoredUser } from './repository.ts'
 import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Preferences, preferenceFields, type Project, type Role, type RoleDef, SCOPES, type Scope, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
@@ -19,6 +20,7 @@ const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
 const MAX_FAILURES = 5
 const LOCK_SECONDS = 15 * 60
 const MAX_KEYS = 50
+const MFA_TTL = 5 * 60
 const INVITE_TTL = 7 * 86_400
 const MAX_INVITES = 50
 const MAX_ROLES = 20
@@ -81,7 +83,7 @@ export class AuthService {
 
   async settings() {
     const signup = this.config.signup === 'open' || (this.config.signup === 'first' && (await this.repo.userCount()) === 0)
-    return { signup, password_reset: this.canMail, email_verification: this.canMail, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
+    return { signup, password_reset: this.canMail, email_verification: this.canMail, require_2fa: security().require_2fa, ingest_url: this.config.ingestUrl, grpc_url: this.config.grpcUrl }
   }
 
   /** Resets and confirmations need a way to reach people, and a known address to send them back to. */
@@ -135,8 +137,102 @@ export class AuthService {
       throw fail(401, 'email or password is incorrect')
     }
     await this.repo.clear(failures)
+    // The password was right; with two-factor sign-in on, a code is needed too, against a short-lived challenge.
+    if (user.totp) {
+      const challenge = randomBytes(32).toString('base64url')
+      await this.repo.createLink('mfa', sha256(challenge), user.id, MFA_TTL)
+      return { user: this.public(user), challenge }
+    }
     // Always a new session: a token planted before sign-in is never upgraded (no session fixation).
     return { user: this.public(user), token: await this.startSession(user.id, userAgent) }
+  }
+
+  /** The second step of signing in: a code from the authenticator, or a recovery code. */
+  async signinCode(challenge: string, code: string, ip: string, userAgent = '') {
+    if ((await this.repo.hit(`signin:ip:${ip}`, 60)) > this.config.limits.signinsPerMinute) throw fail(429, 'too many sign-in attempts from this address; wait a minute')
+    const digest = sha256(challenge)
+    const userId = await this.repo.peekLink('mfa', digest)
+    if (!userId) throw fail(400, 'this sign-in has expired; enter your password again')
+    // Five tries per challenge, and ten a quarter-hour per person, however many challenges a password makes.
+    if ((await this.repo.hit(`mfa:${digest}`, MFA_TTL)) > 5) {
+      await this.repo.takeLink('mfa', digest)
+      throw fail(429, 'too many wrong codes; enter your password again')
+    }
+    if ((await this.repo.count(`mfa:fail:${userId}`)) >= 10) throw fail(429, 'too many wrong codes for this account; try again in 15 minutes')
+    const user = await this.repo.user(userId)
+    if (!user?.totp || !(await this.secondFactor(user, code))) {
+      await this.repo.hit(`mfa:fail:${userId}`, LOCK_SECONDS)
+      throw fail(401, 'that code is not right')
+    }
+    await this.repo.takeLink('mfa', digest)
+    await this.repo.clear(`mfa:fail:${userId}`)
+    return { user: this.public(user), token: await this.startSession(user.id, userAgent) }
+  }
+
+  /** Checks a code against the user's authenticator, or uses up one recovery code. */
+  private async secondFactor(user: StoredUser, raw: string) {
+    const code = raw.replace(/\s/g, '').toLowerCase()
+    if (/^\d{6}$/.test(code)) {
+      const step = verifyTotp(user.totp!, code, Date.now(), Number(user.totp_step ?? -1))
+      if (step === null) return false
+      await this.repo.setTotpStep(user.id, step)
+      return true
+    }
+    const m = /^([a-z2-9]{5})-?([a-z2-9]{5})$/.exec(code)
+    return !!m && (await this.repo.takeRecovery(user.id, sha256(`${m[1]}-${m[2]}`)))
+  }
+
+  // ---------- two-factor sign-in: setting it up and turning it off ----------
+
+  async twoFactor(identity: Identity) {
+    const user = await this.repo.user(identity.user.id)
+    return { enabled: !!user?.totp, since: user?.totp_since ?? null, recovery_left: user?.totp ? await this.repo.recoveryLeft(identity.user.id) : 0 }
+  }
+
+  /** A new secret for the authenticator app; it counts once a first code from the app confirms it. */
+  async startTwoFactor(identity: Identity) {
+    const user = await this.repo.user(identity.user.id)
+    if (user?.totp) throw fail(409, 'two-factor sign-in is already on')
+    const secret = newSecret()
+    await this.repo.setPendingTotp(identity.user.id, secret)
+    return { secret, uri: otpauthUri(secret, identity.user.email, 'Oriel') }
+  }
+
+  /** Turns it on with a first code, and answers with the recovery codes: shown this once, kept only as hashes. */
+  async enableTwoFactor(identity: Identity, code: string) {
+    const user = await this.repo.user(identity.user.id)
+    if (!user?.totp_pending) throw fail(400, 'start the setup first')
+    const step = verifyTotp(user.totp_pending, code.replace(/\s/g, ''))
+    if (step === null) throw fail(400, 'that code is not right: check the phone’s clock, and use the newest code')
+    const recovery = recoveryCodes()
+    await this.repo.enableTotp(user.id, user.totp_pending, step, recovery.map(sha256))
+    log.info({ user: user.id }, 'two-factor sign-in turned on')
+    return { recovery }
+  }
+
+  /** Turns it off: the password and a current code (or a recovery code), unless the server requires it. */
+  async disableTwoFactor(identity: Identity, password: string, code: string | undefined) {
+    if (security().require_2fa) throw fail(403, 'this server requires two-factor sign-in for everyone')
+    const user = await this.confirm(identity, password, code)
+    await this.repo.disableTotp(user.id)
+    log.info({ user: user.id }, 'two-factor sign-in turned off')
+  }
+
+  /** New recovery codes, the old ones no longer working. */
+  async newRecoveryCodes(identity: Identity, password: string, code: string | undefined) {
+    const user = await this.confirm(identity, password, code)
+    if (!user.totp) throw fail(400, 'two-factor sign-in is off')
+    const recovery = recoveryCodes()
+    await this.repo.replaceRecovery(user.id, recovery.map(sha256))
+    return { recovery }
+  }
+
+  /** The person themselves, again: their password, and a code when two-factor sign-in is on. */
+  private async confirm(identity: Identity, password: string, code: string | undefined) {
+    const user = await this.repo.user(identity.user.id)
+    if (!user || !(await verifyPassword(password, user.password))) throw fail(403, 'password is incorrect')
+    if (user.totp && !(code && (await this.secondFactor(user, code)))) throw fail(403, 'enter a current code from your authenticator, or a recovery code')
+    return user
   }
 
   /** The signed-in user for a session token, or null. */
@@ -530,7 +626,7 @@ export class AuthService {
     if (local.length >= 4 && lower.includes(local)) throw fail(400, 'password: must not contain your email address')
   }
 
-  private public(user: User & { verified_at?: string }): User {
-    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at, verified: !!user.verified_at || !this.canMail, ...(user.title ? { title: user.title } : {}), ...(user.avatar ? { avatar: user.avatar } : {}) }
+  private public(user: User & { verified_at?: string; totp?: string }): User {
+    return { id: user.id, email: user.email, name: user.name, created_at: user.created_at, verified: !!user.verified_at || !this.canMail, two_factor: !!user.totp, ...(user.title ? { title: user.title } : {}), ...(user.avatar ? { avatar: user.avatar } : {}) }
   }
 }

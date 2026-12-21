@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Activity, Bot, Users, UserRound, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, SlidersHorizontal, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -6,6 +6,7 @@ import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/avatar'
 import { SignIn } from '@/components/sign-in'
+import { TwoFactor } from '@/components/two-factor'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -85,6 +86,7 @@ export function safeNext(next: unknown) {
 
 export function Shell() {
   const account = useAccount()
+  const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<{ require_2fa?: boolean }>('/v1/auth/config'), staleTime: 60_000, enabled: !!account.data })
   const location = useRouterState({ select: (r) => r.location })
   useApplyPreferences()
   const queryClient = useQueryClient()
@@ -118,6 +120,33 @@ export function Shell() {
           else navigate({ to: '/', replace: true })
         }}
       />
+    )
+  // The server requires two-factor sign-in and this account has none yet: setting it up is all that is open.
+  if (config.data?.require_2fa && !account.data.user.two_factor)
+    return (
+      <main className="grid min-h-svh place-items-center bg-background px-6 py-10">
+        <div className="grid w-full max-w-3xl gap-5">
+          <div className="flex items-center gap-2.5">
+            <Logo className="size-7" />
+            <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
+            <button
+              type="button"
+              className="ml-auto text-[12.5px] text-muted-foreground hover:text-foreground"
+              onClick={async () => {
+                await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
+                queryClient.setQueryData(['account'], null)
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+          <div className="grid gap-1.5">
+            <h1 className="text-[26px] font-semibold tracking-[-0.03em]">Set up two-factor sign-in</h1>
+            <p className="text-[13.5px] text-muted-foreground">This server asks everyone for a code from an authenticator app as well as their password. Set it up once, then the console opens.</p>
+          </div>
+          <TwoFactor required />
+        </div>
+      </main>
     )
   return <SignedIn account={account.data} />
 }

@@ -9,6 +9,7 @@ import { log } from '../shared/runtime.ts'
 import { chTime, type Db } from './lib/clickhouse.ts'
 import { fail } from './lib/http.ts'
 import { Auditor, audited } from './lib/audit.ts'
+import { security } from './lib/security.ts'
 import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
@@ -204,6 +205,8 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
       req.user = identity.user.id
       req.userEmail = identity.user.email
+      // Where the server requires two-factor sign-in, an account without it can only set it up (under /v1/auth).
+      if (security().require_2fa && !identity.user.two_factor) throw fail(403, 'this server requires two-factor sign-in: turn it on under Settings, Account')
       const wanted = req.headers['x-oriel-project']?.toString()
       if (wanted) {
         await auth.assertMember(wanted, identity.user.id)

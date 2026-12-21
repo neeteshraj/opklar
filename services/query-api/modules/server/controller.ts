@@ -21,6 +21,7 @@ const securityBody = z.strictObject({
   idle_minutes: z.number().int().min(15).max(1440).nullable(),
   // At most a week, the longest a sign-in cookie lives.
   session_hours: z.number().int().min(1).max(168),
+  require_2fa: z.boolean(),
 })
 
 /** Server-wide settings: how long each kind of data is kept, and when it moves to object storage. */

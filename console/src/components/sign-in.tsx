@@ -10,7 +10,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { type Account, clearInvite, clearReset, type FreshKey, pendingInvite, pendingReset, rememberFreshKeys, setProject } from '@/lib/session'
 
-type Mode = 'signin' | 'signup' | 'forgot' | 'reset'
+type Mode = 'signin' | 'signup' | 'forgot' | 'reset' | 'code'
 
 /** Sign in, or create an account (and its first project and keys) where this server allows it. */
 export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
@@ -25,7 +25,9 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
     setError(null)
     setNotice(null)
   }
-  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', code: '' })
+  // The second step of a two-factor sign-in: what the password step answered with.
+  const [challenge, setChallenge] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reveal, setReveal] = useState(false)
@@ -50,13 +52,25 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
         setNotice('Password changed, and every other session signed out. Sign in with the new one.')
         return
       }
+      if (mode === 'code') {
+        const account = await api<Account>('/v1/auth/signin/code', {}, { method: 'POST', body: { challenge, code: form.code } })
+        setProject(account.projects[0]?.id ?? null)
+        onDone(false)
+        return
+      }
       if (signup) {
         const account = await api<{ project: { id: string }; keys: FreshKey[]; joined?: { id: string } }>('/v1/auth/signup', {}, { method: 'POST', body: { ...form, invite: invite ?? undefined } })
         setProject(account.joined?.id ?? account.project.id)
         rememberFreshKeys(account.keys)
         if (invite) clearInvite()
       } else {
-        const account = await api<Account>('/v1/auth/signin', {}, { method: 'POST', body: { email: form.email, password: form.password } })
+        const answer = await api<Account | { two_factor: true; challenge: string }>('/v1/auth/signin', {}, { method: 'POST', body: { email: form.email, password: form.password } })
+        if ('challenge' in answer) {
+          setChallenge(answer.challenge)
+          go('code')
+          return
+        }
+        const account = answer
         setProject(account.projects[0]?.id ?? null)
         // Signed in: the shell takes up the invitation still in the address.
       }
@@ -103,12 +117,31 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
                 <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-10 rounded-lg bg-background" />
               </Field>
             )}
-            {mode !== 'reset' && (
+            {mode === 'code' && (
+              <Field id="code" label="Code">
+                <Input
+                  id="code"
+                  autoComplete="one-time-code"
+                  inputMode="text"
+                  required
+                  autoFocus
+                  maxLength={16}
+                  value={form.code}
+                  onChange={set('code')}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? 'auth-error' : 'code-hint'}
+                  className="num h-11 rounded-lg bg-background text-center text-[18px] tracking-[0.3em]"
+                  placeholder="123456"
+                />
+                <span id="code-hint" className="text-[11.5px] text-faint">Lost your phone? A recovery code (xxxxx-xxxxx) works here too, once each.</span>
+              </Field>
+            )}
+            {mode !== 'reset' && mode !== 'code' && (
               <Field id="email" label="Email">
                 <Input id="email" type="email" autoComplete="email" required maxLength={254} autoFocus value={form.email} onChange={set('email')} className="h-10 rounded-lg bg-background" placeholder="you@company.com" />
               </Field>
             )}
-            {mode !== 'forgot' && (
+            {mode !== 'forgot' && mode !== 'code' && (
               <Field
                 id="password"
                 label={mode === 'reset' ? 'New password' : 'Password'}
@@ -158,7 +191,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
               {SUBMIT[mode]}
             </Button>
           </form>
-          {(mode === 'forgot' || mode === 'reset') && (
+          {(mode === 'forgot' || mode === 'reset' || mode === 'code') && (
             <p className="mt-6 text-center text-[12.5px]">
               <button type="button" className="text-primary hover:underline" onClick={() => go('signin')}>
                 Back to sign in
@@ -225,14 +258,15 @@ function Scene() {
   )
 }
 
-const TITLE: Record<Mode, string> = { signin: 'Sign in', signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password' }
+const TITLE: Record<Mode, string> = { signin: 'Sign in', signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password', code: 'Enter your code' }
 const LEAD: Record<Mode, string> = {
   signin: 'Traces, logs, metrics and exceptions from everything you run.',
   signup: 'You get a project and the keys to send it telemetry from any language.',
   forgot: 'We email a link to choose a new one, if an account uses that address.',
   reset: 'Every other session is signed out once it is changed.',
+  code: 'Open your authenticator app and enter the six-digit code it shows for Oriel.',
 }
-const SUBMIT: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', forgot: 'Send the link', reset: 'Change password' }
+const SUBMIT: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', forgot: 'Send the link', reset: 'Change password', code: 'Verify and sign in' }
 
 function Field({ id, label, aside, children }: { id: string; label: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (

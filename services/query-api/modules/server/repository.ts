@@ -43,6 +43,11 @@ export class ServerRepository extends BaseRepository {
     return this.redis.set('server:retention', JSON.stringify(s))
   }
 
+  /** Whether a user has two-factor sign-in on. */
+  async hasTwoFactor(userId: string) {
+    return !!(await this.redis.hget(`user:${userId}`, 'totp'))
+  }
+
   async security(): Promise<Partial<Security>> {
     const raw = await this.redis.get('server:security')
     return raw ? JSON.parse(raw) : {}

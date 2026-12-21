@@ -23,7 +23,7 @@ type Entry = {
   ip: string
   user_agent: string
 }
-type Security = { audit_reads: boolean; idle_minutes: number | null; session_hours: number; can_edit: boolean }
+type Security = { audit_reads: boolean; idle_minutes: number | null; session_hours: number; require_2fa: boolean; can_edit: boolean }
 
 const RANGES = { '24h': 86_400_000, '7d': 7 * 86_400_000, '30d': 30 * 86_400_000, '90d': 90 * 86_400_000, '1y': 365 * 86_400_000 } as const
 type Range = keyof typeof RANGES
@@ -153,11 +153,11 @@ export function SecuritySettings() {
   const [draft, setDraft] = useState<Omit<Security, 'can_edit'> | null>(null)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
-    if (data) setDraft({ audit_reads: data.audit_reads, idle_minutes: data.idle_minutes, session_hours: data.session_hours })
+    if (data) setDraft({ audit_reads: data.audit_reads, idle_minutes: data.idle_minutes, session_hours: data.session_hours, require_2fa: data.require_2fa })
   }, [data])
   if (isLoading || !draft || !data) return <Loading rows={5} />
   const edit = data.can_edit
-  const changed = draft.audit_reads !== data.audit_reads || draft.idle_minutes !== data.idle_minutes || draft.session_hours !== data.session_hours
+  const changed = draft.audit_reads !== data.audit_reads || draft.idle_minutes !== data.idle_minutes || draft.session_hours !== data.session_hours || draft.require_2fa !== data.require_2fa
 
   return (
     <div className="grid gap-3">
@@ -171,6 +171,15 @@ export function SecuritySettings() {
             <span className="text-[12px] text-muted-foreground">Every page and API query that reads traces, logs, events or people. Turn this on when your telemetry can hold health or other regulated data: HIPAA expects access to it to be logged. The trail grows much faster.</span>
           </span>
           <Switch on={draft.audit_reads} disabled={!edit} onChange={(v) => setDraft({ ...draft, audit_reads: v })} label="Record reads of data" />
+        </label>
+      </Panel>
+      <Panel title="Two-factor sign-in" bodyClassName="grid gap-3 p-4">
+        <label className="flex max-w-3xl items-start justify-between gap-6">
+          <span className="grid gap-0.5">
+            <span className="text-[13px] font-medium">Require it for everyone</span>
+            <span className="text-[12px] text-muted-foreground">Everyone signs in with a code from an authenticator app as well as their password. Anyone without it is asked to set it up before the console opens, and API calls with their session are refused until they do. Turn it on for your own account first.</span>
+          </span>
+          <Switch on={draft.require_2fa} disabled={!edit} onChange={(v) => setDraft({ ...draft, require_2fa: v })} label="Require two-factor sign-in" />
         </label>
       </Panel>
       <Panel title="Automatic sign-out" bodyClassName="divide-y">

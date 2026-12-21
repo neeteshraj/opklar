@@ -7,8 +7,10 @@ export type Security = {
   idle_minutes: number | null
   /** The longest a sign-in lasts, used or not. */
   session_hours: number
+  /** Everyone signs in with a code from an authenticator app as well as their password. */
+  require_2fa: boolean
 }
-export const SECURITY_DEFAULTS: Security = { audit_reads: false, idle_minutes: null, session_hours: 168 }
+export const SECURITY_DEFAULTS: Security = { audit_reads: false, idle_minutes: null, session_hours: 168, require_2fa: false }
 
 let current: Security = SECURITY_DEFAULTS
 export const security = () => current
