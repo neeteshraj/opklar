@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { classifyDatastore, classifyOutside, classifyService } from './node-kinds.ts'
+import { classifyDatastore, classifyOutside, classifyService, protocolLabel } from './node-kinds.ts'
 
 test('gateways and proxies are told apart from services, by name, scope or attributes', () => {
   assert.deepEqual(classifyService('kong', {}), { kind: 'gateway', tech: 'Kong' })
@@ -20,9 +20,31 @@ test('gateways and proxies are told apart from services, by name, scope or attri
 })
 
 test('datastores and outside systems', () => {
-  assert.deepEqual(classifyDatastore('redis'), { kind: 'cache', tech: 'Redis' })
-  assert.deepEqual(classifyDatastore('postgresql'), { kind: 'database', tech: 'PostgreSQL' })
+  assert.deepEqual(classifyDatastore('redis'), { kind: 'cache', tech: 'Key-value · Redis' })
+  assert.deepEqual(classifyDatastore('postgresql'), { kind: 'database', tech: 'SQL · PostgreSQL' })
+  assert.deepEqual(classifyDatastore('mongodb'), { kind: 'database', tech: 'Document · MongoDB' })
+  assert.deepEqual(classifyDatastore('cassandra'), { kind: 'database', tech: 'Wide-column · Cassandra' })
   assert.deepEqual(classifyDatastore('somedb'), { kind: 'database', tech: 'somedb' })
   assert.deepEqual(classifyOutside('kafka'), { kind: 'queue', tech: 'Kafka' })
   assert.deepEqual(classifyOutside(''), { kind: 'external', tech: 'External API' })
+})
+
+test('each line says its protocol', () => {
+  assert.equal(protocolLabel('grpc', 'grpc'), 'gRPC')
+  assert.equal(protocolLabel('messaging', 'kafka'), 'Kafka')
+  assert.equal(protocolLabel('messaging', 'rabbitmq'), 'RabbitMQ')
+  assert.equal(protocolLabel('messaging', 'aws_sqs'), 'SQS')
+  assert.equal(protocolLabel('rpc', 'apache_dubbo'), 'Dubbo')
+  assert.equal(protocolLabel('db', 'mongodb'), 'MongoDB')
+  assert.equal(protocolLabel('http', ''), 'HTTP')
+  assert.equal(protocolLabel('', ''), undefined)
+})
+
+test('calls that say nothing about their protocol join the pair line that does', async () => {
+  const { mergeUnspoken } = await import('./service.ts')
+  const row = (protocol: string, calls: number) => ({ source: 'a', target: 'b', protocol, calls, errors: 1, p95: calls })
+  assert.deepEqual(mergeUnspoken([row('http', 3), row('', 3)]), [{ ...row('http', 3), calls: 6, errors: 2, p95: 3 }])
+  // Two ways of talking stay two lines, and a pair with nothing labelled stays as it is.
+  assert.equal(mergeUnspoken([row('http', 3), row('grpc', 2), row('', 1)]).length, 3)
+  assert.equal(mergeUnspoken([row('', 4)]).length, 1)
 })

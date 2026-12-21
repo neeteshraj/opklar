@@ -91,6 +91,9 @@ export type SpanListItem = {
   http_method: string
   http_route: string
   http_status_code: number
+  /** What it spoke (http, grpc, rpc, messaging, db) and which broker, RPC system or database. */
+  protocol: string
+  system: string
   /** The whole request's size, for listed traces: spans, services, failed spans. */
   trace_spans: number | null
   trace_services: number | null
@@ -115,6 +118,7 @@ export type TraceSpan = {
   links: { trace_id: string; span_id: string }[]
 }
 export type Trace = { trace_id: string; start: string; duration_ms: number; services: string[]; spans: TraceSpan[] }
+export type Protocol = 'http' | 'grpc' | 'rpc' | 'messaging' | 'db' | 'other'
 export type NodeKind = 'service' | 'gateway' | 'frontend' | 'database' | 'cache' | 'queue' | 'external'
 /** A node on the service map: what it is, its technology, and where it runs in Kubernetes when known. */
 export type MapNode = {
@@ -127,7 +131,8 @@ export type MapNode = {
 }
 export type ServiceMap = {
   nodes: MapNode[]
-  edges: { source: string; target: string; calls: number; errors: number; error_rate: number; p95_ms: number }[]
+  /** protocol: http, grpc, rpc (other RPC systems), messaging (event-driven, through a broker), db, other. */
+  edges: { source: string; target: string; protocol: Protocol; label?: string; detail?: string; calls: number; errors: number; error_rate: number; p95_ms: number }[]
 }
 export type Dependencies = {
   external: { target: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number }[]

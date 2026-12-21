@@ -8,6 +8,12 @@ import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 /** Spans that callers see: a service's entry points. */
 export const ENTRY = "kind IN ('server', 'consumer')"
 const QUANTILES = 'quantilesTDigestMerge(0.5, 0.9, 0.95, 0.99)'
+/** What a span spoke: a broker, an RPC system (gRPC and others), a database, or HTTP. '' when it says nothing. */
+export const PROTOCOL = `multiIf(attributes['messaging.system'] != '', 'messaging', attributes['rpc.system'] = 'grpc', 'grpc', attributes['rpc.system'] != '', 'rpc',
+  db_system != '', 'db', http_method != '' OR mapContains(attributes, 'http.request.method') OR mapContains(attributes, 'http.method'), 'http', '')`
+/** Which broker, RPC system or database, when the protocol has one. */
+export const PROTOCOL_SYSTEM = `multiIf(attributes['messaging.system'] != '', attributes['messaging.system'], attributes['rpc.system'] != '', attributes['rpc.system'], db_system)`
+
 type EdgeRow = { source: string; target: string; calls: number; errors: number; p95: number }
 export type NodeFacts = {
   service: string
@@ -165,6 +171,11 @@ export class TraceRepository extends BaseRepository {
       params.operation = q.operation
     }
     if (q.status) match.push(q.status === 'error' ? 'status_code = 2' : 'status_code != 2')
+    // What the span spoke: in roots mode, the requests that went through a gRPC call, a broker, a database...
+    if (q.protocol) {
+      match.push(`${PROTOCOL} = {protocol:String}`)
+      params.protocol = q.protocol
+    }
     match.push(...attributeFilters(q.where, params))
     // ...and how long the listed span took: the request itself in roots mode.
     const timing: string[] = []
@@ -192,7 +203,7 @@ export class TraceRepository extends BaseRepository {
     const [spans, [summary]] = await Promise.all([
       this.rows(
         `SELECT trace_id, span_id, service, name, kind, formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS timestamp,
-                duration_ns, status_code, status_message, http_method, http_route, http_status_code
+                duration_ns, status_code, status_message, http_method, http_route, http_status_code, ${PROTOCOL} AS protocol, ${PROTOCOL_SYSTEM} AS system
          FROM spans WHERE ${where} ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
         params,
       ),
@@ -234,19 +245,30 @@ export class TraceRepository extends BaseRepository {
     )
   }
 
-  /** Calls between services (a span whose parent is in another service), and from services to databases. */
+  /**
+   * The map's edges. Calls between services (a span whose parent is in another service), with the protocol
+   * they spoke; calls to databases and caches; calls to what sends no spans (APIs outside, brokers); and
+   * brokers' topics to the services consuming them, so event-driven flows go producer -> topic -> consumer.
+   */
   edges(project: string, w: Window) {
     const params = { project, ...windowParams(w) }
     const scope = `project_id = {project:String} AND ${between('timestamp')}`
+    const spoke = `kind, ${PROTOCOL} AS proto, ${PROTOCOL_SYSTEM} AS sys, attributes['rpc.service'] AS rpc_service`
+    // What a call between services spoke: what the receiving server said, else what the calling client said.
+    // Never a database span's: a database call is its own line.
+    const said = (side: 'c' | 'p', kinds: string) => `${side}.kind IN (${kinds}) AND ${side}.proto NOT IN ('', 'db')`
+    const protocol = `multiIf(${said('c', "'server', 'consumer'")}, c.proto, ${said('p', "'client', 'producer'")}, p.proto, '')`
+    const system = `multiIf(${said('c', "'server', 'consumer'")}, c.sys, ${said('p', "'client', 'producer'")}, p.sys, '')`
     return Promise.all([
-      this.rows<EdgeRow>(
-        `SELECT p.service AS source, c.service AS target, count() AS calls, countIf(c.status_code = 2) AS errors,
-                quantile(0.95)(c.duration_ns) AS p95
-         FROM (SELECT trace_id, parent_span_id, service, status_code, duration_ns FROM spans WHERE ${scope} AND parent_span_id != '') AS c
-         INNER JOIN (SELECT trace_id, span_id, service FROM spans WHERE ${scope}) AS p
+      this.rows<EdgeRow & { protocol: string; system: string; detail: string }>(
+        `SELECT p.service AS source, c.service AS target, ${protocol} AS protocol,
+                any(${system}) AS system, any(if(c.rpc_service != '', c.rpc_service, p.rpc_service)) AS detail,
+                count() AS calls, countIf(c.status_code = 2) AS errors, quantile(0.95)(c.duration_ns) AS p95
+         FROM (SELECT trace_id, parent_span_id, service, status_code, duration_ns, ${spoke} FROM spans WHERE ${scope} AND parent_span_id != '') AS c
+         INNER JOIN (SELECT trace_id, span_id, service, ${spoke} FROM spans WHERE ${scope}) AS p
            ON c.trace_id = p.trace_id AND c.parent_span_id = p.span_id
-         WHERE p.service != c.service
-         GROUP BY source, target`,
+         WHERE p.service != c.service AND c.proto != 'messaging' AND p.proto != 'messaging'
+         GROUP BY source, target, protocol`,
         params,
       ),
       // Databases and caches send no spans of their own: a client span with db.system is an edge to one,
@@ -260,14 +282,23 @@ export class TraceRepository extends BaseRepository {
       ),
       // Calls to what sends no spans: APIs outside, and message brokers. Targets that are services here are
       // already edges above, from their own spans.
-      this.rows<EdgeRow & { messaging: string }>(
-        `SELECT service AS source,
+      this.rows<EdgeRow & { messaging: string; protocol: string; system: string }>(
+        `SELECT service AS source, ${PROTOCOL} AS protocol, any(${PROTOCOL_SYSTEM}) AS system,
                 coalesce(nullIf(attributes['messaging.destination.name'], ''), nullIf(peer_service, ''), nullIf(attributes['server.address'], ''),
                          nullIf(attributes['net.peer.name'], ''), nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, '')) AS target,
                 any(attributes['messaging.system']) AS messaging, count() AS calls, countIf(status_code = 2) AS errors, quantile(0.95)(duration_ns) AS p95
          FROM spans WHERE ${scope} AND kind IN ('client', 'producer') AND db_system = ''
-         GROUP BY source, target
+         GROUP BY source, target, protocol
          HAVING target != '' AND target NOT IN (SELECT DISTINCT service FROM spans WHERE ${scope} AND kind IN ('server', 'consumer'))`,
+        params,
+      ),
+      // A broker's topic or queue to each service consuming from it: the consumer's own spans say which.
+      this.rows<EdgeRow & { messaging: string }>(
+        `SELECT coalesce(nullIf(attributes['messaging.destination.name'], ''), nullIf(attributes['messaging.source.name'], ''), attributes['messaging.system']) AS source,
+                service AS target, any(attributes['messaging.system']) AS messaging,
+                count() AS calls, countIf(status_code = 2) AS errors, quantile(0.95)(duration_ns) AS p95
+         FROM spans WHERE ${scope} AND kind = 'consumer' AND attributes['messaging.system'] != ''
+         GROUP BY source, target`,
         params,
       ),
       // What each service is and where it runs, from its resource and instrumentation: for icons, gateways and Kubernetes.

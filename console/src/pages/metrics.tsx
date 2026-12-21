@@ -15,6 +15,7 @@ import { useCan } from '@/lib/session'
 import { ago } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { metricArea } from '@/lib/protocol'
 
 const KIND_LABEL: Record<string, string> = { gauge: 'gauge', updown: 'up-down', counter: 'counter', histogram: 'histogram', summary: 'summary' }
 
@@ -68,7 +69,8 @@ export function MetricsPage() {
                     className={cn('flex w-full flex-col gap-0.5 rounded-[3px] px-2 py-1.5 text-left hover:bg-row-hover', x.metric === selected?.metric && 'bg-accent text-accent-foreground')}
                   >
                     <span className="num truncate text-[12px]">{x.metric}</span>
-                    <span className="text-[11px] text-faint">
+                    <span className="flex items-center gap-1.5 text-[11px] text-faint">
+                      {metricArea(x.metric) && <span className="rounded-[3px] bg-secondary px-1 text-[10px] text-muted-foreground">{metricArea(x.metric)}</span>}
                       {KIND_LABEL[x.kind]}
                       {x.unit && ` · ${x.unit}`}
                     </span>

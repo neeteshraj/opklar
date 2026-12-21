@@ -12,6 +12,8 @@ import { type LatencyBucket, type Params, type ServiceSummary, type SpanSearch, 
 import { clock, compact, duration, percent } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { ProtocolBadge } from '@/components/protocol-badge'
+import { listedProtocol } from '@/lib/protocol'
 
 export function TracesPage() {
   const search = useSearch({ from: '/traces' })
@@ -27,6 +29,7 @@ export function TracesPage() {
       service: search.service,
       operation: search.operation,
       status: search.status,
+      protocol: search.protocol,
       min_ms: search.min_ms,
       max_ms: search.max_ms,
       where: search.where,
@@ -76,6 +79,20 @@ export function TracesPage() {
               ]}
             />
           </Filter>
+          <Filter title="Protocol">
+            <Segmented
+              label="Protocol"
+              value={search.protocol ?? 'all'}
+              onChange={(v) => set({ protocol: v === 'all' ? undefined : v })}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'http', label: 'HTTP' },
+                { value: 'grpc', label: 'gRPC' },
+                { value: 'messaging', label: 'Events' },
+                { value: 'db', label: 'DB' },
+              ]}
+            />
+          </Filter>
           <Filter title="Duration (ms)">
             <div className="flex items-center gap-1.5">
               <NumberField label="Minimum duration" value={search.min_ms} onCommit={(v) => set({ min_ms: v })} placeholder="min" />
@@ -89,7 +106,7 @@ export function TracesPage() {
           <Filter title="Spans">
             <Segmented label="Which spans" value={search.all ? 'all' : 'roots'} onChange={(v) => set({ all: v === 'all' || undefined })} options={[{ value: 'roots', label: 'Trace roots' }, { value: 'all', label: 'All spans' }]} />
           </Filter>
-          {(search.service || search.status || search.min_ms || search.max_ms || search.operation || search.where) && (
+          {(search.service || search.status || search.protocol || search.min_ms || search.max_ms || search.operation || search.where) && (
             <div className="p-3">
               <Button variant="ghost" size="sm" className="h-7 w-full text-[12px]" onClick={() => navigate({ search: { range: search.range, from: search.from, to: search.to }, replace: true })}>
                 <X className="size-3.5" /> Clear filters
@@ -163,8 +180,14 @@ export function TracesPage() {
                       <tr key={s.span_id} className="h-8 border-b border-border/60 last:border-0 hover:bg-row-hover">
                         <td className="num px-3 whitespace-nowrap text-muted-foreground">{clock(s.timestamp)}</td>
                         <td className="max-w-40 px-3"><ServiceName name={s.service} /></td>
-                        <td className="num max-w-[22rem] truncate px-3" title={s.name}>
-                          {s.name}
+                        <td className="max-w-[24rem] px-3" title={s.name}>
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span className="num truncate">{s.name}</span>
+                            {(() => {
+                              const p = listedProtocol(s.protocol, s.system)
+                              return p && p.protocol !== 'http' ? <ProtocolBadge {...p} /> : null
+                            })()}
+                          </span>
                         </td>
                         <td className="px-3">
                           <div className="flex items-center gap-2">

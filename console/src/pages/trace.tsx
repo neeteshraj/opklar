@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { type LogLine, type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
 import { clock, duration, LEVEL_COLOR } from '@/lib/format'
 import { criticalPath, selfTimes, timeByService } from '@/lib/trace-analysis'
+import { ProtocolBadge } from '@/components/protocol-badge'
+import { spanProtocol } from '@/lib/protocol'
 import { cn } from '@/lib/utils'
 
 type Row = { span: TraceSpan; depth: number; children: number }
@@ -183,6 +185,10 @@ export function TracePage() {
                       <span className="truncate text-muted-foreground">{s.service}</span>
                       <span className={cn('num truncate text-foreground', onlyPath && !onPath && 'text-faint')}>{s.name}</span>
                       {failed && <AlertTriangle className="size-3 shrink-0 text-error" />}
+                      {(() => {
+                        const p = spanProtocol(s.attributes)
+                        return p && p.protocol !== 'http' ? <ProtocolBadge {...p} /> : null
+                      })()}
                       <LogCount lines={logsBySpan.get(s.span_id)} />
                       {children > 0 && collapsed.has(s.span_id) && <span className="num shrink-0 text-[10.5px] text-faint">+{children}</span>}
                     </div>
@@ -317,6 +323,20 @@ function SpanPanel({ span, self, onPath, lines, onClose }: { span: TraceSpan; se
         <dd className="num">+{duration(span.offset_ms)}</dd>
         <dt className="text-faint">Kind</dt>
         <dd>{span.kind}</dd>
+        {(() => {
+          const p = spanProtocol(span.attributes)
+          return (
+            p && (
+              <>
+                <dt className="text-faint">Protocol</dt>
+                <dd className="flex min-w-0 items-center gap-1.5">
+                  <ProtocolBadge {...p} />
+                  {p.detail && <span className="num truncate text-muted-foreground">{p.detail}</span>}
+                </dd>
+              </>
+            )
+          )
+        })()}
         <dt className="text-faint">Status</dt>
         <dd className={cn(span.status_code === 2 ? 'text-error' : 'text-muted-foreground')}>
           {span.status_code === 2 ? 'Error' : span.status_code === 1 ? 'Ok' : 'Unset'}

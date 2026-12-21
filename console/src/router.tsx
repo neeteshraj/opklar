@@ -29,6 +29,7 @@ export const tracesRoute = createRoute({
     service: list,
     operation: str,
     status: z.enum(['error', 'ok']).optional().catch(undefined),
+    protocol: z.enum(['http', 'grpc', 'rpc', 'messaging', 'db']).optional().catch(undefined),
     min_ms: z.coerce.number().optional().catch(undefined),
     max_ms: z.coerce.number().optional().catch(undefined),
     where: list,

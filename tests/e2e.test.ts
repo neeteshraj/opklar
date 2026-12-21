@@ -590,7 +590,7 @@ test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one tr
   assert.equal(edge(front, back).calls, 6)
   assert.equal(edge(back, 'postgresql').calls, 3)
   // Each node says what it is: the database is one, with its product named.
-  assert.deepEqual(map.nodes.find((n: any) => n.id === 'postgresql') && { kind: map.nodes.find((n: any) => n.id === 'postgresql').kind, tech: map.nodes.find((n: any) => n.id === 'postgresql').tech }, { kind: 'database', tech: 'PostgreSQL' })
+  assert.deepEqual(map.nodes.find((n: any) => n.id === 'postgresql') && { kind: map.nodes.find((n: any) => n.id === 'postgresql').kind, tech: map.nodes.find((n: any) => n.id === 'postgresql').tech }, { kind: 'database', tech: 'SQL · PostgreSQL' })
   assert.equal(map.nodes.find((n: any) => n.id === back).kind, 'service')
   const search = (await read(`/v1/traces?service=${back}&status=error&root=false`)).body
   assert.equal(search.total, 3)

@@ -10,6 +10,7 @@ export const searchQuery = z.strictObject({
   service: repeated(z.string().max(256)).optional(),
   operation: z.string().min(1).max(1024).optional(),
   status: z.enum(['error', 'ok']).optional(),
+  protocol: z.enum(['http', 'grpc', 'rpc', 'messaging', 'db']).optional(),
   min_ms: z.coerce.number().nonnegative().optional(),
   max_ms: z.coerce.number().positive().optional(),
   // "key:value" on span or resource attributes. Repeat to add conditions.

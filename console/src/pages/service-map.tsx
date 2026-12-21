@@ -8,7 +8,7 @@ import { Empty, ErrorBox, Loading, Segmented, serviceColor } from '@/components/
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
-import { type MapNode, type NodeKind, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
+import { type MapNode, type NodeKind, type Protocol, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
 import { compact, duration, percent, rate } from '@/lib/format'
 import { useProjectId } from '@/lib/session'
 import { iso } from '@/lib/time'
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 type Inbound = { calls: number; errors: number; p95_ms: number }
 type CardData = { node: MapNode; summary?: ServiceSummary; inbound?: Inbound; seconds: number }
 type GroupData = { label: string; title: string }
-type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean; structured: boolean }
+type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean; structured: boolean; protocol: Protocol; label?: string; detail?: string }
 type Lines = 'curved' | 'structured'
 type Grouping = 'none' | 'namespace' | 'node'
 
@@ -126,8 +126,8 @@ export function ServiceMapPage() {
   const k8s = map.data?.nodes.some((n) => n.k8s) ?? false
   const effectiveGrouping: Grouping = k8s ? grouping : 'none'
 
-  const { nodes, edges, kinds } = useMemo(() => {
-    if (!map.data) return { nodes: [], edges: [], kinds: [] as NodeKind[] }
+  const { nodes, edges, kinds, protocols } = useMemo(() => {
+    if (!map.data) return { nodes: [], edges: [], kinds: [] as NodeKind[], protocols: [] as Protocol[] }
     const at = layout(map.data, effectiveGrouping)
     const summary = new Map(services.data?.services.map((s) => [s.service, s]))
     // What sends no spans is described by the calls to it.
@@ -178,14 +178,19 @@ export function ServiceMapPage() {
     return {
       nodes: [...groups, ...cards],
       kinds: [...new Set(map.data.nodes.map((n) => n.kind))],
-      edges: map.data.edges.map((e) => ({
-        id: `${e.source}->${e.target}`,
-        source: e.source,
-        target: e.target,
-        type: 'metrics',
-        zIndex: 1,
-        data: { calls: e.calls, error_rate: e.error_rate, p95_ms: e.p95_ms, seconds, hovered: hovered === `${e.source}->${e.target}`, structured: lines === 'structured' } satisfies EdgeData,
-      })),
+      protocols: [...new Set(map.data.edges.map((e) => e.protocol))],
+      edges: map.data.edges.map((e) => {
+        // A pair can talk more than one way (HTTP and gRPC): a line each.
+        const id = `${e.source}->${e.target}:${e.protocol}`
+        return {
+          id,
+          source: e.source,
+          target: e.target,
+          type: 'metrics',
+          zIndex: 1,
+          data: { calls: e.calls, error_rate: e.error_rate, p95_ms: e.p95_ms, seconds, hovered: hovered === id, structured: lines === 'structured', protocol: e.protocol, label: e.label, detail: e.detail } satisfies EdgeData,
+        }
+      }),
     }
   }, [map.data, services.data, seconds, hovered, moved, dragging, effectiveGrouping, lines])
 
@@ -269,7 +274,7 @@ export function ServiceMapPage() {
               <Background gap={20} size={1} color="var(--grid)" />
               <Controls showInteractive={false} position="bottom-right" />
               <FlowPanel position="bottom-left">
-                <Legend kinds={kinds} />
+                <Legend kinds={kinds} protocols={protocols} />
               </FlowPanel>
             </ReactFlow>
           </div>
@@ -279,9 +284,28 @@ export function ServiceMapPage() {
   )
 }
 
-function Legend({ kinds }: { kinds: NodeKind[] }) {
+/** How each protocol's line is drawn: event-driven lines are dashed; gRPC and other RPC carry a label. */
+const LINE: Record<Protocol, { label: string; dash?: string; pill: boolean }> = {
+  http: { label: 'HTTP', pill: false },
+  grpc: { label: 'gRPC', pill: true },
+  rpc: { label: 'RPC', pill: true },
+  messaging: { label: 'Event-driven (broker)', dash: '5 4', pill: true },
+  db: { label: 'Database or cache', dash: '1.5 3', pill: false },
+  other: { label: 'Other', pill: false },
+}
+
+function Legend({ kinds, protocols }: { kinds: NodeKind[]; protocols: Protocol[] }) {
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-md border bg-background/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur">
+    <div className="flex max-w-[720px] flex-wrap gap-x-3 gap-y-1 rounded-md border bg-background/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur">
+      {protocols.map((p) => (
+        <span key={p} className="inline-flex items-center gap-1.5">
+          <svg width="18" height="6" aria-hidden="true">
+            <line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.5" strokeDasharray={LINE[p].dash} />
+          </svg>
+          {LINE[p].label}
+        </span>
+      ))}
+      {protocols.length > 0 && <span className="text-foreground/20">|</span>}
       {kinds.map((k) => {
         const { icon: Icon, color, label } = KINDS[k]
         return (
@@ -390,9 +414,25 @@ function MetricsEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targe
     ? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10, offset: 18 })
     : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
   const tone = !data ? 'var(--faint)' : data.error_rate >= 0.05 ? 'var(--error)' : data.error_rate >= 0.01 ? 'var(--warn)' : 'var(--faint)'
+  const line = LINE[data?.protocol ?? 'other']
   return (
     <>
-      <BaseEdge path={path} interactionWidth={16} style={{ stroke: data?.hovered ? 'var(--primary)' : tone, strokeWidth: data?.hovered ? 2 : 1.25, opacity: 0.85 }} />
+      <BaseEdge path={path} interactionWidth={16} style={{ stroke: data?.hovered ? 'var(--primary)' : tone, strokeWidth: data?.hovered ? 2 : 1.25, opacity: 0.85, strokeDasharray: line.dash }} />
+      {/* gRPC, other RPC and brokers say so on the line itself; HTTP and databases need no label. */}
+      {data && line.pill && !data.hovered && (
+        <EdgeLabelRenderer>
+          <div
+            className={cn('num pointer-events-none absolute rounded-full border bg-background px-1.5 text-[10px] leading-[16px]', data.protocol === 'messaging' && 'border-dashed')}
+            style={{
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              color: data.protocol === 'messaging' ? 'var(--s6)' : 'var(--s4)',
+              borderColor: `color-mix(in oklab, ${data.protocol === 'messaging' ? 'var(--s6)' : 'var(--s4)'} 45%, transparent)`,
+            }}
+          >
+            {data.label ?? LINE[data.protocol].label}
+          </div>
+        </EdgeLabelRenderer>
+      )}
       <FlowDots path={path} perSecond={data ? data.calls / Math.max(1, data.seconds) : 0} color={data?.hovered ? 'var(--primary)' : data && data.error_rate >= 0.01 ? tone : 'var(--s1)'} />
       {data?.hovered && (
         <EdgeLabelRenderer>
@@ -400,6 +440,7 @@ function MetricsEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targe
             className="num pointer-events-none absolute rounded-[3px] border bg-background px-1.5 py-0.5 text-[10.5px] text-muted-foreground"
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           >
+            {data.label && <span className="text-foreground">{data.label}{data.detail ? ` ${data.detail}` : ''} · </span>}
             {compact(data.calls)} · p95 {duration(data.p95_ms)}
             {data.error_rate > 0 && <span className={data.error_rate >= 0.05 ? 'text-error' : 'text-warn'}> · {percent(data.error_rate)}</span>}
           </div>

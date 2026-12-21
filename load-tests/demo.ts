@@ -78,6 +78,9 @@ const payment = service('payment', k8s('payment', 'payment-91be', 'shop', 'node-
 const inventory = service('inventory', k8s('inventory', 'inventory-44f0', 'shop', 'node-a2', 'python'))
 const catalog = service('catalog', k8s('catalog', 'catalog-0b17', 'shop', 'node-a3', 'nodejs'))
 // A release being rolled out to one pod: a little slower than the version it replaces.
+// Event-driven: they consume what checkout and payment publish, from Kafka and RabbitMQ.
+const fulfillment = service('fulfillment', k8s('fulfillment', 'fulfillment-3c8d', 'shop', 'node-a3', 'python'))
+const notifications = service('notifications', k8s('notifications', 'notifications-77b1', 'shop', 'node-a1', 'java'))
 const catalogCanary = service('catalog', { ...k8s('catalog', 'catalog-canary-1', 'shop', 'node-a1', 'nodejs'), 'service.version': '1.5.0-rc.1' })
 
 const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!
@@ -104,7 +107,7 @@ async function span<T>(tracer: Tracer, name: string, kind: SpanKind, attributes:
       throw err
     } finally {
       s.end()
-      if (kind === SpanKind.SERVER)
+      if (kind === SpanKind.SERVER && attributes['http.request.method'])
         durations.get(tracer)!.record((performance.now() - started) / 1000, { 'http.request.method': String(attributes['http.request.method']), 'http.route': String(attributes['http.route']), 'http.response.status_code': status })
     }
   })
@@ -121,6 +124,29 @@ const http = (tracer: Tracer, method: string, route: string, peer: string, ms: n
   span(tracer, `${method} ${route}`, SpanKind.CLIENT, { 'http.request.method': method, 'url.path': route, 'server.address': peer }, 0.4, () =>
     span(callee, `${method} ${route}`, SpanKind.SERVER, { 'http.request.method': method, 'http.route': route, 'http.response.status_code': 200 }, latency(ms), work),
   )
+/** A gRPC call: client and server spans named service/method, with the rpc.* attributes gRPC instrumentations set. */
+const grpc = (tracer: Tracer, rpcService: string, method: string, peer: string, ms: number, work: () => Promise<unknown>) => {
+  const attrs = { 'rpc.system': 'grpc', 'rpc.service': rpcService, 'rpc.method': method }
+  return span(tracer, `${rpcService}/${method}`, SpanKind.CLIENT, { ...attrs, 'server.address': peer, 'server.port': 50051 }, 0.3, () =>
+    span(services[peer]!, `${rpcService}/${method}`, SpanKind.SERVER, { ...attrs, 'rpc.grpc.status_code': 0 }, latency(ms), work),
+  )
+}
+/**
+ * Publishing to a broker, and a consumer picking it up a little later in another service: producer and
+ * consumer spans with the messaging.* attributes, the consumer continuing the producer's trace.
+ */
+function publish(tracer: Tracer, system: 'kafka' | 'rabbitmq', destination: string, consumer: Tracer, handle: () => Promise<unknown>) {
+  const attrs = { 'messaging.system': system, 'messaging.destination.name': destination }
+  return span(tracer, `${destination} publish`, SpanKind.PRODUCER, { ...attrs, 'messaging.operation.type': 'send', 'server.address': system === 'kafka' ? 'kafka-0.kafka' : 'rabbitmq' }, latency(1.5), async () => {
+    const sent = context.active()
+    setTimeout(() => {
+      void context.with(sent, () =>
+        span(consumer, `${destination} process`, SpanKind.CONSUMER, { ...attrs, 'messaging.operation.type': 'process', ...(system === 'kafka' ? { 'messaging.consumer.group.name': 'fulfillment' } : {}) }, latency(6), handle),
+      ).catch(() => {})
+    }, latency(25))
+  })
+}
+
 // The checkout service's Postgres pool, named as OpenTelemetry's database client conventions name it.
 const pool = { used: 0, max: 8, pending: 0 }
 /** Holds a pool connection for the whole checkout transaction; past the limit, requests queue. */
@@ -174,7 +200,7 @@ async function buy(user: string) {
     http(web, 'POST', '/api/checkout', 'api-gateway', 4, () =>
       http(gateway, 'POST', '/checkout', 'checkout', 8, () => withConnection(async () => {
         await sql('SELECT', 'carts', 3)
-        await http(checkout, 'POST', '/reserve', 'inventory', 7, async () => {
+        await grpc(checkout, 'inventory.v1.Inventory', 'Reserve', 'inventory', 7, async () => {
           await cache(inventory, 'stock')
           if (r() < 0.01) throw new Timeout('inventory lock timed out after 2s')
         })
@@ -183,9 +209,18 @@ async function buy(user: string) {
           const provider = r() < 0.3 ? 'acmepay' : 'stripe'
           trace.getActiveSpan()?.setAttributes({ 'payment.provider': provider, 'payment.currency': pick(['usd', 'usd', 'eur', 'gbp']) })
           if (r() < (provider === 'acmepay' ? 0.1 : 0.015)) throw new CardDeclined(pick(['card_declined: insufficient_funds', 'card_declined: expired_card', 'card_declined: do_not_honor']))
+          // A receipt to send: queued on RabbitMQ for the notifications service, which emails it.
+          await publish(payment, 'rabbitmq', 'receipts', notifications, () =>
+            span(notifications, 'POST /v3/mail/send', SpanKind.CLIENT, { 'http.request.method': 'POST', 'server.address': 'api.sendgrid.example', 'url.full': 'https://api.sendgrid.example/v3/mail/send', 'http.response.status_code': 202 }, latency(80)),
+          )
         })
         await sql('INSERT', 'orders', 5)
         orders.add(1, { 'payment.method': pick(['card', 'card', 'wallet']) })
+        // The order goes on Kafka; fulfillment picks it up and records the shipment in MongoDB.
+        await publish(checkout, 'kafka', 'orders.placed', fulfillment, async () => {
+          await span(fulfillment, 'insert shipments', SpanKind.CLIENT, { 'db.system.name': 'mongodb', 'db.operation.name': 'insert', 'db.collection.name': 'shipments', 'db.namespace': 'logistics', 'server.address': 'mongo-logistics' }, latency(4))
+          if (r() < 0.02) log(fulfillment)('warn', 'no courier slot left today: shipment scheduled for tomorrow', { 'enduser.id': user })
+        })
         log(checkout)('info', `order placed for ${user}`, { 'enduser.id': user, 'order.items': 1 + Math.floor(r() * 4) })
       })),
     ),
@@ -200,7 +235,7 @@ async function track(events: object[]) {
   }).catch(() => {})
 }
 
-for (const t of [gateway, checkout, payment, inventory, catalog]) log(t)('info', 'service started', { 'process.pid': 1000 + Math.floor(r() * 9000) })
+for (const t of [gateway, checkout, payment, inventory, catalog, fulfillment, notifications]) log(t)('info', 'service started', { 'process.pid': 1000 + Math.floor(r() * 9000) })
 
 let running = true
 process.on('SIGINT', () => {

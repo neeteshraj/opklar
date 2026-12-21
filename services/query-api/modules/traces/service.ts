@@ -1,7 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
-import { classifyDatastore, classifyOutside, classifyService, type NodeKind } from './node-kinds.ts'
+import { classifyDatastore, classifyOutside, classifyService, type NodeKind, protocolLabel } from './node-kinds.ts'
 import { TraceRepository } from './repository.ts'
 import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 
@@ -14,6 +14,26 @@ const QUANTILE_INDEX = { p50: 0, p90: 1, p95: 2, p99: 3 } as const
 /** What each measure is in, for the console to print it: per second, a share, milliseconds. */
 const UNITS = { rate: '{request}/s', errors: '{error}/s', error_rate: '1', p50: 'ms', p90: 'ms', p95: 'ms', p99: 'ms' } as const
 const MAX_SERIES = 30
+
+/**
+ * Calls between one pair split by what they spoke. Spans that said nothing (no HTTP, RPC or messaging
+ * attributes) join the pair's one labelled line rather than drawing a second, unlabelled one; a pair that
+ * truly talks two ways (HTTP and gRPC) keeps a line for each.
+ */
+export function mergeUnspoken<T extends { source: string; target: string; protocol: string; calls: number; errors: number; p95: number }>(rows: T[]): T[] {
+  const out: T[] = []
+  const pairs = new Map<string, T[]>()
+  for (const r of rows) pairs.set(`${r.source}\u0000${r.target}`, [...(pairs.get(`${r.source}\u0000${r.target}`) ?? []), r])
+  for (const group of pairs.values()) {
+    const spoken = group.filter((r) => r.protocol)
+    const unspoken = group.filter((r) => !r.protocol)
+    if (spoken.length === 1 && unspoken.length) {
+      const into = spoken[0]!
+      out.push({ ...into, calls: into.calls + unspoken.reduce((n, r) => n + r.calls, 0), errors: into.errors + unspoken.reduce((n, r) => n + r.errors, 0), p95: Math.max(into.p95, ...unspoken.map((r) => r.p95)) })
+    } else out.push(...group)
+  }
+  return out
+}
 
 @Service(TraceRepository)
 export class TraceService extends BaseService<TraceRepository> {
@@ -173,8 +193,16 @@ export class TraceService extends BaseService<TraceRepository> {
    * queue, external...), its technology, and where it runs in Kubernetes when the resource says.
    */
   async serviceMap(project: string, w: Window) {
-    const [calls, datastores, outside, facts] = await this.repo.edges(project, w)
-    const edge = ({ p95, ...e }: { source: string; target: string; calls: number; errors: number; p95: number }) => ({ ...e, error_rate: rate(e.calls, e.errors), p95_ms: ms(p95) })
+    const [calls, datastores, outside, consumers, facts] = await this.repo.edges(project, w)
+    // Every line says what it spoke: HTTP, gRPC, a broker (event-driven), a database.
+    const edge = ({ p95, protocol, system, detail, ...e }: { source: string; target: string; calls: number; errors: number; p95: number; protocol: string; system: string; detail?: string }) => ({
+      ...e,
+      protocol: protocol || 'other',
+      label: protocolLabel(protocol, system),
+      detail: detail || undefined,
+      error_rate: rate(e.calls, e.errors),
+      p95_ms: ms(p95),
+    })
     type MapNode = { id: string; kind: NodeKind; tech?: string; language?: string; k8s?: { cluster?: string; namespaces: string[]; nodes: string[]; pods: number; deployment?: string }; instances?: number }
     const nodes = new Map<string, MapNode>()
     const byService = new Map(facts.map((f) => [f.service, f]))
@@ -197,7 +225,20 @@ export class TraceService extends BaseService<TraceRepository> {
       service(e.source)
       if (!nodes.has(e.target)) nodes.set(e.target, { id: e.target, ...classifyOutside(e.messaging) })
     }
-    return { nodes: [...nodes.values()], edges: [...calls, ...datastores, ...outside].map(edge) }
+    // A topic or queue, to the services consuming from it.
+    for (const e of consumers) {
+      service(e.target)
+      if (!nodes.has(e.source)) nodes.set(e.source, { id: e.source, ...classifyOutside(e.messaging) })
+    }
+    return {
+      nodes: [...nodes.values()],
+      edges: [
+        ...mergeUnspoken(calls).map(edge),
+        ...datastores.map((e) => edge({ ...e, protocol: 'db' })),
+        ...outside.map((e) => edge({ ...e, protocol: e.messaging ? 'messaging' : e.protocol, system: e.messaging || e.system })),
+        ...consumers.map((e) => edge({ ...e, protocol: 'messaging', system: e.messaging })),
+      ],
+    }
   }
 
   /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. */
