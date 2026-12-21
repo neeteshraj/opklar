@@ -156,7 +156,8 @@ export class InfraService {
     const step = stepOf(w)
     const usage = await this.repo.usage(project, w, step, { node: name, cluster: node.cluster })
     const { events } = await this.events(project, w, { kind: 'Node', name })
-    return { ...node, step, series: usage, pods: all.pods.filter((p) => p.node === name && p.cluster === node.cluster), events }
+    // `pods` is the node's count of running pods; the list of them is `pod_list`.
+    return { ...node, step, series: usage, pod_list: all.pods.filter((p) => p.node === name && p.cluster === node.cluster), events }
   }
 
   /** One pod: usage over time per container, and what its apps sent. */

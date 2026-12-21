@@ -54,7 +54,11 @@ export function classifyService(name: string, facts: { language?: string; scopes
     if (pattern.test(name) || facts.scopes?.some((s) => pattern.test(s) && !/^(io\.opentelemetry\.|@opentelemetry\/)?(http|net|undici|fetch)/i.test(s))) return { kind: 'gateway', tech: product }
   }
   if (facts.envoy) return { kind: 'gateway', tech: 'Envoy' }
-  if (facts.gatewayKeys || (GENERIC_GATEWAY.test(name) && !/client$/i.test(name))) return { kind: 'gateway', tech: 'Gateway' }
+  // A gateway of no known product is the team's own service: its language says what it is built with.
+  if (facts.gatewayKeys || (GENERIC_GATEWAY.test(name) && !/client$/i.test(name))) {
+    const language = languageLabel(facts.language ?? '')
+    return { kind: 'gateway', tech: language ? `Gateway · ${language}` : 'Gateway' }
+  }
   if (facts.language === 'webjs') return { kind: 'frontend', tech: 'Browser' }
   return { kind: 'service', tech: languageLabel(facts.language ?? '') }
 }

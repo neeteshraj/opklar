@@ -152,8 +152,9 @@ export class AlertService extends BaseService<AlertRepository> {
       const held = !!prev?.unsent && result.state === 'firing'
       const due = grew || (changed && (result.state === 'firing' || prev?.state === 'firing')) || (held && !silenced)
       if (silenced) state.unsent = (due || held) && result.state === 'firing'
-      else if (due) await this.notifier.send(rule, state)
+      // Saved before anyone is told: whoever opens the rule from the notification sees what it says.
       await this.repo.setState(rule, state)
+      if (!silenced && due) await this.notifier.send(rule, state)
     }
   }
 

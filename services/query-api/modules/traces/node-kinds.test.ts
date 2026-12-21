@@ -10,7 +10,7 @@ test('gateways and proxies are told apart from services, by name, scope or attri
   assert.deepEqual(classifyService('front-proxy', {}), { kind: 'gateway', tech: 'Gateway' })
   assert.deepEqual(classifyService('mesh-in', { envoy: true }), { kind: 'gateway', tech: 'Envoy' })
   assert.deepEqual(classifyService('api-gateway', {}), { kind: 'gateway', tech: 'API gateway' })
-  assert.deepEqual(classifyService('gateway', { language: 'nodejs' }), { kind: 'gateway', tech: 'Gateway' })
+  assert.deepEqual(classifyService('gateway', { language: 'nodejs' }), { kind: 'gateway', tech: 'Gateway · Node.js' })
   assert.deepEqual(classifyService('ingress-nginx-controller', {}), { kind: 'gateway', tech: 'NGINX' })
   // A service using an HTTP client library is not a gateway because of it.
   assert.deepEqual(classifyService('checkout', { language: 'java', scopes: ['io.opentelemetry.http-url-connection'] }), { kind: 'service', tech: 'Java' })

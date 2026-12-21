@@ -53,10 +53,10 @@ wait
 # Pods reach Oriel on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
 HOST_IP=$(docker run --rm --network $NET alpine:3 getent ahostsv4 host.docker.internal | awk 'NR==1 {print $1}')
 [ -n "$HOST_IP" ] || { echo "could not find this machine's address from the cluster's network" >&2; exit 1; }
-URL=${ORIEL_OTLP_URL:-http://$HOST_IP:8080}
+URL=${ORIEL_OTLP_URL:-http://oriel-ingestion:8080}
 step "collector and shop, sending to $URL"
 until k get serviceaccount default >/dev/null 2>&1; do sleep 1; done
-sed "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" collector.yaml | k apply -f - >/dev/null
+sed -e "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" -e "s#ORIEL_HOST_IP#\"$HOST_IP\"#" collector.yaml | k apply -f - >/dev/null
 k -n observability create secret generic oriel --from-literal=api-key="$ORIEL_API_KEY" --dry-run=client -o yaml | k apply -f - >/dev/null
 k apply -f - >/dev/null <<NS
 apiVersion: v1
@@ -64,7 +64,7 @@ kind: Namespace
 metadata: { name: shop }
 NS
 k -n shop create secret generic oriel --from-literal=api-key="$ORIEL_API_KEY" --dry-run=client -o yaml | k apply -f - >/dev/null
-sed "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" shop.yaml | k apply -f - >/dev/null
+sed -e "s#ORIEL_OTLP_URL_VALUE#\"$URL\"#" -e "s#ORIEL_HOST_IP#\"$HOST_IP\"#" shop.yaml | k apply -f - >/dev/null
 k -n observability rollout status ds/otel-agent --timeout=180s >/dev/null
 k -n shop wait --for=condition=Available deploy -l 'app notin (report-builder)' --timeout=300s >/dev/null # report-builder fails on purpose
 k get pods -A -o wide

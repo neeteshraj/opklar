@@ -13,6 +13,8 @@ spec:
   template:
     metadata: { labels: { app: gateway } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: gateway
           image: oriel-examples-gateway:latest
@@ -49,6 +51,8 @@ spec:
   template:
     metadata: { labels: { app: catalog } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: catalog
           image: oriel-examples-catalog:latest
@@ -84,6 +88,8 @@ spec:
   template:
     metadata: { labels: { app: orders } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: orders
           image: oriel-examples-orders:latest
@@ -122,6 +128,8 @@ spec:
   template:
     metadata: { labels: { app: payments } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: payments
           image: oriel-examples-payments:latest
@@ -156,6 +164,8 @@ spec:
   template:
     metadata: { labels: { app: cache } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: redis
           image: redis:7-alpine
@@ -182,6 +192,8 @@ spec:
   template:
     metadata: { labels: { app: shopper } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: shopper
           image: oriel-examples-shopper:latest
@@ -206,6 +218,8 @@ spec:
   template:
     metadata: { labels: { app: report-builder } }
     spec:
+      # Oriel on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
+      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
       containers:
         - name: report-builder
           image: alpine:3

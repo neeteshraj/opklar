@@ -6,8 +6,8 @@ import { Empty, ErrorBox, Loading, Segmented, ServiceName, serviceColor } from '
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
-import { clock, duration } from '@/lib/format'
+import { type LogLine, type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
+import { clock, duration, LEVEL_COLOR } from '@/lib/format'
 import { criticalPath, selfTimes, timeByService } from '@/lib/trace-analysis'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +49,14 @@ export function TracePage() {
   const total = data?.duration_ms || 1
   const errors = data?.spans.filter((s) => s.status_code === 2).length ?? 0
   const ticks = [0, 0.25, 0.5, 0.75, 1]
+  // The trace's logs, read once: counted on each span's row, listed under the waterfall and in the span panel.
+  const logs = useApi<LogPage>(`/v1/logs`, { trace_id: traceId, limit: 1000 })
+  const logsBySpan = useMemo(() => {
+    const m = new Map<string, LogLine[]>()
+    for (const l of logs.data?.logs ?? []) m.set(l.span_id, [...(m.get(l.span_id) ?? []), l])
+    return m
+  }, [logs.data])
+  const spanName = useMemo(() => new Map((data?.spans ?? []).map((s) => [s.span_id, s])), [data])
 
   return (
     <>
@@ -175,6 +183,7 @@ export function TracePage() {
                       <span className="truncate text-muted-foreground">{s.service}</span>
                       <span className={cn('num truncate text-foreground', onlyPath && !onPath && 'text-faint')}>{s.name}</span>
                       {failed && <AlertTriangle className="size-3 shrink-0 text-error" />}
+                      <LogCount lines={logsBySpan.get(s.span_id)} />
                       {children > 0 && collapsed.has(s.span_id) && <span className="num shrink-0 text-[10.5px] text-faint">+{children}</span>}
                     </div>
                     <div className="relative border-l border-border/40">
@@ -197,8 +206,9 @@ export function TracePage() {
               })}
             </div>
             )}
+            <TraceLogs lines={logs.data?.logs ?? []} loading={logs.isLoading} spans={spanName} selectedId={selectedId} onSelect={select} />
           </div>
-          {selected && <SpanPanel span={selected} self={analysis?.self.get(selected.span_id) ?? 0} onPath={analysis?.path.has(selected.span_id) ?? false} onClose={() => select(undefined)} />}
+          {selected && <SpanPanel span={selected} self={analysis?.self.get(selected.span_id) ?? 0} onPath={analysis?.path.has(selected.span_id) ?? false} lines={logsBySpan.get(selected.span_id) ?? []} onClose={() => select(undefined)} />}
         </div>
       )}
     </>
@@ -276,7 +286,7 @@ function TimeByService({ services, total }: { services: { service: string; ms: n
   )
 }
 
-function SpanPanel({ span, self, onPath, onClose }: { span: TraceSpan; self: number; onPath: boolean; onClose: () => void }) {
+function SpanPanel({ span, self, onPath, lines, onClose }: { span: TraceSpan; self: number; onPath: boolean; lines: LogLine[]; onClose: () => void }) {
   const [filter, setFilter] = useState('')
   const match = ([k, v]: [string, string]) => !filter || k.toLowerCase().includes(filter.toLowerCase()) || v.toLowerCase().includes(filter.toLowerCase())
   const attributes = Object.entries(span.attributes).sort(([a], [b]) => a.localeCompare(b)).filter(match)
@@ -316,7 +326,7 @@ function SpanPanel({ span, self, onPath, onClose }: { span: TraceSpan; self: num
         <dd className="num text-muted-foreground">{span.span_id}</dd>
       </dl>
       <div className="border-b px-3 py-2">
-        <SpanLogsLink span={span} />
+        <SpanLogs span={span} lines={lines} />
       </div>
       {span.events.length > 0 && (
         <section className="border-b p-3">
@@ -352,16 +362,77 @@ function SpanPanel({ span, self, onPath, onClose }: { span: TraceSpan; self: num
   )
 }
 
-/** How many log lines this span wrote, linking to them. */
-function SpanLogsLink({ span }: { span: TraceSpan }) {
-  const { traceId } = useParams({ from: '/traces/$traceId' })
-  const { data } = useApi<LogPage>('/v1/logs', { trace_id: traceId, span_id: span.span_id, limit: 1000 })
-  const n = data?.logs.length
+const LEVEL_RANK: Record<string, number> = { trace: 0, debug: 1, info: 2, unknown: 2, warn: 3, error: 4, fatal: 5 }
+const worst = (lines: LogLine[]) => lines.reduce((w, l) => ((LEVEL_RANK[l.level] ?? 0) > (LEVEL_RANK[w] ?? 0) ? l.level : w), 'trace' as string)
+
+/** On a waterfall row: how many lines the span logged, coloured by the worst of them. */
+function LogCount({ lines }: { lines?: LogLine[] }) {
+  if (!lines?.length) return null
+  const level = worst(lines)
   return (
-    <Link to="/logs" search={{ trace_id: traceId, span_id: span.span_id }} className="inline-flex items-center gap-1.5 text-[12px] text-primary hover:underline">
-      <ScrollText className="size-3.5" />
-      {n === undefined ? 'Logs for this span' : n === 0 ? 'No logs for this span' : `${n === 1000 ? '1000+' : n} log line${n === 1 ? '' : 's'} for this span`}
-    </Link>
+    <span className="num inline-flex shrink-0 items-center gap-0.5 text-[10.5px]" style={{ color: LEVEL_COLOR[level] ?? 'var(--faint)' }} title={`${lines.length} log line${lines.length === 1 ? '' : 's'}, worst ${level}`}>
+      <ScrollText className="size-3" />
+      {lines.length}
+    </span>
+  )
+}
+
+function LogRowCompact({ l, span, onSelect, highlight }: { l: LogLine; span?: TraceSpan; onSelect?: () => void; highlight?: boolean }) {
+  return (
+    <li className={cn('grid grid-cols-[84px_44px_minmax(0,1fr)] items-baseline gap-2 border-b border-border/40 px-3 py-1 text-[11.5px] last:border-0', highlight && 'bg-accent/60')}>
+      <span className="num text-faint">{clock(l.timestamp).slice(-12)}</span>
+      <span className="num font-medium uppercase" style={{ color: LEVEL_COLOR[l.level] }}>{l.level === 'unknown' ? l.severity_text || '–' : l.level}</span>
+      <span className="min-w-0">
+        <span className="num block break-words text-foreground">{l.body}</span>
+        {span && (
+          <button type="button" onClick={onSelect} className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-[11px] text-faint hover:text-primary">
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: serviceColor(span.service) }} />
+            {span.service} · {span.name}
+          </button>
+        )}
+      </span>
+    </li>
+  )
+}
+
+/** A span's own log lines, in the panel: what the code said while this span ran. */
+function SpanLogs({ span, lines }: { span: TraceSpan; lines: LogLine[] }) {
+  const { traceId } = useParams({ from: '/traces/$traceId' })
+  return (
+    <div className="grid gap-2">
+      <Link to="/logs" search={{ trace_id: traceId, span_id: span.span_id }} className="inline-flex items-center gap-1.5 text-[12px] text-primary hover:underline">
+        <ScrollText className="size-3.5" />
+        {lines.length === 0 ? 'No logs for this span' : `${lines.length === 1000 ? '1000+' : lines.length} log line${lines.length === 1 ? '' : 's'} · open in Logs`}
+      </Link>
+      {lines.length > 0 && (
+        <ul className="scrollbar-thin -mx-3 max-h-64 overflow-y-auto border-y border-border/40 bg-background/40">
+          {lines.slice(0, 100).map((l) => <LogRowCompact key={l.id} l={l} />)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Every line the trace's spans logged, in order; each opens its span. */
+function TraceLogs({ lines, loading, spans, selectedId, onSelect }: { lines: LogLine[]; loading: boolean; spans: Map<string, TraceSpan>; selectedId?: string; onSelect: (id: string) => void }) {
+  if (loading || lines.length === 0) return null
+  const ordered = [...lines].sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.ns.localeCompare(b.ns))
+  const counts = ordered.reduce<Record<string, number>>((m, l) => ({ ...m, [l.level]: (m[l.level] ?? 0) + 1 }), {})
+  return (
+    <section aria-label="Logs in this trace" className="border-t">
+      <h2 className="flex items-center gap-2 px-4 py-2.5 text-[12.5px] font-medium">
+        <ScrollText className="size-3.5 text-faint" /> Logs in this trace
+        <span className="num text-[11px] font-normal text-faint">{ordered.length === 1000 ? '1000+' : ordered.length}</span>
+        <span className="ml-2 flex gap-2 text-[11px] font-normal">
+          {Object.entries(counts).map(([level, n]) => <span key={level} className="num" style={{ color: LEVEL_COLOR[level] }}>{level} {n}</span>)}
+        </span>
+      </h2>
+      <ul>
+        {ordered.slice(0, 300).map((l) => (
+          <LogRowCompact key={l.id} l={l} span={spans.get(l.span_id)} onSelect={() => onSelect(l.span_id)} highlight={l.span_id === selectedId} />
+        ))}
+      </ul>
+    </section>
   )
 }
 

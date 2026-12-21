@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Copy, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2 } from '@/components/icons'
-import { type CSSProperties, useState } from 'react'
+import { ArrowLeft, BellRing, Braces, Copy, Download, FileUp, GripVertical, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2 } from '@/components/icons'
+import { DashboardJsonDialog } from '@/components/dashboard-json'
+import { download, toJson } from '@/lib/dashboard-json'
+import { type CSSProperties, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { panelId } from '@/components/add-to-dashboard'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName } from '@/components/kit'
@@ -18,6 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type PanelQuery, type PanelView, type PanelWidth, queryKeyOf, useApi } from '@/lib/api'
 import { useCan } from '@/lib/session'
+import { cn } from '@/lib/utils'
 import { ago } from '@/lib/format'
 
 export function DashboardsPage() {
@@ -25,6 +28,7 @@ export function DashboardsPage() {
   const navigate = useNavigate()
   const search = useSearch({ from: '/dashboards' })
   const canEdit = useCan('dashboards:write')
+  const [importing, setImporting] = useState(false)
   const create = async (from?: (typeof TEMPLATES)[number]) => {
     const body = from ? { title: from.title, description: from.description, panels: from.panels.map((p) => ({ ...p, id: panelId() })) } : { title: 'Untitled dashboard', panels: [] }
     const d = await api<Dashboard>('/v1/dashboards', {}, { method: 'POST', body })
@@ -38,7 +42,26 @@ export function DashboardsPage() {
             <Plus className="size-3.5" /> New dashboard
           </Button>
         )}
+        {canEdit && (
+          <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setImporting(true)}>
+            <FileUp className="size-3.5" /> Import JSON
+          </Button>
+        )}
       </PageBar>
+      {importing && (
+        <DashboardJsonDialog
+          initial={toJson({ title: 'Imported dashboard', description: '', panels: [] })}
+          title="Import a dashboard"
+          description="Paste a dashboard's JSON, or open a file exported from Oriel. It becomes a new dashboard in this project."
+          saveLabel="Create dashboard"
+          onClose={() => setImporting(false)}
+          onSave={async (body) => {
+            const d = await api<Dashboard>('/v1/dashboards', {}, { method: 'POST', body })
+            setImporting(false)
+            navigate({ to: '/dashboards/$id', params: { id: d.id }, search: { range: search.range } })
+          }}
+        />
+      )}
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
         {canEdit && (
@@ -102,6 +125,14 @@ export function DashboardPage() {
   const [editing, setEditing] = useState<DashboardPanel | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [json, setJson] = useState(false)
+  // Moving a panel by its grip: which one is held, and where it would land (before or after which panel).
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const [armed, setArmed] = useState<string | null>(null)
+  // Resizing by the right edge: the panel and the width it would take, snapped to the grid's widths.
+  const [resizing, setResizing] = useState<{ id: string; width: PanelWidth } | null>(null)
+  const grid = useRef<HTMLDivElement>(null)
 
   // Changes show at once and are saved in the background; a failed save puts the saved version back.
   const save = (next: Dashboard) => {
@@ -124,6 +155,31 @@ export function DashboardPage() {
     const [x] = p.splice(i, 1)
     p.splice(Math.max(0, Math.min(p.length, i + by)), 0, x!)
     setPanels(p)
+  }
+  const place = (id: string, target: string, after: boolean) => {
+    if (id === target) return
+    const rest = panels.filter((x) => x.id !== id)
+    const at = rest.findIndex((x) => x.id === target) + (after ? 1 : 0)
+    setPanels([...rest.slice(0, at), panels.find((x) => x.id === id)!, ...rest.slice(at)])
+  }
+  const startResize = (e: React.PointerEvent, p: DashboardPanel) => {
+    e.preventDefault()
+    const column = (grid.current?.clientWidth ?? 1200) / 12
+    const startX = e.clientX
+    const snap = (cols: number) => WIDTHS.map((w) => Number(w.value) as PanelWidth).reduce((a, b) => (Math.abs(b - cols) < Math.abs(a - cols) ? b : a))
+    let width = p.width
+    const move = (ev: PointerEvent) => {
+      width = snap(p.width + (ev.clientX - startX) / column)
+      setResizing({ id: p.id, width })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setResizing(null)
+      if (width !== p.width) setPanels(panels.map((x) => (x.id === p.id ? { ...x, width } : x)))
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
   }
   const remove = async () => {
     await api(path, {}, { method: 'DELETE' }).catch((e: Error) => toast.error(e.message))
@@ -178,6 +234,8 @@ export function DashboardPage() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem className="text-[12.5px]" onSelect={() => setRenaming(true)}><Pencil /> Rename</DropdownMenuItem>
+            <DropdownMenuItem className="text-[12.5px]" onSelect={() => setJson(true)}><Braces /> Edit as JSON</DropdownMenuItem>
+            <DropdownMenuItem className="text-[12.5px]" onSelect={() => download(d.title, toJson(d))}><Download /> Download JSON</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" className="text-[12.5px]" onSelect={() => setDeleting(true)}><Trash2 /> Delete dashboard</DropdownMenuItem>
           </DropdownMenuContent>
@@ -197,18 +255,64 @@ export function DashboardPage() {
             </Empty>
           </Panel>
         ) : (
-          <div className="grid grid-cols-12 gap-3">
+          <div ref={grid} className="grid grid-cols-12 gap-3">
             {panels.map((p, i) => (
               <section
                 key={p.id}
                 aria-label={p.title || queryLabel(p.query)}
-                className="col-span-12 min-w-0 lg:col-span-(--w)"
-                style={{ '--w': p.width } as CSSProperties}
+                draggable={armed === p.id}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', p.id)
+                  setDragged(p.id)
+                }}
+                onDragEnd={() => {
+                  setDragged(null)
+                  setDrop(null)
+                  setArmed(null)
+                }}
+                onDragOver={(e) => {
+                  if (!dragged || dragged === p.id) return
+                  e.preventDefault()
+                  const box = e.currentTarget.getBoundingClientRect()
+                  const after = e.clientX > box.left + box.width / 2
+                  if (drop?.id !== p.id || drop.after !== after) setDrop({ id: p.id, after })
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragged && drop) place(dragged, drop.id, drop.after)
+                  setDrop(null)
+                }}
+                className={cn(
+                  'relative col-span-12 min-w-0 transition-opacity lg:col-span-(--w)',
+                  dragged === p.id && 'opacity-40',
+                  // Where the held panel would land: a bar on that side of this one.
+                  drop?.id === p.id && (drop.after ? 'after:absolute after:inset-y-0 after:-right-2 after:w-0.5 after:rounded-full after:bg-primary' : 'before:absolute before:inset-y-0 before:-left-2 before:w-0.5 before:rounded-full before:bg-primary'),
+                )}
+                style={{ '--w': resizing?.id === p.id ? resizing.width : p.width } as CSSProperties}
               >
                 <Panel
-                  className="h-full"
+                  className={cn('h-full', resizing?.id === p.id && 'border-primary/60')}
                   bodyClassName="p-3"
-                  title={<span className="truncate">{p.title || queryLabel(p.query)}</span>}
+                  title={
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {canEdit && (
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          aria-label={`Drag to move ${p.title || 'this panel'}`}
+                          title="Drag to move"
+                          className="-ml-1 grid size-5 shrink-0 cursor-grab place-items-center rounded-[3px] text-faint hover:bg-secondary hover:text-foreground active:cursor-grabbing"
+                          onPointerDown={() => setArmed(p.id)}
+                          onPointerUp={() => setArmed(null)}
+                        >
+                          <GripVertical className="size-3.5" />
+                        </span>
+                      )}
+                      <span className="truncate">{p.title || queryLabel(p.query)}</span>
+                      {resizing?.id === p.id && <span className="num ml-1 shrink-0 text-[11px] text-primary">{resizing.width}/12</span>}
+                    </span>
+                  }
                   actions={
                     canEdit && <PanelMenu
                       onEdit={() => setEditing(p)}
@@ -223,12 +327,36 @@ export function DashboardPage() {
                 >
                   <MetricView query={forService(p.query, search.service)} view={p.view} range={range} height={p.width <= 4 ? 160 : 200} />
                 </Panel>
+                {canEdit && (
+                  <span
+                    aria-hidden="true"
+                    title="Drag to resize"
+                    onPointerDown={(e) => startResize(e, p)}
+                    className="absolute inset-y-2 -right-1.5 hidden w-3 cursor-col-resize rounded-full lg:block after:absolute after:inset-y-1/3 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full after:bg-foreground/15 hover:after:bg-primary"
+                  />
+                )}
               </section>
             ))}
           </div>
         )}
       </div>
 
+      {json && (
+        <DashboardJsonDialog
+          initial={toJson(d)}
+          title={`Edit ${d.title} as JSON`}
+          description="Title, description and panels: each panel's title, view, width (3, 4, 6, 8 or 12 of 12 columns) and query. Saving replaces the dashboard for everyone in the project."
+          saveLabel="Save"
+          onClose={() => setJson(false)}
+          onSave={async (body) => {
+            const next = await api<Dashboard>(path, {}, { method: 'PUT', body: { ...d, ...body } })
+            queryClient.setQueryData(queryKeyOf(path), next)
+            await queryClient.invalidateQueries({ queryKey: ['/v1/dashboards'] })
+            setJson(false)
+            toast.success('Dashboard saved')
+          }}
+        />
+      )}
       {editing && (
         <PanelEditor
           initial={editing}

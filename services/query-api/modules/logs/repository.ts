@@ -102,12 +102,13 @@ export class LogRepository extends BaseRepository {
   }
 
   /** How many logs each service and level has under the other filters: the sidebar's numbers. */
+  /** Counts by service and level. By record id: a record delivered twice counts once, merged away or not yet. */
   async facets(project: string, f: Filters) {
     const byService = whereOf(project, f, 'service')
     const byLevel = whereOf(project, f, 'level')
     const [services, levels] = await Promise.all([
-      this.rows<{ value: string; n: number }>(`SELECT service AS value, count() AS n FROM logs WHERE ${byService.where} GROUP BY value ORDER BY n DESC LIMIT 200`, byService.params),
-      this.rows<{ value: string; n: number }>(`SELECT level AS value, count() AS n FROM logs WHERE ${byLevel.where} GROUP BY value ORDER BY n DESC`, byLevel.params),
+      this.rows<{ value: string; n: number }>(`SELECT service AS value, uniqExact(id) AS n FROM logs WHERE ${byService.where} GROUP BY value ORDER BY n DESC LIMIT 200`, byService.params),
+      this.rows<{ value: string; n: number }>(`SELECT level AS value, uniqExact(id) AS n FROM logs WHERE ${byLevel.where} GROUP BY value ORDER BY n DESC`, byLevel.params),
     ])
     const shape = (r: { value: string; n: number }) => ({ value: r.value, count: r.n })
     return { services: services.map(shape), levels: levels.map(shape) }

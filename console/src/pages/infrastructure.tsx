@@ -365,7 +365,7 @@ function BackToList({ view }: { view: View }) {
 export function InfraNodePage() {
   const { node } = useParams({ from: '/infrastructure/nodes/$node' })
   const range = useTimeRange('1h')
-  const { data: n, error } = useApi<K8sNode & { step: number; series: UsagePoint[]; pods: Pod[]; events: K8sEvent[] }>(`/v1/infra/kubernetes/nodes/${encodeURIComponent(node)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
+  const { data: n, error } = useApi<K8sNode & { step: number; series: UsagePoint[]; pod_list: Pod[]; events: K8sEvent[] }>(`/v1/infra/kubernetes/nodes/${encodeURIComponent(node)}`, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 20_000 })
   const usage = useUsageSeries(n?.series ?? [], n?.step ?? 60, range)
   return (
     <>
@@ -397,7 +397,7 @@ export function InfraNodePage() {
               </Panel>
             </div>
             <Panel title={`Pods on ${node}`} bodyClassName="p-1">
-              <PodsTable rows={n.pods} />
+              <PodsTable rows={n.pod_list} />
             </Panel>
             <Panel title={`Events for ${node}`} bodyClassName="p-1">
               <EventsTable rows={n.events} compact />

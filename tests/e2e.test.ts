@@ -1172,7 +1172,8 @@ test('Kubernetes: nodes, pods and deployments from the collector, each its own s
     assert.equal(k.pods.find((p: any) => p.cluster === cluster && p.name.startsWith('api-')).phase, 'Pending')
   })
   const node = (await read('/v1/infra/kubernetes/nodes/n1?range=15m')).body
-  assert.ok(node.pods.some((p: any) => p.name === 'web-7d4b9c8f6d-x2kpq'))
+  assert.equal(typeof node.pods, 'number') // the count; the list is pod_list
+  assert.ok(node.pod_list.some((p: any) => p.name === 'web-7d4b9c8f6d-x2kpq'))
   assert.equal((await read('/v1/infra/kubernetes/nodes/nowhere?range=15m')).status, 404)
 })
 
