@@ -51,16 +51,16 @@ export function renderPage(s: Summary, days: string[]) {
 <title>${esc(s.title)} status</title>
 ${s.description ? `<meta name="description" content="${esc(s.description)}">` : ''}
 <style>
-:root { --bg: #f7f7f5; --card: #fff; --fg: #17181c; --muted: #6b6e78; --line: #e4e4e0; --ok: #1f9d62; --some: #d99a1f; --bad: #d8434a; --none: #e2e2de; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0c0d10; --card: #121318; --fg: #ececf0; --muted: #9c9eaa; --line: #23252d; --ok: #3fd59b; --some: #f3b546; --bad: #ff6b81; --none: #23252d; } }
+:root { --bg: #f7f7f5; --card: #fff; --fg: #17181c; --muted: #6b6e78; --line: #e4e4e0; --ok: #1f8a57; --some: #d99a1f; --banner-some: #a3640d; --bad: #c9353d; --none: #e2e2de; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0c0d10; --card: #121318; --fg: #ececf0; --muted: #9c9eaa; --line: #23252d; --ok: #3fd59b; --some: #f3b546; --banner-some: #f3b546; --bad: #ff6b81; --none: #23252d; } .banner { color: #0c0d10; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 860px; margin: 0 auto; padding: 56px 20px 40px; }
 h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; font-weight: 600; }
 .lead { margin: 8px 0 0; color: var(--muted); }
 .banner { margin: 32px 0 24px; padding: 18px 20px; border-radius: 12px; font-weight: 600; font-size: 17px; display: flex; align-items: center; gap: 12px; color: #fff; }
-.banner.operational { background: var(--ok); } .banner.partial { background: var(--some); } .banner.major { background: var(--bad); } .banner.unknown { background: var(--muted); }
-.banner::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.banner.operational { background: var(--ok); } .banner.partial { background: var(--banner-some); } .banner.major { background: var(--bad); } .banner.unknown { background: var(--muted); }
+.banner::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 .list { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .component { padding: 18px 20px; } .component + .component { border-top: 1px solid var(--line); }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
