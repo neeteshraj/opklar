@@ -150,6 +150,8 @@ const weight = (ph: { a: number; b: number; t: number }, i: number) => (ph.a ===
 export function Scene() {
   const stageRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const railRef = useRef<HTMLOListElement>(null)
   const [panel, setPanel] = useState(0)
 
   useEffect(() => {
@@ -172,9 +174,11 @@ export function Scene() {
       canvas.width = W * dpr
       canvas.height = H * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const wrapW = Math.min(1200, W - 48)
-      const left = (W - wrapW) / 2
-      R = W < 960 ? { x: 20, y: H * 0.47, w: W - 40, h: H * 0.46 } : { x: left + wrapW * 0.47, y: H * 0.15, w: wrapW * 0.53, h: H * 0.72 }
+      // Draw inside the viewer's body, with room around the picture.
+      const c = canvas.getBoundingClientRect()
+      const b = bodyRef.current!.getBoundingClientRect()
+      const pad = W < 960 ? 14 : 28
+      R = { x: b.left - c.left + pad, y: b.top - c.top + pad, w: b.width - pad * 2, h: b.height - pad * 2 }
       const map = mapLayout(R)
       layouts = [markLayout(R), waterfallLayout(R), flameLayout(R), map.boxes]
       nodes = map.nodes
@@ -202,8 +206,11 @@ export function Scene() {
             d.x = -0.1
             d.y = Math.random()
           }
-          ctx.fillStyle = `rgba(154,141,255,${d.a * 0.6})`
-          ctx.fillRect(d.x * W, d.y * H, d.w * W * 0.3, 1.5)
+          const x = d.x * W, y = d.y * H
+          if (x > R.x - 40 && y > R.y - 40 && y < R.y + R.h + 40) {
+            ctx.fillStyle = `rgba(154,141,255,${d.a * 0.6})`
+            ctx.fillRect(x, y, d.w * W * 0.3, 1.5)
+          }
         }
       }
 
@@ -307,6 +314,7 @@ export function Scene() {
       })
 
       setPanel(p < PANEL_AT[0] ? 0 : p < PANEL_AT[1] ? 1 : p < PANEL_AT[2] ? 2 : 3)
+      railRef.current?.style.setProperty('--p', String(p))
     }
 
     let running = false
@@ -333,60 +341,90 @@ export function Scene() {
     }
   }, [])
 
-  const on = (i: number) => `panel${panel === i ? ' on' : ''}`
+  // Scrolls to the middle of a view's stretch of the story.
+  const go = (i: number) => {
+    const stage = stageRef.current!
+    const [a, b] = STEPS[i]!
+    scrollTo({ top: stage.offsetTop + ((a! + b!) / 2) * (stage.offsetHeight - innerHeight), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
   return (
-    <section className="stage" ref={stageRef} aria-label="Oriel at a glance">
+    <section className="stage" ref={stageRef} aria-label="One request, four ways to read it">
       <div className="pin">
         <div className="grid-bg" />
-        <canvas ref={canvasRef} aria-hidden="true" />
-        <div className="copy">
-          <div className="wrap">
-            <div className={on(0)}>
-              <div className="eyebrow"><span className="n">00</span> One request</div>
-              <h2>The mark is a trace.</h2>
-              <p>Oriel&apos;s logo is drawn in spans: the bars of a request as it moved through your services. Scroll, and the same 25 spans show you what Oriel shows you.</p>
-              <ul>
-                <li>One checkout, nine services</li>
-                <li>Four ways to read it</li>
-                <li>Nothing here is a screenshot</li>
-              </ul>
+        <div className="wrap story">
+          <div className="chapters">
+            <div className="eyebrow">One request, four ways to read it</div>
+            <ol className="rail" ref={railRef}>
+              {CHAPTERS.map((c, i) => (
+                <li key={c.label} className={panel === i ? 'on' : undefined}>
+                  <button type="button" onClick={() => go(i)} aria-current={panel === i ? 'step' : undefined}>
+                    <span className="n">{String(i).padStart(2, '0')}</span>
+                    <span className="t">{c.label}</span>
+                  </button>
+                  <div className="more">
+                    <div>
+                      <h2>{c.title}</h2>
+                      <p>{c.body}</p>
+                      <ul>{c.points.map((pt) => <li key={pt}>{pt}</li>)}</ul>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="viewer">
+            <div className="viewer-head">
+              <span className="dot" />
+              <span className="mono id">trace 4bf92f35…a8e4736</span>
+              <span className="route">GET /checkout</span>
+              <div className="tabs" role="tablist" aria-label="View">
+                {CHAPTERS.map((c, i) => (
+                  <button key={c.label} type="button" role="tab" aria-selected={panel === i} onClick={() => go(i)}>{c.tab}</button>
+                ))}
+              </div>
             </div>
-            <div className={on(1)}>
-              <div className="eyebrow"><span className="n">01</span> Traces</div>
-              <h2>Every request, span by span.</h2>
-              <p>The mark you just saw is one checkout request: 25 spans across 9 services. Here it is as a waterfall, each span where it started and as long as it ran.</p>
-              <ul>
-                <li>Critical path: the spans the request waited on</li>
-                <li>Time spent per service</li>
-                <li>Logs of each span, beside it</li>
-              </ul>
-            </div>
-            <div className={on(2)}>
-              <div className="eyebrow"><span className="n">02</span> Flame graph</div>
-              <h2>The shape of the work.</h2>
-              <p>The same spans, stacked under their callers. Concurrent calls get their own rows, so the parallel work stays visible. Zoom into any span; find any span by name.</p>
-              <ul>
-                <li>Double-click to zoom</li>
-                <li>Search by name, service or id</li>
-                <li>Failed spans in red</li>
-              </ul>
-            </div>
-            <div className={on(3)}>
-              <div className="eyebrow"><span className="n">03</span> Service map</div>
-              <h2>Who calls whom.</h2>
-              <p>Gather the spans by service and the architecture draws itself: databases, caches, queues and outside APIs, with rates, errors and latency on every edge.</p>
-              <ul>
-                <li>Highlight by kind, health or protocol</li>
-                <li>Built from the spans; no configuration</li>
-                <li>Kafka, gRPC, SQL and HTTP edges</li>
-              </ul>
+            <div className="viewer-body" ref={bodyRef} />
+            <div className="viewer-foot">
+              <span><b>420</b> ms</span>
+              <span><b>25</b> spans</span>
+              <span><b>9</b> services</span>
+              <span className="bad"><i />1 failed call, retried</span>
             </div>
           </div>
         </div>
-        <div className="progress" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => <i key={i} className={panel === i ? 'on' : undefined} />)}
-        </div>
+        <canvas ref={canvasRef} aria-hidden="true" />
       </div>
     </section>
   )
 }
+
+const CHAPTERS = [
+  {
+    label: 'The mark',
+    tab: 'Mark',
+    title: 'The mark is a trace.',
+    body: "Oriel's logo is drawn in spans: the bars of one request as it moved through your services. Keep scrolling and the same 25 spans become what Oriel shows you.",
+    points: ['One checkout, nine services', 'Drawn live, not a screenshot'],
+  },
+  {
+    label: 'Waterfall',
+    tab: 'Waterfall',
+    title: 'Every request, span by span.',
+    body: 'Each span where it started and as long as it ran, nested under the call that made it, with its logs beside it.',
+    points: ['Critical path: what the request waited on', 'Time spent per service'],
+  },
+  {
+    label: 'Flame graph',
+    tab: 'Flame graph',
+    title: 'The shape of the work.',
+    body: 'The same spans stacked under their callers. Concurrent calls get their own rows, so parallel work stays visible.',
+    points: ['Double-click any span to zoom', 'Find spans by name, service or id'],
+  },
+  {
+    label: 'Service map',
+    tab: 'Map',
+    title: 'Who calls whom.',
+    body: 'Gather the spans by service and the architecture draws itself: databases, caches, queues and outside APIs.',
+    points: ['Rates, errors and latency on every edge', 'Built from spans, no configuration'],
+  },
+]
