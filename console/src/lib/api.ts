@@ -262,6 +262,8 @@ export type AlertCondition =
   // Exceptions only: a group never seen before, or a resolved group happening again.
   | { type: 'new'; window_minutes: number }
   | { type: 'regression'; window_minutes: number }
+  // Traces only: a deploy of the watched services made errors or p95 worse.
+  | { type: 'deploy'; window_minutes: number }
 export type AlertChannel =
   | { type: 'webhook' | 'slack' | 'teams' | 'discord'; url: string }
   | { type: 'email'; to: string[] }

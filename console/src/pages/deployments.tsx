@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { GitBranch } from '@/components/icons'
+import { BellRing, GitBranch } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, ServiceName } from '@/components/kit'
 import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
@@ -156,6 +156,13 @@ export function DeploymentsPage() {
           )}
           {worse > 0 && <span className="rounded-full bg-error/12 px-2.5 py-0.5 text-[12px] font-medium text-error">{worse} made things worse</span>}
           <span className="ml-auto text-[12px] text-muted-foreground">Each deploy&apos;s first half hour against the half hour before: error rate and p95 of the requests the service received.</span>
+          <Link
+            to="/alerts"
+            search={{ create: true, deploy: true, name: `A deploy${search.service ? ` of ${search.service}` : ''} made things worse`, query: { source: 'traces', measure: 'error_rate', ...(search.service ? { service: [search.service] } : {}) } }}
+            className="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
+          >
+            <BellRing className="size-3" /> Alert on bad deploys
+          </Link>
         </div>
         <ErrorBox error={error} />
         <Panel bodyClassName="p-0">

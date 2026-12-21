@@ -61,6 +61,7 @@ function formatOf(q: PanelQuery, metricUnit?: string) {
 export function conditionText(c: AlertCondition, format: (v: number) => string = String) {
   if (c.type === 'new') return `a new exception · within ${c.window_minutes}m`
   if (c.type === 'regression') return `a resolved exception again · within ${c.window_minutes}m`
+  if (c.type === 'deploy') return `a deploy made it worse · within ${c.window_minutes}m`
   return c.type === 'threshold'
     ? `${c.op} ${format(c.threshold)} · ${c.reduce} over ${c.window_minutes}m`
     : `${c.direction === 'both' ? 'unusual' : `unusually ${c.direction === 'above' ? 'high' : 'low'}`} (${c.sensitivity}σ vs ${c.baseline_hours}h) · ${c.reduce} over ${c.window_minutes}m`
@@ -79,6 +80,12 @@ const STARTERS = [
     description: 'Any service whose p95 latency is over 1 second for 5 minutes.',
     query: { source: 'traces', measure: 'p95', group_by: 'service' },
     condition: { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 1000 },
+  },
+  {
+    name: 'A deploy made things worse',
+    description: 'Any service whose error rate or p95 got clearly worse in the half hour after a deploy.',
+    query: { source: 'traces', measure: 'error_rate' },
+    condition: { type: 'deploy', window_minutes: 60 },
   },
   {
     name: 'A new kind of exception',
@@ -393,10 +400,10 @@ const ALERT_START: Record<PanelQuery['source'], PanelQuery> = {
   logs: { source: 'logs', measure: 'count', level: ['error'] },
   exceptions: { source: 'exceptions', measure: 'count', origin: true },
 }
-function draftFrom(s: { query?: PanelQuery; name?: string; metric?: string; agg?: string; group_by?: string[]; where?: string[] }): Draft {
+function draftFrom(s: { query?: PanelQuery; name?: string; deploy?: boolean; metric?: string; agg?: string; group_by?: string[]; where?: string[] }): Draft {
   const query: PanelQuery = s.query ?? { source: 'metrics', metric: s.metric ?? '', agg: s.agg, group_by: s.group_by, where: s.where }
   // Counting logs: the total in the window is what people mean by "more than 10 errors".
-  const condition = startCondition(query)
+  const condition: AlertCondition = s.deploy && query.source === 'traces' ? { type: 'deploy', window_minutes: 60 } : startCondition(query)
   return { name: s.name ?? (query.source === 'metrics' && query.metric ? `${query.metric} alert` : ''), enabled: true, severity: 'warning', query, condition, channels: [] }
 }
 
@@ -503,6 +510,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
                       { value: 'regression' as const, label: 'Regression' },
                     ]
                   : []),
+                ...(q.source === 'traces' ? [{ value: 'deploy' as const, label: 'Deploy made it worse' }] : []),
               ]}
             />
             <div className="flex flex-wrap items-end gap-3">
@@ -511,7 +519,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
                   <Segmented label="Reduce" value={c.reduce} onChange={(reduce) => setCond({ reduce })} options={(['avg', 'max', 'min', 'last', 'sum'] as const).map((v) => ({ value: v, label: v }))} />
                 </Field>
               )}
-              {num(c.type === 'new' || c.type === 'regression' ? 'Within minutes' : 'Over minutes', c.window_minutes, (window_minutes) => setCond({ window_minutes }), { min: 1, max: c.type === 'anomaly' ? 120 : 1440 })}
+              {num(c.type === 'new' || c.type === 'regression' || c.type === 'deploy' ? 'Within minutes' : 'Over minutes', c.window_minutes, (window_minutes) => setCond({ window_minutes }), { min: 1, max: c.type === 'anomaly' ? 120 : 1440 })}
               {c.type === 'threshold' && (
                 <>
                   <Field label="Fire when">
@@ -530,6 +538,11 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
                 </>
               )}
               {c.type === 'new' && <p className="pb-2 text-[12px] text-muted-foreground">Fires when an exception group never seen before appears, and again for each further one.</p>}
+              {c.type === 'deploy' && (
+                <p className="pb-2 text-[12px] text-muted-foreground">
+                  Half an hour after each deploy{q.source === 'traces' && q.service?.length ? ` of ${q.service.join(', ')}` : ''}, fires if its error rate rose by at least half and a whole point, or its p95 by a quarter and 50 ms. The measure above only picks what the rule's chart shows.
+                </p>
+              )}
               {c.type === 'regression' && <p className="pb-2 text-[12px] text-muted-foreground">Fires when a group you marked resolved happens again.</p>}
             </div>
             <PreviewLine result={preview.data} error={preview.error} loading={preview.isFetching} />

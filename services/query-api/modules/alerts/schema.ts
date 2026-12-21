@@ -19,6 +19,8 @@ const conditionSchema = z.discriminatedUnion('type', [
   // Exceptions only: a group never seen before appears, or a resolved group happens again.
   z.object({ type: z.literal('new'), window_minutes }),
   z.object({ type: z.literal('regression'), window_minutes }),
+  // Traces only: a deploy of the watched services made errors or latency worse, judged half an hour after it.
+  z.object({ type: z.literal('deploy'), window_minutes }),
 ])
 const url = z.url({ protocol: /^https?$/ }).max(2048)
 const region = z.enum(['us', 'eu']).default('us')
@@ -52,6 +54,9 @@ export const ruleSchema = z.object({
 }).refine((r) => !['new', 'regression'].includes(r.condition.type) || r.query.source === 'exceptions', {
   path: ['condition', 'type'],
   message: 'new and regression conditions need an exceptions query',
+}).refine((r) => r.condition.type !== 'deploy' || r.query.source === 'traces', {
+  path: ['condition', 'type'],
+  message: 'a deploy condition needs a traces query',
 })
 
 export type RuleSpec = z.infer<typeof ruleSchema>

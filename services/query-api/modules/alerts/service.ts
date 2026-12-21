@@ -9,6 +9,8 @@ import { LogService } from '../logs/service.ts'
 import { MetricService } from '../metrics/service.ts'
 import { TraceService } from '../traces/service.ts'
 import { VitalsService } from '../vitals/service.ts'
+import { DeploymentService } from '../deployments/service.ts'
+import { SETTLE_MS } from '../deployments/verdict.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from './oncall.ts'
@@ -42,7 +44,7 @@ function describe(q: PanelQuery, agg: string) {
 }
 const RANK = { firing: 0, nodata: 1, ok: 2 } as const
 
-@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier, VitalsService)
+@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier, VitalsService, DeploymentService)
 export class AlertService extends BaseService<AlertRepository> {
   private readonly metrics: MetricService
   private readonly traces: TraceService
@@ -50,8 +52,9 @@ export class AlertService extends BaseService<AlertRepository> {
   private readonly exceptions: ExceptionService
   private readonly notifier: Notifier
   private readonly vitals: VitalsService
+  private readonly deployments: DeploymentService
 
-  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier, vitals: VitalsService) {
+  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier, vitals: VitalsService, deployments: DeploymentService) {
     super(repo)
     this.metrics = metrics
     this.traces = traces
@@ -59,6 +62,7 @@ export class AlertService extends BaseService<AlertRepository> {
     this.exceptions = exceptions
     this.notifier = notifier
     this.vitals = vitals
+    this.deployments = deployments
   }
 
   /** The rule's query as series over [from, to], whatever its source: each answers in the same shape. */
@@ -90,12 +94,31 @@ export class AlertService extends BaseService<AlertRepository> {
     return { state: 'firing', value: groups.length, breaches, message: `${kind}${describeScope(q)} in the last ${c.window_minutes}m: ${list}${groups.length > 5 ? ` and ${groups.length - 5} more` : ''}` }
   }
 
+  /** Deploys judged worse in the window (a deploy is judged SETTLE_MS after it goes out): each one a breach. */
+  private async deployEvents(project: string, r: RuleSpec, now: number): Promise<Result> {
+    const q = r.query
+    if (q.source !== 'traces' || r.condition.type !== 'deploy') throw new Error('not a deploy rule')
+    const since = now - r.condition.window_minutes * MINUTE - SETTLE_MS
+    // ponytail: lists every deploy in the window and judges each (two rollup reads apiece); store verdicts if rules multiply.
+    const all = await this.deployments.list(project, { from: since - 15 * MINUTE, to: now })
+    const worse = all.filter((d) => Date.parse(d.at) >= since && d.verdict?.verdict === 'worse' && (!q.service?.length || q.service.includes(d.service)))
+    const scope = q.service?.length ? ` of ${q.service.join(', ')}` : ''
+    if (!worse.length) return { state: 'ok', value: null, breaches: [], message: `No deploy${scope} made things worse in the last ${r.condition.window_minutes}m` }
+    const pct = (w: { calls: number; errors: number }) => `${num((w.errors / Math.max(1, w.calls)) * 100)}%`
+    const what = (d: (typeof worse)[number]) =>
+      [d.verdict?.errors === 'worse' && `errors ${pct(d.before!)} → ${pct(d.after!)}`, d.verdict?.latency === 'worse' && `p95 ${withUnit(d.before!.p95_ms!, 'ms')} → ${withUnit(d.after!.p95_ms!, 'ms')}`].filter(Boolean).join(', ')
+    const breaches = worse.map((d) => ({ labels: { service: d.service, version: d.version }, value: d.after!.calls ? d.after!.errors / d.after!.calls : 0 }))
+    const list = worse.slice(0, 5).map((d) => `${d.service} ${d.version} (${what(d)})`).join('; ')
+    return { state: 'firing', value: worse.length, breaches, message: `A deploy made things worse: ${list}${worse.length > 5 ? ` and ${worse.length - 5} more` : ''}` }
+  }
+
   // ---------- evaluation ----------
 
   /** Runs the rule's query now and decides whether it is firing, and for which series. */
   async evaluate(project: string, r: RuleSpec, now = Date.now()): Promise<Result> {
     const c = r.condition
     if (c.type === 'new' || c.type === 'regression') return this.exceptionEvents(project, r, now)
+    if (c.type === 'deploy') return this.deployEvents(project, r, now)
     const windowFrom = now - c.window_minutes * MINUTE
     const from = c.type === 'anomaly' ? now - c.baseline_hours * 60 * MINUTE : windowFrom
     const step = c.window_minutes >= 5 || c.type === 'anomaly' ? 60 : 10
