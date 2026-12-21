@@ -53,7 +53,7 @@ export function TimeSeries({
       stroke: axisText,
       grid: { stroke: grid, width: 1 },
       ticks: { show: false },
-      font: '11px "Geist Mono Variable", ui-monospace, monospace',
+      font: '10.5px "JetBrains Mono Variable", ui-monospace, monospace',
     }
     const opts: uPlot.Options = {
       width: el.clientWidth,

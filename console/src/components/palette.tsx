@@ -106,10 +106,10 @@ export function PaletteButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex h-8 w-full items-center gap-2 rounded-md border bg-background/40 px-2.5 text-[12.5px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+      className="flex h-7 w-60 items-center gap-2 rounded-md border bg-background px-2.5 text-[12.5px] text-muted-foreground hover:border-input hover:text-foreground"
     >
       <Search className="size-3.5" />
-      <span className="flex-1 text-left">Search</span>
+      <span className="flex-1 text-left">Search or jump to…</span>
       <kbd className="num rounded-[3px] border px-1 text-[10.5px] text-faint">{mac ? '⌘K' : 'Ctrl K'}</kbd>
     </button>
   )

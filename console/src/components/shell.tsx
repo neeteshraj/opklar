@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Activity, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Repeat2, Rows3, ScrollText, Server, SlidersHorizontal, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
@@ -14,8 +14,11 @@ import { useApplyPreferences, useSavePreferences } from '@/lib/preferences'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
-type Item = { to: string; label: string; icon: LucideIcon; count?: number }
-const SECTIONS: { label: string; items: Item[] }[] = [
+type Item = { to: string; label: string; icon: LucideIcon }
+type Area = { label: string; items: Item[] }
+
+// The console's map: a handful of areas along the top, each with its pages as tabs beneath.
+const AREAS: Area[] = [
   {
     label: 'Observe',
     items: [
@@ -23,14 +26,24 @@ const SECTIONS: { label: string; items: Item[] }[] = [
       { to: '/services', label: 'Services', icon: Server },
       { to: '/traces', label: 'Traces', icon: Waypoints },
       { to: '/logs', label: 'Logs', icon: ScrollText },
-      { to: '/exceptions', label: 'Exceptions', icon: Bug },
       { to: '/metrics', label: 'Metrics', icon: LineChart },
+      { to: '/exceptions', label: 'Exceptions', icon: Bug },
+    ],
+  },
+  {
+    label: 'Systems',
+    items: [
+      { to: '/service-map', label: 'Service map', icon: Network },
+      { to: '/infrastructure', label: 'Infrastructure', icon: Ship },
+      { to: '/external', label: 'External APIs', icon: Globe },
+    ],
+  },
+  {
+    label: 'Monitor',
+    items: [
       { to: '/dashboards', label: 'Dashboards', icon: LayoutDashboard },
       { to: '/alerts', label: 'Alerts', icon: BellRing },
       { to: '/slos', label: 'SLOs', icon: Target },
-      { to: '/service-map', label: 'Service map', icon: Network },
-      { to: '/external', label: 'External APIs', icon: Globe },
-      { to: '/infrastructure', label: 'Infrastructure', icon: Ship },
     ],
   },
   {
@@ -50,6 +63,15 @@ const SECTIONS: { label: string; items: Item[] }[] = [
     ],
   },
 ]
+
+/** The area a path belongs to, and the page within it: /services/checkout is in Observe, under Services. */
+function placeOf(path: string) {
+  for (const area of AREAS) {
+    const item = area.items.find((i) => path === i.to || path.startsWith(`${i.to}/`))
+    if (item) return { area, item, exact: path === item.to }
+  }
+  return null
+}
 
 export function Shell() {
   const account = useAccount()
@@ -99,60 +121,56 @@ function SignedIn({ account }: { account: Account }) {
   const { data: alerts } = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const firing = alerts?.rules.filter((r) => r.enabled && r.state?.state === 'firing').length ?? 0
   const [palette, setPalette] = useState(false)
+  const path = useRouterState({ select: (r) => r.location.pathname })
+  const here = placeOf(path)
   return (
-    <div className="flex h-svh overflow-hidden">
-      <nav aria-label="Main" className="flex w-[212px] shrink-0 flex-col border-r bg-sidebar">
-        <Link to="/overview" className="flex h-12 items-center gap-2.5 border-b px-4 outline-none focus-visible:bg-sidebar-accent">
+    <div className="flex h-svh flex-col overflow-hidden">
+      <header className="relative z-30 flex h-11 shrink-0 items-center gap-1 border-b bg-chrome px-3">
+        <Link to="/" className="mr-1 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Oriel, start page">
           <Logo />
-          <span className="text-[14px] font-semibold tracking-[-0.01em]">Oriel</span>
+          <span className="text-[14px] font-semibold tracking-[-0.02em]">Oriel</span>
         </Link>
-        <div className="px-2 pt-3">
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        <ProjectMenu account={account} />
+        <nav aria-label="Areas" className="ml-2 flex h-full items-stretch">
+          {AREAS.map((area) => {
+            const active = here?.area === area
+            return (
+              <Link
+                key={area.label}
+                to={area.items[0]!.to}
+                aria-current={active ? 'true' : undefined}
+                className={cn(
+                  'relative flex items-center px-3 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground',
+                  active && 'text-foreground after:absolute after:inset-x-3 after:bottom-[-1px] after:h-[2px] after:rounded-full after:bg-[image:var(--brand)]',
+                )}
+              >
+                {area.label}
+                {area.label === 'Monitor' && firing > 0 && (
+                  <span className="num ml-1.5 rounded-full bg-error/15 px-1.5 text-[10.5px] leading-4 font-medium text-error" aria-label={`${firing} alerts firing`}>
+                    {firing}
+                  </span>
+                )}
+              </Link>
+            )
+          })}
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
           <PaletteButton onClick={() => setPalette(true)} />
+          <UserMenu account={account} />
         </div>
-        <CommandPalette pages={SECTIONS.flatMap((s) => s.items)} open={palette} onOpenChange={setPalette} />
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3">
-          {SECTIONS.map((section) => (
-            <div key={section.label} className="mb-4">
-              <div className="px-2 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-faint uppercase">{section.label}</div>
-              {section.items.map((item) => (
-                <NavItem key={item.to} item={item.to === '/alerts' ? { ...item, count: firing } : item} />
-              ))}
-            </div>
-          ))}
-        </div>
-        <div className="border-t p-2">
-          <AccountMenu account={account} />
-        </div>
-      </nav>
+        <CommandPalette pages={AREAS.flatMap((a) => a.items)} open={palette} onOpenChange={setPalette} />
+      </header>
+      {account.user.verified === false && <ConfirmEmail email={account.user.email} />}
       <main className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
-        {account.user.verified === false && <ConfirmEmail email={account.user.email} />}
         <Outlet />
       </main>
     </div>
   )
 }
 
-function NavItem({ item }: { item: Item }) {
-  // Link marks itself data-status="active" on its route and the routes below it.
-  return (
-    <Link
-      to={item.to}
-      className="group flex h-7 items-center gap-2.5 rounded-[4px] px-2 text-[13px] text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:bg-sidebar-accent data-[status=active]:bg-sidebar-accent data-[status=active]:text-foreground"
-    >
-      <item.icon className="size-[15px] shrink-0 text-faint group-data-[status=active]:text-primary" />
-      {item.label}
-      {!!item.count && (
-        <span className="num ml-auto rounded-[3px] bg-error/15 px-1.5 text-[11px] leading-[18px] font-medium text-error" aria-label={`${item.count} firing`}>
-          {item.count}
-        </span>
-      )}
-    </Link>
-  )
-}
-
-function AccountMenu({ account }: { account: Account }) {
-  const { choice } = useTheme()
-  const savePreferences = useSavePreferences()
+/** The project in use, and the others to switch to; its settings and keys. */
+function ProjectMenu({ account }: { account: Account }) {
   const current = useCurrentProject()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -161,29 +179,15 @@ function AccountMenu({ account }: { account: Account }) {
     // Every cached answer belongs to the old project.
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
   }
-  const [leaving, setLeaving] = useState(false)
-  const signOut = async () => {
-    setLeaving(false)
-    await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
-    setProject(null)
-    queryClient.clear()
-    queryClient.setQueryData(['account'], null)
-  }
+  const readOnly = current?.scopes?.length === 0
   return (
-    <>
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-10 w-full items-center gap-2.5 rounded-[4px] px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:bg-sidebar-accent">
-        <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-primary/15 text-[11px] font-semibold text-primary uppercase">{account.user.name[0]}</span>
-        <span className="grid min-w-0 flex-1 leading-tight">
-          <span className="truncate text-[12.5px] text-foreground">{current?.name ?? 'No project'}</span>
-          <span className="truncate text-[11px] text-faint">
-            {current?.scopes?.length === 0 && <span className="text-warn">Read only · </span>}
-            {account.user.email}
-          </span>
-        </span>
+      <DropdownMenuTrigger className="flex h-8 max-w-[260px] items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="truncate font-medium">{current?.name ?? 'No project'}</span>
+        {readOnly && <span className="shrink-0 rounded-[3px] border border-warn/40 px-1 text-[10.5px] text-warn">read only</span>}
         <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-60">
+      <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel className="text-[11px] font-medium text-faint uppercase">Projects</DropdownMenuLabel>
         {account.projects.map((p) => (
           <DropdownMenuItem key={p.id} className="text-[12.5px]" onSelect={() => switchTo(p.id)}>
@@ -197,8 +201,39 @@ function AccountMenu({ account }: { account: Account }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem className="text-[12.5px]" onSelect={() => navigate({ to: '/settings' })}>
           <Settings />
-          Settings and API keys
+          Project settings and API keys
         </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Who is signed in: preferences, theme, sign out. */
+function UserMenu({ account }: { account: Account }) {
+  const { choice } = useTheme()
+  const savePreferences = useSavePreferences()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [leaving, setLeaving] = useState(false)
+  const signOut = async () => {
+    setLeaving(false)
+    await api('/v1/auth/signout', {}, { method: 'POST' }).catch(() => {})
+    setProject(null)
+    queryClient.clear()
+    queryClient.setQueryData(['account'], null)
+  }
+  return (
+    <>
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label={`Account: ${account.user.name}`} className="grid size-7 place-items-center rounded-full bg-[image:var(--brand)] text-[11.5px] font-semibold text-white uppercase outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
+        {account.user.name[0]}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <div className="px-2 py-1.5">
+          <div className="truncate text-[12.5px] font-medium">{account.user.name}</div>
+          <div className="truncate text-[11.5px] text-faint">{account.user.email}</div>
+        </div>
+        <DropdownMenuSeparator />
         <DropdownMenuItem className="text-[12.5px]" onSelect={() => navigate({ to: '/preferences' })}>
           <SlidersHorizontal />
           Your preferences
@@ -246,12 +281,45 @@ export function Logo({ className }: { className?: string }) {
   return <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" aria-hidden className={cn('size-5 shrink-0', className)} />
 }
 
-/** The bar at the top of every page: title on the left, controls on the right. */
+/**
+ * The second row under the areas: on an area's own pages, their tabs; deeper in (one service, one trace), the
+ * page it belongs to and this one's title. The page's controls sit on the right.
+ */
 export function PageBar({ title, children, back }: { title: ReactNode; children?: ReactNode; back?: ReactNode }) {
+  const path = useRouterState({ select: (r) => r.location.pathname })
+  const here = placeOf(path)
   return (
-    <div className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
-      {back}
-      <h1 className="min-w-0 truncate text-[14px] font-medium">{title}</h1>
+    <div className="sticky top-0 z-20 flex h-10 items-center gap-3 border-b bg-background/90 px-4 backdrop-blur-md">
+      {here?.exact ? (
+        <>
+          <h1 className="sr-only">{title}</h1>
+          <nav aria-label={here.area.label} className="-mb-px flex h-full items-stretch gap-1">
+            {here.area.items.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="relative flex items-center gap-1.5 px-2 text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-2 data-[status=active]:after:bottom-0 data-[status=active]:after:h-[2px] data-[status=active]:after:bg-primary"
+              >
+                <item.icon className="size-3.5 text-faint" />
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 text-[13px]">
+          {back}
+          {here && (
+            <>
+              <Link to={here.item.to} className="shrink-0 text-muted-foreground hover:text-foreground">
+                {here.item.label}
+              </Link>
+              <span className="text-faint" aria-hidden>/</span>
+            </>
+          )}
+          <h1 className="min-w-0 truncate font-medium">{title}</h1>
+        </div>
+      )}
       <div className="ml-auto flex items-center gap-2">{children}</div>
     </div>
   )

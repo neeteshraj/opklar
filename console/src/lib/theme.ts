@@ -12,6 +12,8 @@ function apply() {
   for (const l of listeners) l()
 }
 media.addEventListener('change', apply)
+// public/theme.js sets the class before first paint; this keeps it right if that script did not run.
+apply()
 
 export function setTheme(c: ThemeChoice) {
   localStorage.setItem(KEY, c)
