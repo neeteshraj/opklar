@@ -21,10 +21,23 @@ const conditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('regression'), window_minutes }),
 ])
 const url = z.url({ protocol: /^https?$/ }).max(2048)
+const region = z.enum(['us', 'eu']).default('us')
 export const channelSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('webhook'), url }),
   z.object({ type: z.literal('slack'), url }),
   z.object({ type: z.literal('email'), to: z.array(z.email().max(254)).min(1).max(20) }),
+  // An Events API v2 integration's routing key: firing triggers an incident, resolving resolves it.
+  z.object({ type: z.literal('pagerduty'), routing_key: z.string().trim().regex(/^[A-Za-z0-9]{32}$/, 'a PagerDuty routing key is 32 letters and digits'), region }),
+  // An API integration's key: firing creates an alert, resolving closes it.
+  z.object({ type: z.literal('opsgenie'), api_key: z.string().trim().regex(/^[A-Za-z0-9-]{20,64}$/, 'not an Opsgenie API key'), region }),
+  // A Teams workflow ("post to a channel when a webhook request is received") or incoming webhook URL.
+  z.object({ type: z.literal('teams'), url }),
+  z.object({ type: z.literal('discord'), url }),
+  z.object({
+    type: z.literal('telegram'),
+    bot_token: z.string().trim().regex(/^\d{5,}:[A-Za-z0-9_-]{30,}$/, 'a bot token looks like 123456789:AA…'),
+    chat_id: z.string().trim().regex(/^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/, 'a chat id is a number, or @channelname'),
+  }),
 ])
 export const ruleSchema = z.object({
   name: z.string().trim().min(1).max(200),

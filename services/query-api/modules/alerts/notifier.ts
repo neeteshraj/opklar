@@ -1,7 +1,9 @@
-// Delivers alert notifications: email over SMTP, Slack incoming webhooks, and plain JSON webhooks.
+// Delivers alert notifications: email over SMTP, and HTTP to Slack, PagerDuty, Opsgenie, Teams, Discord,
+// Telegram and plain JSON webhooks (see destinations.ts for what each receives).
 import { createTransport, type Transporter } from 'nodemailer'
 import { log } from '../../../shared/runtime.ts'
 import { Service, Token } from '../../../shared/di.ts'
+import { outgoing } from './destinations.ts'
 import type { Channel, Rule, State } from './schema.ts'
 
 export type NotifierConfig = {
@@ -92,15 +94,21 @@ export class Notifier {
       await this.mailer.sendMail({ from: this.from, to: ch.to, subject: `[${tag}] ${rule.name}`, ...emailBody(headline, state, link) })
       return { ok: true }
     }
-    const icon = test ? ':test_tube:' : state.state === 'firing' ? ':red_circle:' : ':large_green_circle:'
-    const body =
-      ch.type === 'slack'
-        ? { text: `${icon} *${headline}*\n${state.message}${link ? `\n<${link}|Open in Oriel>` : ''}` }
-        : { rule: { id: rule.id, name: rule.name }, project: rule.project, state: state.state, test, value: state.value, breaches: state.breaches, message: state.message, at: state.evaluated_at, link }
-    const res = await fetch(ch.url, {
+    const kind = test ? 'test' : state.state === 'firing' ? 'firing' : 'resolved'
+    const r = outgoing(ch, {
+        rule: { id: rule.id, name: rule.name, project: rule.project, severity: rule.severity },
+        kind,
+        headline,
+        message: state.message,
+        value: state.value,
+        breaches: state.breaches,
+        at: state.evaluated_at,
+        link,
+    })
+    const res = await fetch(r.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': 'oriel-alerts' },
-      body: JSON.stringify(body),
+      headers: { ...r.headers, 'user-agent': 'oriel-alerts' },
+      body: JSON.stringify(r.body),
       redirect: 'manual',
       signal: AbortSignal.timeout(5000),
     })

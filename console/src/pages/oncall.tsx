@@ -13,7 +13,7 @@ import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { clock } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
-import { ChannelRow, SeverityTag } from './alerts'
+import { ChannelRow, channelLabel, SeverityTag } from './alerts'
 
 type ScheduleSpec = { name: string; members: string[]; rotation: 'daily' | 'weekly'; handoff_hour: number; start: string }
 type Schedule = ScheduleSpec & { id: string; now: { current: string; next: string; until: string } }
@@ -127,7 +127,7 @@ export function OncallPage() {
                           <span>{r.services.length ? r.services.join(', ') : 'every service'}</span>
                           <span className="text-faint">→</span>
                           {r.schedule_id && <span className="rounded-[4px] border px-1.5">on call: {nameOf.get(r.schedule_id) ?? 'deleted schedule'}</span>}
-                          {r.channels.map((c, k) => <span key={k} className="rounded-[4px] border px-1.5">{c.type === 'email' ? `email ${c.to.join(', ')}` : c.type}</span>)}
+                          {r.channels.map((c, k) => <span key={k} className="rounded-[4px] border px-1.5">{channelLabel(c)}</span>)}
                           {r.escalate_after_minutes !== null && <span className="text-warn">escalates after {r.escalate_after_minutes}m</span>}
                         </span>
                       </div>

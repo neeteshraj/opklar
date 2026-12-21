@@ -4,6 +4,7 @@ import { ArrowLeft, BellOff, BellRing, Check, MoreHorizontal, Pencil, Plus, Powe
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ImpactPanel } from '@/components/impact'
 import { MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
@@ -300,7 +301,7 @@ export function AlertPage() {
             </Fact>
           )}
           {r.silenced_until && <Fact label="Silenced">{`until ${clock(r.silenced_until)} (notifications held back; evaluation goes on)`}</Fact>}
-          <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => (c.type === 'email' ? `Email ${c.to.join(', ')}` : `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`)).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
+          <Fact label="Notifies">{r.channels.length ? r.channels.map(channelLabel).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
         {r.state?.state === 'firing' && (
           <Panel title="Breaching now" bodyClassName="p-1">
@@ -569,17 +570,72 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
 }
 
 /** One notification channel. Email addresses are typed as text and kept as a list. */
+const CHANNELS: { value: AlertChannel['type']; label: string }[] = [
+  { value: 'email', label: 'Email' },
+  { value: 'slack', label: 'Slack' },
+  { value: 'pagerduty', label: 'PagerDuty' },
+  { value: 'opsgenie', label: 'Opsgenie' },
+  { value: 'teams', label: 'Microsoft Teams' },
+  { value: 'discord', label: 'Discord' },
+  { value: 'telegram', label: 'Telegram' },
+  { value: 'webhook', label: 'Webhook' },
+]
+const URL_HINT: Record<'webhook' | 'slack' | 'teams' | 'discord', string> = {
+  slack: 'https://hooks.slack.com/services/…',
+  teams: 'Workflow URL: https://…logic.azure.com/workflows/…',
+  discord: 'https://discord.com/api/webhooks/…',
+  webhook: 'https://example.com/oriel-alerts',
+}
+
+/** A fresh channel of a kind, keeping a URL across the kinds that use one. */
+function channelOf(type: AlertChannel['type'], from: AlertChannel): AlertChannel {
+  switch (type) {
+    case 'email':
+      return { type, to: [] }
+    case 'pagerduty':
+      return { type, routing_key: '', region: 'us' }
+    case 'opsgenie':
+      return { type, api_key: '', region: 'us' }
+    case 'telegram':
+      return { type, bot_token: '', chat_id: '' }
+    default:
+      return { type, url: 'url' in from ? from.url : '' }
+  }
+}
+
+/** Where a channel sends, as people recognise it: never its secret. */
+export function channelLabel(c: AlertChannel) {
+  const name = CHANNELS.find((k) => k.value === c.type)?.label ?? c.type
+  if (c.type === 'email') return `Email ${c.to.join(', ')}`
+  if (c.type === 'pagerduty') return `PagerDuty …${c.routing_key.slice(-4)}`
+  if (c.type === 'opsgenie') return `Opsgenie …${c.api_key.slice(-4)}`
+  if (c.type === 'telegram') return `Telegram ${c.chat_id}`
+  try {
+    return `${name} ${new URL(c.url).host}`
+  } catch {
+    return name
+  }
+}
+
 export function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel: AlertChannel; email: boolean; onChange: (c: AlertChannel) => void; onRemove: () => void }) {
   const [addresses, setAddresses] = useState(ch.type === 'email' ? ch.to.join(', ') : '')
-  const types = [
-    { value: 'email' as const, label: 'Email' },
-    { value: 'slack' as const, label: 'Slack' },
-    { value: 'webhook' as const, label: 'Webhook' },
-  ].filter((t) => t.value !== 'email' || email || ch.type === 'email')
-  const setType = (type: AlertChannel['type']) => onChange(type === 'email' ? { type, to: [] } : { type, url: ch.type === 'email' ? '' : ch.url })
+  const types = CHANNELS.filter((t) => t.value !== 'email' || email || ch.type === 'email')
+  const field = 'num h-8 min-w-0 flex-1 rounded-md text-[12px]'
+  const region = (value: 'us' | 'eu', set: (r: 'us' | 'eu') => void) => (
+    <Segmented label="Region" value={value} onChange={set} options={[{ value: 'us', label: 'US' }, { value: 'eu', label: 'EU' }]} />
+  )
   return (
-    <div className="flex items-center gap-2">
-      <Segmented label="Channel type" value={ch.type} onChange={setType} options={types} />
+    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+      <Select value={ch.type} onValueChange={(v) => onChange(channelOf(v as AlertChannel['type'], ch))}>
+        <SelectTrigger size="sm" aria-label="Channel type" className="h-8 w-40 shrink-0 text-[12px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {types.map((t) => (
+            <SelectItem key={t.value} value={t.value} className="text-[12.5px]">{t.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {ch.type === 'email' ? (
         <Input
           value={addresses}
@@ -589,18 +645,27 @@ export function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel
           }}
           placeholder="oncall@example.com, team@example.com"
           aria-label="Email addresses"
-          className="num h-8 flex-1 rounded-md text-[12px]"
+          className={field}
         />
+      ) : ch.type === 'pagerduty' ? (
+        <>
+          <Input value={ch.routing_key} onChange={(e) => onChange({ ...ch, routing_key: e.target.value.trim() })} placeholder="Integration key (Events API v2), 32 characters" aria-label="PagerDuty integration key" className={field} autoComplete="off" spellCheck={false} />
+          {region(ch.region, (r) => onChange({ ...ch, region: r }))}
+        </>
+      ) : ch.type === 'opsgenie' ? (
+        <>
+          <Input value={ch.api_key} onChange={(e) => onChange({ ...ch, api_key: e.target.value.trim() })} placeholder="API integration key" aria-label="Opsgenie API key" className={field} autoComplete="off" spellCheck={false} />
+          {region(ch.region, (r) => onChange({ ...ch, region: r }))}
+        </>
+      ) : ch.type === 'telegram' ? (
+        <>
+          <Input value={ch.bot_token} onChange={(e) => onChange({ ...ch, bot_token: e.target.value.trim() })} placeholder="Bot token, 123456789:AA…" aria-label="Telegram bot token" className={field} autoComplete="off" spellCheck={false} />
+          <Input value={ch.chat_id} onChange={(e) => onChange({ ...ch, chat_id: e.target.value.trim() })} placeholder="Chat id or @channel" aria-label="Telegram chat id" className="num h-8 w-40 rounded-md text-[12px]" />
+        </>
       ) : (
-        <Input
-          value={ch.url}
-          onChange={(e) => onChange({ type: ch.type, url: e.target.value })}
-          placeholder={ch.type === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://example.com/oriel-alerts'}
-          aria-label={`${ch.type} URL`}
-          className="num h-8 flex-1 rounded-md text-[12px]"
-        />
+        <Input value={ch.url} onChange={(e) => onChange({ type: ch.type, url: e.target.value })} placeholder={URL_HINT[ch.type]} aria-label={`${ch.type} URL`} className={field} />
       )}
-      <Button variant="ghost" size="icon" className="size-8 rounded-md" aria-label="Remove channel" onClick={onRemove}>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0 rounded-md" aria-label="Remove channel" onClick={onRemove}>
         <X className="size-3.5" />
       </Button>
     </div>

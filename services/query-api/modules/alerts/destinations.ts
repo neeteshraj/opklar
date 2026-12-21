@@ -1,0 +1,123 @@
+// The HTTP request each kind of channel gets for a notification: built here, sent by the notifier. Kept pure,
+// so the exact payload every service receives is tested without the network.
+import type { Breach, Channel } from './schema.ts'
+
+export type Message = {
+  rule: { id: string; name: string; project: string; severity?: 'critical' | 'warning' | 'info' }
+  /** firing, resolved, or a test the person asked for. */
+  kind: 'firing' | 'resolved' | 'test'
+  headline: string
+  message: string
+  value: number | null
+  breaches: Breach[]
+  at: string
+  link?: string
+}
+export type Outgoing = { url: string; headers: Record<string, string>; body: unknown }
+
+/** One incident per rule in PagerDuty and Opsgenie, so firing again updates it and resolving closes it. */
+const incidentKey = (m: Message) => (m.kind === 'test' ? `oriel-test-${m.rule.id}-${Date.parse(m.at) || 0}` : `oriel-${m.rule.id}`)
+const JSON_TYPE = { 'content-type': 'application/json' }
+// The colour of the side bar in Teams, Discord and Slack-like cards.
+const COLOUR = { firing: 0xe5484d, resolved: 0x30a46c, test: 0x7262ff }
+
+export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): Outgoing {
+  switch (ch.type) {
+    case 'webhook':
+      return {
+        url: ch.url,
+        headers: JSON_TYPE,
+        body: { rule: { id: m.rule.id, name: m.rule.name }, project: m.rule.project, state: m.kind === 'resolved' ? 'ok' : 'firing', test: m.kind === 'test', severity: m.rule.severity, value: m.value, breaches: m.breaches, message: m.message, at: m.at, link: m.link },
+      }
+    case 'slack': {
+      const icon = m.kind === 'test' ? ':test_tube:' : m.kind === 'firing' ? ':red_circle:' : ':large_green_circle:'
+      return { url: ch.url, headers: JSON_TYPE, body: { text: `${icon} *${m.headline}*\n${m.message}${m.link ? `\n<${m.link}|Open in Oriel>` : ''}` } }
+    }
+    case 'pagerduty': {
+      const url = `https://events.${ch.region === 'eu' ? 'eu.' : ''}pagerduty.com/v2/enqueue`
+      const base = { routing_key: ch.routing_key, dedup_key: incidentKey(m) }
+      if (m.kind === 'resolved') return { url, headers: JSON_TYPE, body: { ...base, event_action: 'resolve' } }
+      return {
+        url,
+        headers: JSON_TYPE,
+        body: {
+          ...base,
+          event_action: 'trigger',
+          payload: {
+            summary: m.headline.slice(0, 1024),
+            source: 'oriel',
+            severity: m.kind === 'test' ? 'info' : (m.rule.severity ?? 'warning'),
+            timestamp: m.at,
+            component: m.rule.name,
+            custom_details: { message: m.message, value: m.value, breaches: m.breaches.slice(0, 20) },
+          },
+          ...(m.link ? { links: [{ href: m.link, text: 'Open in Oriel' }] } : {}),
+          client: 'Oriel',
+          ...(m.link ? { client_url: m.link } : {}),
+        },
+      }
+    }
+    case 'opsgenie': {
+      const api = `https://api.${ch.region === 'eu' ? 'eu.' : ''}opsgenie.com/v2/alerts`
+      const headers = { ...JSON_TYPE, authorization: `GenieKey ${ch.api_key}` }
+      const alias = incidentKey(m)
+      if (m.kind === 'resolved') return { url: `${api}/${encodeURIComponent(alias)}/close?identifierType=alias`, headers, body: { source: 'Oriel', note: m.message.slice(0, 25000) } }
+      const priority = m.kind === 'test' ? 'P5' : { critical: 'P1', warning: 'P3', info: 'P5' }[m.rule.severity ?? 'warning']
+      return {
+        url: api,
+        headers,
+        body: {
+          message: m.headline.slice(0, 130),
+          alias,
+          description: `${m.message}${m.link ? `\n\nOpen in Oriel: ${m.link}` : ''}`.slice(0, 15000),
+          priority,
+          source: 'Oriel',
+          tags: ['oriel', ...(m.rule.severity ? [m.rule.severity] : [])],
+          details: { rule: m.rule.name, ...(m.value !== null ? { value: String(m.value) } : {}), ...(m.link ? { link: m.link } : {}) },
+        },
+      }
+    }
+    case 'teams':
+      return {
+        url: ch.url,
+        headers: JSON_TYPE,
+        body: {
+          type: 'message',
+          attachments: [
+            {
+              contentType: 'application/vnd.microsoft.card.adaptive',
+              content: {
+                $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+                type: 'AdaptiveCard',
+                version: '1.4',
+                body: [
+                  { type: 'TextBlock', text: m.headline, weight: 'Bolder', size: 'Medium', wrap: true, color: m.kind === 'firing' ? 'Attention' : m.kind === 'resolved' ? 'Good' : 'Accent' },
+                  { type: 'TextBlock', text: m.message, wrap: true },
+                ],
+                ...(m.link ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Oriel', url: m.link }] } : {}),
+              },
+            },
+          ],
+        },
+      }
+    case 'discord':
+      return {
+        url: ch.url,
+        headers: JSON_TYPE,
+        body: {
+          username: 'Oriel',
+          // Plain text only: no one gets pinged by a metric label that happens to say @everyone.
+          allowed_mentions: { parse: [] },
+          embeds: [{ title: m.headline.slice(0, 256), description: m.message.slice(0, 4000), color: COLOUR[m.kind], timestamp: m.at, ...(m.link ? { url: m.link } : {}) }],
+        },
+      }
+    case 'telegram':
+      return {
+        url: `https://api.telegram.org/bot${ch.bot_token}/sendMessage`,
+        headers: JSON_TYPE,
+        // Plain text: alert messages are not escaped for Telegram's markup.
+        body: { chat_id: ch.chat_id, text: `${m.headline}\n${m.message}${m.link ? `\n${m.link}` : ''}`.slice(0, 4096), disable_web_page_preview: true },
+      }
+  }
+}
+

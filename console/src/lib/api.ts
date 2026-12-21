@@ -252,7 +252,12 @@ export type AlertCondition =
   // Exceptions only: a group never seen before, or a resolved group happening again.
   | { type: 'new'; window_minutes: number }
   | { type: 'regression'; window_minutes: number }
-export type AlertChannel = { type: 'webhook' | 'slack'; url: string } | { type: 'email'; to: string[] }
+export type AlertChannel =
+  | { type: 'webhook' | 'slack' | 'teams' | 'discord'; url: string }
+  | { type: 'email'; to: string[] }
+  | { type: 'pagerduty'; routing_key: string; region: 'us' | 'eu' }
+  | { type: 'opsgenie'; api_key: string; region: 'us' | 'eu' }
+  | { type: 'telegram'; bot_token: string; chat_id: string }
 export type Severity = 'critical' | 'warning' | 'info'
 export type AlertSpec = { name: string; description: string; enabled: boolean; severity?: Severity; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
 export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
