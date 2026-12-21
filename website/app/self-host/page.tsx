@@ -14,7 +14,7 @@ export default function SelfHost() {
           <div className="wrap">
             <div className="head reveal">
               <h2>Your servers. Five minutes.</h2>
-              <p>One script on any machine with Docker, or a Helm chart for the Kafka, ClickHouse and Redis you already run.</p>
+              <p>One script on any machine with Docker, or a Helm chart for the Kafka, ClickHouse and Redis you already run. Every step, setting and source is in the <a href="/docs">documentation</a>.</p>
             </div>
             <div className="install">
               <Install />

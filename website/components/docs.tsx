@@ -1,0 +1,805 @@
+// The documentation: every page's title, group and body, in reading order. app/docs renders them.
+import Link from 'next/link'
+import { GITHUB } from './chrome'
+import { Highlight, type Lang } from './highlight'
+
+export type Doc = { slug: string; group: string; title: string; lead: string; body: React.ReactNode }
+
+/** A section heading with an anchor of its own, for links into the middle of a page. */
+function H2({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <h2 id={id}>
+      <a href={`#${id}`}>{children}</a>
+    </h2>
+  )
+}
+function Code({ lang, children, file }: { lang: Lang; children: string; file?: string }) {
+  return (
+    <div className="doc-code">
+      {file && <div className="doc-file">{file}</div>}
+      <pre className="hl">
+        <code>
+          <Highlight lang={lang} code={children.trim()} />
+        </code>
+      </pre>
+    </div>
+  )
+}
+function Note({ children }: { children: React.ReactNode }) {
+  return <div className="doc-note">{children}</div>
+}
+/** Settings as a table: name, default, what it does. */
+function Settings({ rows }: { rows: [string, string, React.ReactNode][] }) {
+  return (
+    <div className="doc-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Setting</th>
+            <th>Default</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, def, what]) => (
+            <tr key={name}>
+              <td>
+                <code>{name}</code>
+              </td>
+              <td>{def ? <code>{def}</code> : <span className="dim">none</span>}</td>
+              <td>{what}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const INGEST = 'https://ingest.example.com'
+const CONSOLE = 'https://oriel.example.com'
+
+export const DOCS: Doc[] = [
+  // ---------- Getting started ----------
+  {
+    slug: '',
+    group: 'Getting started',
+    title: 'Introduction',
+    lead: 'Oriel is open-source observability you run yourself: traces, logs, metrics, exceptions, uptime, session replay and product analytics, in one place, on your servers.',
+    body: (
+      <>
+        <p>
+          Everything you send goes to your own ClickHouse, through your own Kafka (or Redpanda) and Redis. There is no hosted Oriel, no telemetry sent to the project and no licence key: every feature is in the{' '}
+          <a href={GITHUB}>repository</a> under the MIT licence.
+        </p>
+        <H2 id="how-it-fits">How it fits together</H2>
+        <ul>
+          <li>
+            <strong>Ingestion API</strong> (ports 8080 for HTTP, 50051 for gRPC) takes OpenTelemetry traces, logs and metrics, product events, session replay, Prometheus remote write and Elasticsearch-style bulk logs. It checks the key, applies rate limits and queues everything in Kafka.
+          </li>
+          <li>
+            <strong>Stream worker</strong> reads the queues and writes to ClickHouse in batches, with retries and a dead-letter topic: nothing is dropped in silence.
+          </li>
+          <li>
+            <strong>Query API</strong> (port 8081) serves the console, answers its queries, evaluates alerts and uptime checks, and sends notifications.
+          </li>
+        </ul>
+        <H2 id="where-next">Where next</H2>
+        <ul>
+          <li>
+            <Link href="/docs/install">Install with Docker</Link> on one machine, or <Link href="/docs/kubernetes">on Kubernetes</Link> with the Helm chart.
+          </li>
+          <li>
+            <Link href="/docs/first-steps">First steps</Link>: the first account, projects, keys and people.
+          </li>
+          <li>
+            <Link href="/docs/opentelemetry">Send data</Link> from your services, your <Link href="/docs/browser">web app</Link> and your log shippers.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    slug: 'install',
+    group: 'Getting started',
+    title: 'Install with Docker',
+    lead: 'One machine with Docker and about 6 GB of memory runs all of Oriel: the three services, ClickHouse, Redpanda and Redis.',
+    body: (
+      <>
+        <Code lang="sh">{`
+mkdir oriel && cd oriel
+curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh
+chmod +x install.sh
+./install.sh
+`}</Code>
+        <p>
+          The installer checks Docker and its memory, downloads the compose file, generates every secret into <code>.env</code>, and checks the three ports Oriel publishes: 8081 (console and query API), 8080 (OTLP/HTTP and events) and 50051 (OTLP/gRPC). When one is taken it names what holds it and suggests a free one. It then starts the stack, waits until every service is healthy and prints the console&apos;s address. If something fails, it shows that service&apos;s last log lines.
+        </p>
+        <p>
+          Run it again at any time: it keeps your settings and data. <code>./install.sh --yes</code> takes every suggestion without asking. ClickHouse, Redpanda and Redis are never published to the host.
+        </p>
+        <H2 id="https">Put HTTPS in front</H2>
+        <p>
+          Serve the console over HTTPS with any reverse proxy (Caddy, nginx, a cloud load balancer) in front of port 8081, and keep <code>COOKIE_SECURE=true</code>. Only for a plain-HTTP trial on localhost, set it to <code>false</code>. Set <code>ORIEL_PUBLIC_URL</code> to the address people open: links in emails use it.
+        </p>
+        <Code lang="env" file=".env">{`
+ORIEL_PUBLIC_URL=https://oriel.example.com
+COOKIE_SECURE=true
+ORIEL_VERSION=latest
+`}</Code>
+        <H2 id="upgrade">Upgrade</H2>
+        <p>
+          Pin <code>ORIEL_VERSION</code> to a release, change it to upgrade, and run <code>docker compose up -d</code>. Each service runs an idempotent setup step on start that creates topics, migrates the ClickHouse schema and adds keys, so there is no migration to run by hand.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'kubernetes',
+    group: 'Getting started',
+    title: 'Kubernetes',
+    lead: 'The Helm chart runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate.',
+    body: (
+      <>
+        <Code lang="sh">{`
+helm install oriel charts/oriel \\
+  --set kafka.brokers=redpanda:9092 \\
+  --set clickhouse.url=http://user:password@clickhouse:8123/oriel \\
+  --set redis.url=redis://:password@redis-master:6379
+`}</Code>
+        <p>
+          The chart does not install Kafka, ClickHouse or Redis. Credentials go into a Secret; set <code>existingSecret</code> to manage it yourself, with the keys <code>CLICKHOUSE_URL</code>, <code>REDIS_URL</code> and, as you need them, <code>API_KEYS</code>, <code>SMTP_URL</code>, <code>KAFKA_SASL_PASSWORD</code> and <code>OIDC_CLIENT_SECRET</code>.
+        </p>
+        <H2 id="values">Values worth knowing</H2>
+        <Settings
+          rows={[
+            ['kafka.brokers', '', 'Required. Comma-separated, e.g. redpanda-0.redpanda:9092.'],
+            ['kafka.partitions', '6', 'Partitions for the topics setup creates; stream-worker replicas beyond this sit idle.'],
+            ['kafka.replicationFactor', '3', 'Replication of those topics.'],
+            ['kafka.tls / kafka.caFile', 'false', 'Encrypt connections to the brokers; a CA bundle for a private CA.'],
+            ['kafka.sasl.mechanism', '', 'plain, scram-sha-256 or scram-sha-512, with kafka.sasl.username and kafka.sasl.password.'],
+            ['oidc.*', '', <>Single sign-on: see <Link href="/docs/security#sso">Security</Link>.</>],
+            ['smtpUrl', '', 'For alert, invitation and status page emails: smtp://user:password@host:587 or smtps://…:465.'],
+            ['otel.endpoint', '', "Where Oriel sends its own traces and metrics, if anywhere."],
+          ]}
+        />
+        <p>
+          <a href={`${GITHUB}/blob/main/charts/oriel/values.yaml`}>values.yaml</a> lists every option.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'first-steps',
+    group: 'Getting started',
+    title: 'First steps',
+    lead: 'The first account owns the server. Everyone after is invited into projects, with a role.',
+    body: (
+      <>
+        <H2 id="first-account">The first account</H2>
+        <p>
+          Open <code>{CONSOLE}/console</code> and sign up. That account owns the server: it alone changes server-wide settings such as retention and security. By default, sign-up then closes (<code>SIGNUP=first</code>) and everyone else is invited.
+        </p>
+        <H2 id="projects">Projects and keys</H2>
+        <p>
+          A project keeps its own data, keys, dashboards, alerts and people. Make one per product or environment. Each project has two kinds of API key, made and revoked under Settings, API keys:
+        </p>
+        <ul>
+          <li>
+            <strong>Ingest keys</strong> only send data. They can ship inside apps and web pages.
+          </li>
+          <li>
+            <strong>Query keys</strong> use the whole API for their project, changes included. Keep them private.
+          </li>
+        </ul>
+        <p>A key is shown once, when it is made, and only its hash is stored. Revoking one takes effect within ten seconds everywhere.</p>
+        <H2 id="people">People and roles</H2>
+        <p>
+          Invite people by email under Settings, Members. Everyone in a project reads everything in it; the role says what else they may change. <strong>Viewers</strong> change nothing; <strong>editors</strong> also build dashboards, alerts, SLOs and views, triage exceptions and upload source maps; <strong>admins</strong> also manage keys, members, roles and the audit trail. Projects can define their own roles from named permissions.
+        </p>
+        <H2 id="connect">Connect your first source</H2>
+        <p>
+          The console&apos;s Connect data page has a guide for 28 languages, platforms and tools, with your server&apos;s address and an ingest key filled in. The rest of these docs explain each one.
+        </p>
+      </>
+    ),
+  },
+
+  // ---------- Sending data ----------
+  {
+    slug: 'opentelemetry',
+    group: 'Sending data',
+    title: 'OpenTelemetry',
+    lead: 'Any OpenTelemetry SDK or Collector works unchanged: point its OTLP exporter at Oriel and add your ingest key.',
+    body: (
+      <>
+        <Code lang="env">{`
+OTEL_EXPORTER_OTLP_ENDPOINT=${INGEST}
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<your ingest key>
+OTEL_SERVICE_NAME=checkout
+`}</Code>
+        <p>
+          Every SDK reads these variables. Traces go to <code>/v1/traces</code>, logs to <code>/v1/logs</code> and metrics to <code>/v1/metrics</code> over HTTP (port 8080), or the same over gRPC on port 50051. Protobuf and JSON are both accepted, gzipped or not.
+        </p>
+        <H2 id="collector">With a Collector</H2>
+        <Code lang="yaml" file="collector.yaml">{`
+exporters:
+  otlphttp:
+    endpoint: ${INGEST}
+    headers: { x-api-key: <your ingest key> }
+service:
+  pipelines:
+    traces: { receivers: [otlp], exporters: [otlphttp] }
+    logs: { receivers: [otlp], exporters: [otlphttp] }
+    metrics: { receivers: [otlp], exporters: [otlphttp] }
+`}</Code>
+        <H2 id="people">Naming the person</H2>
+        <p>
+          Set <code>enduser.id</code> (or <code>user.id</code>) on spans and logs, and Oriel joins them to that person&apos;s product events, replays and errors: their timeline under Product, People, and the people an incident affected.
+        </p>
+        <Note>
+          LLM calls described with the OpenTelemetry GenAI conventions appear under Observe, LLM, with tokens, latency, failures and cost.
+        </Note>
+      </>
+    ),
+  },
+  {
+    slug: 'browser',
+    group: 'Sending data',
+    title: 'Web apps',
+    lead: 'Two small scripts for your own pages: session replay (which also reports web vitals), and web vitals alone. Both send with an ingest key.',
+    body: (
+      <>
+        <H2 id="replay">Session replay</H2>
+        <Code lang="html">{`
+<script src="${CONSOLE}/console/oriel-replay.js"
+        data-key="<ingest key>"
+        data-endpoint="${INGEST}" defer></script>
+`}</Code>
+        <p>
+          The script records what the page shows (with rrweb) and the requests it makes, and sends both every few seconds, compressed. It is private by default:
+        </p>
+        <ul>
+          <li>Every form field is masked in the browser, before anything is sent.</li>
+          <li>
+            Nothing inside an element with <code>class=&quot;oriel-block&quot;</code> is recorded, and text inside <code>oriel-mask</code> is masked.
+          </li>
+          <li>
+            <code>data-mask-text=&quot;true&quot;</code> masks all text on the page, for pages that show health or other personal data.
+          </li>
+        </ul>
+        <p>Name the person once they sign in, so their replays show on their page:</p>
+        <Code lang="ts">{`window.oriel.replay.identify(user.id)`}</Code>
+        <H2 id="traces">Linking requests to traces</H2>
+        <p>
+          Requests to the page&apos;s own origin carry a W3C <code>traceparent</code> header, so services instrumented with OpenTelemetry continue the trace, and each request in a replay opens its backend trace. For an API on another origin, list it (and allow the <code>traceparent</code> header in its CORS settings):
+        </p>
+        <Code lang="html">{`
+<script src="${CONSOLE}/console/oriel-replay.js" data-key="<ingest key>" data-endpoint="${INGEST}"
+        data-propagate="https://shop.example.com https://api.example.com" defer></script>
+`}</Code>
+        <p>If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.</p>
+        <H2 id="vitals">Web vitals</H2>
+        <p>
+          The replay script also reports Core Web Vitals (turn that off with <code>data-vitals=&quot;false&quot;</code>). Without replay, use the 4 kB vitals script:
+        </p>
+        <Code lang="html">{`
+<script src="${CONSOLE}/console/oriel-vitals.js"
+        data-key="<ingest key>"
+        data-endpoint="${INGEST}" defer></script>
+`}</Code>
+        <p>
+          Each visit reports LCP, INP, CLS, FCP and TTFB with its page path (ids folded: <code>/orders/123</code> is <code>/orders/:id</code>), its device class and its host. See <Link href="/docs/web-vitals">Web vitals</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'events',
+    group: 'Sending data',
+    title: 'Product events',
+    lead: 'What people did in your product, from any client, as JSON over HTTP (or protobuf over gRPC): the source of funnels, retention and people.',
+    body: (
+      <>
+        <Code lang="sh">{`
+curl ${INGEST}/v1/events/batch \\
+  -H 'x-api-key: <ingest key>' -H 'content-type: application/json' \\
+  -d @batch.json
+`}</Code>
+        <Code lang="json" file="batch.json">{`
+{
+  "batch_id": "0d8a7e3c-6f2b-4b8e-9c55-2f1a0b7d4e61",
+  "sent_at": "2026-12-21T10:00:05Z",
+  "events": [
+    {
+      "event_id": "7b1f8a52-3c9e-4f6d-8a21-5e0c9d3b2a71",
+      "event_name": "checkout_started",
+      "timestamp": "2026-12-21T10:00:01Z",
+      "anonymous_id": "a_3f9c",
+      "user_id": "user-42",
+      "properties": { "plan": "pro", "items": 3 }
+    }
+  ]
+}
+`}</Code>
+        <ul>
+          <li>Up to 1,000 events a batch. A resent batch or event (same ids) is stored once.</li>
+          <li>Timestamps must be within the last 90 days and at most a day ahead.</li>
+          <li>
+            Send <code>$identify</code> with both <code>anonymous_id</code> and <code>user_id</code> when someone signs in: their earlier anonymous events join them.
+          </li>
+        </ul>
+        <p>
+          The answer says how many were accepted, how many were duplicates, and why any were rejected. The full contract is in <a href={`${GITHUB}/tree/main/contracts`}>contracts/</a>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'shippers',
+    group: 'Sending data',
+    title: 'Log and metric shippers',
+    lead: 'Filebeat, Logstash, Vector and Fluent Bit send logs as if to Elasticsearch; Prometheus sends metrics with remote write. Point them at Oriel unchanged.',
+    body: (
+      <>
+        <H2 id="elastic">Elasticsearch-style shippers</H2>
+        <p>
+          Oriel answers the Elasticsearch <code>_bulk</code> API on the ingestion port. Use your ingest key as an API key, a bearer token or a basic-auth password, whichever the shipper offers.
+        </p>
+        <Code lang="yaml" file="filebeat.yml">{`
+output.elasticsearch:
+  hosts: ["${INGEST}"]
+  api_key: "oriel:<ingest key>"
+`}</Code>
+        <Code lang="conf" file="fluent-bit.conf">{`
+[OUTPUT]
+    Name        es
+    Match       *
+    Host        ingest.example.com
+    Port        443
+    tls         On
+    HTTP_User   oriel
+    HTTP_Passwd <ingest key>
+`}</Code>
+        <H2 id="prometheus">Prometheus remote write</H2>
+        <Code lang="yaml" file="prometheus.yml">{`
+remote_write:
+  - url: ${INGEST}/api/v1/write
+    authorization:
+      credentials: <ingest key>
+`}</Code>
+        <p>
+          Samples become metric points with their labels as attributes. To scrape <code>/metrics</code> endpoints without a Prometheus server, use the OpenTelemetry Collector&apos;s Prometheus receiver and its OTLP exporter.
+        </p>
+      </>
+    ),
+  },
+
+  // ---------- Using Oriel ----------
+  {
+    slug: 'traces',
+    group: 'Using Oriel',
+    title: 'Services and traces',
+    lead: 'Every service with its rate, errors and latency; every request as a waterfall or flame graph; and what calls what.',
+    body: (
+      <>
+        <ul>
+          <li>
+            <strong>Services</strong> show requests per second, error rate and p50 to p99 latency, measured on the requests each receives. Set an Apdex threshold per service and star its key operations.
+          </li>
+          <li>
+            <strong>Traces</strong> open as a waterfall or a flame graph: zoom into any span, search by name, service or id, see each span&apos;s logs beside it, and the critical path the request waited on.
+          </li>
+          <li>
+            <strong>Service map</strong>, <strong>datastores</strong> and <strong>external calls</strong> come from the spans themselves: databases, caches, queues and third-party APIs, each with its rate, errors and latency.
+          </li>
+          <li>
+            <strong>Kubernetes and hosts</strong> show nodes, pods and machines from the Collector&apos;s metrics, linked to the services on them.
+          </li>
+        </ul>
+        <p>
+          A trace that began in a recorded browser session links to its <Link href="/docs/session-replay">replay</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'logs',
+    group: 'Using Oriel',
+    title: 'Logs and pipelines',
+    lead: 'Search, filter and tail logs live, each one a click from its trace; and shape them before they are stored.',
+    body: (
+      <>
+        <p>
+          Filter by service, level and any attribute, search the message, or tail as lines land. Lines with a trace id open their trace; patterns group similar lines.
+        </p>
+        <H2 id="pipelines">Log pipelines</H2>
+        <p>
+          Pipeline, Log pipelines holds rules that run on logs before they are stored, in order, previewed on your own recent logs:
+        </p>
+        <ul>
+          <li>Parse JSON, or a pattern, from the message into attributes.</li>
+          <li>Take the level, message or service from a field.</li>
+          <li>Rename or remove attributes.</li>
+          <li>Mask matches (emails, tokens, card numbers) in the message and attributes.</li>
+          <li>Drop records you do not want to pay to keep.</li>
+        </ul>
+        <Note>Masking in a pipeline is the way to keep personal data that shows up inside log messages out of storage.</Note>
+      </>
+    ),
+  },
+  {
+    slug: 'dashboards',
+    group: 'Using Oriel',
+    title: 'Metrics and dashboards',
+    lead: 'Any metric you send, any aggregation, grouped by any attribute; and dashboards that mix metrics, traces, logs, exceptions and web vitals.',
+    body: (
+      <>
+        <p>
+          The metrics explorer keeps each metric&apos;s type (gauge, counter, histogram) and offers the aggregations that fit it. Group by any attribute; save what you find to a dashboard or turn it into an alert.
+        </p>
+        <p>
+          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions or web vitals. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'exceptions',
+    group: 'Using Oriel',
+    title: 'Exceptions and source maps',
+    lead: 'Failures grouped by cause, with the service where each one started, the release that brought it back, and the people it reached.',
+    body: (
+      <>
+        <p>
+          Exceptions come from span events and from logs that carry one. Groups can be resolved or ignored; a resolved group that happens again reopens as a regression. Each shows its first and last occurrence, its stack, the people affected and what they were doing.
+        </p>
+        <H2 id="source-maps">Source maps</H2>
+        <p>
+          Upload your source maps after each build, under the release your app reports as <code>service.version</code>; minified browser stacks then show the original file, function, line and code.
+        </p>
+        <Code lang="sh">{`
+for map in dist/assets/*.js.map; do
+  curl -X PUT "${CONSOLE}/v1/sourcemaps/$RELEASE/$(basename $map)" \\
+    -H "x-api-key: <query key>" -H 'content-type: application/json' --data-binary @$map
+done
+`}</Code>
+      </>
+    ),
+  },
+  {
+    slug: 'alerts',
+    group: 'Using Oriel',
+    title: 'Alerts and on-call',
+    lead: 'Rules on metrics, traces, logs, exceptions and web vitals, sent where your team is, to whoever is on call.',
+    body: (
+      <>
+        <H2 id="rules">Rules</H2>
+        <ul>
+          <li>
+            <strong>Threshold</strong>: above or below a value, over a window, by average, maximum, minimum, last or sum.
+          </li>
+          <li>
+            <strong>Anomaly</strong>: outside what the same series usually does, learned from the hours before.
+          </li>
+          <li>
+            <strong>New exception</strong> and <strong>regression</strong>, for exception queries.
+          </li>
+        </ul>
+        <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. A preview shows what it would say right now.</p>
+        <H2 id="channels">Where alerts go</H2>
+        <p>
+          Email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and plain JSON webhooks. PagerDuty and Opsgenie keep one incident per rule: firing opens it, resolving closes it. Keys and webhook paths are shown only to people who may change alerts.
+        </p>
+        <H2 id="oncall">On-call</H2>
+        <p>
+          Rotations (daily or weekly, with a hand-over hour) say who is on call; routes send alerts by severity and service to a rotation and channels, and escalate to the next person if nobody acknowledges in time.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'uptime',
+    group: 'Using Oriel',
+    title: 'Uptime and status pages',
+    lead: 'HTTP checks from this server and from places you choose, with TLS certificate warnings, and public status pages with incidents and maintenance.',
+    body: (
+      <>
+        <H2 id="checks">Checks</H2>
+        <p>
+          Monitor, Uptime checks an address every 30 seconds to every hour: the status (<code>2xx</code>, <code>200-204</code>, lists), text the answer must contain, redirects and a timeout. A check is down after the failures in a row you choose, up again on its first pass, and warns once before its TLS certificate expires. It notifies through the same channels as alerts.
+        </p>
+        <H2 id="locations">From more than one place</H2>
+        <p>
+          Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:
+        </p>
+        <Code lang="sh">{`
+docker run -d --restart unless-stopped --name oriel-probe \\
+  -e ORIEL_URL=${CONSOLE} \\
+  -e ORIEL_PROBE_TOKEN=<token shown when the location was added> \\
+  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
+`}</Code>
+        <p>A check is then down when any, most or all of its active locations are failing; a location that stops reporting drops out of the count.</p>
+        <H2 id="status-pages">Status pages</H2>
+        <p>
+          A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance; during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'session-replay',
+    group: 'Using Oriel',
+    title: 'Session replay',
+    lead: 'Watch what someone saw and did, with every request beside it, each one a click from its backend trace.',
+    body: (
+      <>
+        <p>
+          Product, Replays lists recorded sessions: who, the page they entered on, how long, and their clicks, requests, errors, rage clicks and dead clicks. The player shows the page as they saw it (inputs masked), at 1×, 2× or 4×, with errors, failed requests and frustration marked on the timeline. Each request links to its trace.
+        </p>
+        <H2 id="frustration">Rage clicks and dead clicks</H2>
+        <ul>
+          <li>
+            <strong>Rage clicks</strong>: three or more clicks within a second, in one spot.
+          </li>
+          <li>
+            <strong>Dead clicks</strong>: a click on something that looks clickable (a link, a button, a pointer cursor) after which nothing changes, scrolls, navigates or makes a request for 1.5 seconds.
+          </li>
+        </ul>
+        <p>The Frustration view ranks the elements people fight with most, by page, each with a replay opened a second before the click.</p>
+        <p>
+          Recordings are kept 30 days. Erasing a person (Product, People) erases their recordings with the rest of their data. Set up: <Link href="/docs/browser#replay">Web apps</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'web-vitals',
+    group: 'Using Oriel',
+    title: 'Web vitals',
+    lead: 'How fast each page loads, answers and settles for the people who use it: Core Web Vitals from real visits.',
+    body: (
+      <>
+        <p>
+          Observe, Web vitals shows each metric at the 75th percentile (what three in four visits got, or better), judged by Google&apos;s thresholds, against the period before, with its split of good, needs-improvement and poor visits; a trend; and every page side by side. Filter by device and site.
+        </p>
+        <Settings
+          rows={[
+            ['LCP', '2.5 s / 4 s', 'Largest Contentful Paint: when the main content has loaded.'],
+            ['INP', '200 ms / 500 ms', 'Interaction to Next Paint: how quickly the page answers clicks and keys.'],
+            ['CLS', '0.1 / 0.25', 'Cumulative Layout Shift: how much the page jumps while loading.'],
+            ['FCP', '1.8 s / 3 s', 'First Contentful Paint: when anything first appears.'],
+            ['TTFB', '800 ms / 1.8 s', 'Time to First Byte: how long the server takes to start answering.'],
+          ]}
+        />
+        <p className="dim">The second column is good up to / poor past.</p>
+        <p>
+          Web vitals are a source for alert rules and dashboard panels: for example, alert when the p75 LCP of <code>/checkout</code> on mobile passes 4 s. Set up: <Link href="/docs/browser#vitals">Web apps</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'product',
+    group: 'Using Oriel',
+    title: 'Product analytics and people',
+    lead: 'What people did, next to what the system did: events, funnels, retention, and one person across everything.',
+    body: (
+      <>
+        <ul>
+          <li>
+            <strong>Events</strong>: count or measure any event, split by any property.
+          </li>
+          <li>
+            <strong>Funnels</strong>: where people drop between steps, and why: the errors and slow requests that set those who left apart from those who stayed.
+          </li>
+          <li>
+            <strong>Retention</strong>: who comes back, week by week.
+          </li>
+          <li>
+            <strong>People</strong>: one person&apos;s events, requests, logs, exceptions and replays in a single timeline, under every id linked to them.
+          </li>
+        </ul>
+        <H2 id="erasure">Erasing a person</H2>
+        <p>
+          An admin can erase everything stored about a person (a right-to-erasure request) from their page, or with <code>DELETE /v1/people/&lt;id&gt;</code>: their events and identity links, the spans and logs tagged with them, their exceptions and their recordings. The audit trail keeps only a hash of their id.
+        </p>
+      </>
+    ),
+  },
+
+  // ---------- Running it ----------
+  {
+    slug: 'configuration',
+    group: 'Running it',
+    title: 'Configuration reference',
+    lead: 'Every setting the services read from their environment, with its default.',
+    body: (
+      <>
+        <H2 id="stores">Stores (every service)</H2>
+        <Settings
+          rows={[
+            ['CLICKHOUSE_URL', '', 'Required. http(s)://user:password@host:8123/oriel. Use https:// to encrypt.'],
+            ['REDIS_URL', '', 'Required. redis://:password@host:6379, or rediss:// for TLS.'],
+            ['KAFKA_BROKERS', '', 'Required. Comma-separated host:port.'],
+            ['KAFKA_TLS', 'false', 'Encrypt connections to the brokers.'],
+            ['KAFKA_CA_FILE', '', 'A CA bundle for brokers with a private CA.'],
+            ['KAFKA_SASL_MECHANISM', '', 'plain, scram-sha-256 or scram-sha-512, with KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD.'],
+          ]}
+        />
+        <H2 id="query-api">Query API and console</H2>
+        <Settings
+          rows={[
+            ['PORT', '8081', 'Where the console and query API listen.'],
+            ['ORIEL_PUBLIC_URL', '', 'The address people open; links in emails use it, and only it.'],
+            ['ORIEL_INGEST_URL', 'http://localhost:8080', 'Where the console tells apps to send.'],
+            ['ORIEL_GRPC_URL', 'localhost:50051', 'The same, for gRPC.'],
+            ['COOKIE_SECURE', 'true', 'Secure session cookies (HTTPS only). false only for plain-HTTP trials.'],
+            ['TRUST_PROXY', 'false', 'Which proxies to believe for the client address: true, or addresses and ranges.'],
+            ['TRUSTED_ORIGINS', '', 'Other origins allowed to make cookie-authenticated changes.'],
+            ['CORS_ORIGIN', '', 'An origin allowed to call the query API from a browser.'],
+            ['SIGNUP', 'first', 'open, first (only the first account) or closed.'],
+            ['SIGNINS_PER_MINUTE', '20', 'Sign-in attempts a minute from one address.'],
+            ['SIGNUPS_PER_HOUR', '10', 'Sign-ups an hour from one address.'],
+            ['SMTP_URL', '', 'smtp://user:password@host:587 (STARTTLS) or smtps://…:465. Without it, no email.'],
+            ['ALERT_EMAIL_FROM', 'Oriel alerts <alerts@oriel.localhost>', 'The sender of every email.'],
+            ['ALERT_EVAL_SECONDS', '60', 'How often alert rules are evaluated.'],
+            ['SELF_PROJECT', '', "A project id for Oriel's own telemetry; SELF_PROJECT_ACCESS=all shares it with every account."],
+            ['OIDC_*', '', <>Single sign-on: see <Link href="/docs/security#sso">Security</Link>.</>],
+          ]}
+        />
+        <H2 id="ingestion">Ingestion API</H2>
+        <Settings
+          rows={[
+            ['PORT', '8080', 'HTTP: OTLP, events, replay, _bulk and remote write.'],
+            ['GRPC_PORT', '50051', 'OTLP/gRPC and Oriel gRPC.'],
+            ['RATE_LIMIT_EVENTS_PER_SEC', '20000', 'Per project.'],
+            ['RATE_LIMIT_SPANS_PER_SEC', '100000', 'Per project.'],
+            ['RATE_LIMIT_LOGS_PER_SEC', '100000', 'Per project.'],
+            ['RATE_LIMIT_METRIC_POINTS_PER_SEC', '100000', 'Per project.'],
+            ['RATE_LIMIT_REPLAY_CHUNKS_PER_SEC', '200', 'Session replay chunks, per project.'],
+            ['DEDUPE_TTL_SECONDS', '600', 'How long an event id is remembered, to drop resent batches.'],
+          ]}
+        />
+        <H2 id="setup">Setup step</H2>
+        <Settings
+          rows={[
+            ['TOPIC_PARTITIONS', '6', 'Partitions for the topics it creates.'],
+            ['TOPIC_REPLICATION_FACTOR', '1', 'Their replication.'],
+            ['API_KEYS', '', 'ingest:<key>:<project>,query:<key>:<project>: added or updated on every start, never removed.'],
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    slug: 'security',
+    group: 'Running it',
+    title: 'Security and access',
+    lead: 'Accounts, single sign-on, two-factor sign-in, sessions, the audit trail and erasure.',
+    body: (
+      <>
+        <H2 id="passwords">Passwords and sessions</H2>
+        <p>
+          Passwords are at least 12 characters and hashed with scrypt. Five failed sign-ins for an email address lock it for 15 minutes. Sessions are random tokens kept only as hashes, in an <code>HttpOnly</code>, <code>SameSite=Strict</code> cookie; people see every browser they are signed in on and can end any of them.
+        </p>
+        <H2 id="2fa">Two-factor sign-in</H2>
+        <p>
+          Anyone can turn on a code from an authenticator app under Settings, Account, with ten one-use recovery codes. The server owner can require it for everyone under Settings, Security.
+        </p>
+        <H2 id="sso">Single sign-on</H2>
+        <p>
+          Sign in through Okta, Microsoft Entra ID, Google Workspace, Keycloak or any OpenID Connect provider. Register Oriel there as a web application whose redirect URI is <code>{CONSOLE}/v1/auth/sso/callback</code>, then set:
+        </p>
+        <Settings
+          rows={[
+            ['OIDC_ISSUER', '', 'The provider, e.g. https://acme.okta.com.'],
+            ['OIDC_CLIENT_ID / OIDC_CLIENT_SECRET', '', 'From the provider.'],
+            ['OIDC_NAME', 'single sign-on', 'The button says Continue with <name>.'],
+            ['OIDC_ALLOWED_DOMAINS', '', 'People at these domains get an account on first sign-in; others must be invited.'],
+            ['OIDC_DEFAULT_PROJECT / OIDC_DEFAULT_ROLE', 'viewer', 'Where new accounts join, and as what.'],
+            ['OIDC_TRUST_MFA', 'false', "Count the provider's sign-in as two-factor."],
+            ['OIDC_ONLY', 'false', 'Turn off passwords for all but the server owner.'],
+          ]}
+        />
+        <H2 id="sign-out">Automatic sign-out</H2>
+        <p>Under Settings, Security: sign out a browser left unused (from 15 minutes) and end every sign-in after a lifetime (up to 7 days).</p>
+        <H2 id="audit">Audit trail</H2>
+        <p>
+          Every change, sign-in, failed sign-in and refused request is recorded with who, when, from where and the outcome; reads of data too, when the server asks for them. Field names only, never request bodies. Admins read it under Settings, Audit log, and export it as CSV. Entries are kept 400 days and cannot be changed or deleted through Oriel.
+        </p>
+        <Note>
+          For HIPAA and SOC 2, the <Link href="/security">security page</Link> and the <a href={`${GITHUB}/blob/main/docs/compliance.md`}>compliance guide</a> map these controls to each requirement.
+        </Note>
+      </>
+    ),
+  },
+  {
+    slug: 'retention',
+    group: 'Running it',
+    title: 'Retention and backups',
+    lead: 'How long each kind of data is kept, moving older data to object storage, and backing it all up.',
+    body: (
+      <>
+        <H2 id="retention">Retention</H2>
+        <p>
+          The server owner sets it under Settings, Data retention, and ClickHouse applies it. By default traces, logs and exceptions are kept 15 days, metrics 30, product events until deleted. Session replays are kept 30 days, the audit trail 400.
+        </p>
+        <H2 id="object-storage">Older data in object storage</H2>
+        <p>
+          Add a storage policy named <code>oriel_tiered</code>, with a volume named <code>cold</code> on an S3-compatible bucket, to ClickHouse; then choose after how many days data moves there. It is still queried, a little slower.
+        </p>
+        <Code lang="html" file="/etc/clickhouse-server/config.d/oriel-storage.xml">{`
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <cold>
+        <type>s3</type>
+        <endpoint>https://s3.eu-west-1.amazonaws.com/your-bucket/oriel/</endpoint>
+      </cold>
+    </disks>
+    <policies>
+      <oriel_tiered>
+        <volumes>
+          <hot><disk>default</disk></hot>
+          <cold><disk>cold</disk></cold>
+        </volumes>
+      </oriel_tiered>
+    </policies>
+  </storage_configuration>
+</clickhouse>
+`}</Code>
+        <H2 id="backups">Backups</H2>
+        <ul>
+          <li>
+            <strong>ClickHouse</strong> holds the telemetry, dashboards, alerts, pipelines, source maps and the audit trail: back it up with <code>BACKUP … TO S3(…)</code> or clickhouse-backup.
+          </li>
+          <li>
+            <strong>Redis</strong> holds accounts, projects, members, keys, sessions and settings: keep its persistence on and copy the snapshots. Losing it means signing everyone up again.
+          </li>
+          <li>
+            <strong>Kafka</strong> holds data in flight only.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    slug: 'api',
+    group: 'Running it',
+    title: 'API',
+    lead: 'Everything the console does, the API does: with a query key, for one project.',
+    body: (
+      <>
+        <Code lang="sh">{`
+curl "${CONSOLE}/v1/services?from=2026-12-21T00:00:00Z" -H 'x-api-key: <query key>'
+`}</Code>
+        <p>
+          A query key acts for its project and may read and change anything in it, except the audit trail. From a browser, a signed-in session works the same way. Times are ISO 8601; windows are <code>from</code> and <code>to</code>.
+        </p>
+        <H2 id="endpoints">A few endpoints</H2>
+        <Settings
+          rows={[
+            ['GET /v1/services', '', 'Services with rate, errors and latency.'],
+            ['GET /v1/traces/:id', '', 'One trace, every span.'],
+            ['GET /v1/logs', '', 'Logs, filtered and searched.'],
+            ['GET /v1/metrics/:name/query', '', 'A metric, aggregated and grouped.'],
+            ['GET /v1/alerts · POST /v1/alerts', '', 'Alert rules.'],
+            ['GET /v1/uptime · POST /v1/uptime', '', 'Uptime checks.'],
+            ['GET /v1/web-vitals', '', 'Core Web Vitals per metric and page.'],
+            ['GET /v1/replays', '', 'Recorded sessions.'],
+            ['PUT /v1/sourcemaps/:release/:file', '', 'Upload a source map.'],
+            ['DELETE /v1/people/:id', '', 'Erase a person.'],
+          ]}
+        />
+        <p>
+          The ingestion contracts (OpenAPI and protobuf) are in <a href={`${GITHUB}/tree/main/contracts`}>contracts/</a>.
+        </p>
+      </>
+    ),
+  },
+]
+
+export const GROUPS = [...new Set(DOCS.map((d) => d.group))]
+export const docBySlug = (slug: string) => DOCS.find((d) => d.slug === slug)

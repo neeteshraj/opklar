@@ -18,6 +18,7 @@ export function GitHubIcon() {
 const LINKS = [
   { href: '/features', label: 'Features' },
   { href: '/sources', label: 'Sources' },
+  { href: '/docs', label: 'Docs' },
   { href: '/security', label: 'Security' },
   { href: '/faq', label: 'FAQ' },
 ]
@@ -41,7 +42,7 @@ export function Nav({ solid = false }: { solid?: boolean }) {
         </Link>
         <nav className="nav-links" aria-label="Sections">
           {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} aria-current={path === l.href ? 'page' : undefined}>
+            <Link key={l.href} href={l.href} aria-current={path === l.href || (l.href === '/docs' && path.startsWith('/docs/')) ? 'page' : undefined}>
               {l.label}
             </Link>
           ))}
@@ -88,7 +89,7 @@ export function Footer() {
           <ul>
             <li><Link href="/self-host">Self-host</Link></li>
             <li><a href={`${GITHUB}/tree/main/charts/oriel`} rel="noopener">Helm chart</a></li>
-            <li><a href={`${GITHUB}#readme`} rel="noopener">Documentation</a></li>
+            <li><Link href="/docs">Documentation</Link></li>
           </ul>
         </div>
         <div>

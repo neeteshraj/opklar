@@ -1,6 +1,6 @@
 // A small syntax highlighter for the snippets on these pages: env files, YAML, TypeScript, shell and Fluent Bit
 // config. One regular expression per language, tried in order at each position; good enough for short snippets.
-export type Lang = 'env' | 'yaml' | 'ts' | 'sh' | 'conf'
+export type Lang = 'env' | 'yaml' | 'ts' | 'sh' | 'conf' | 'html' | 'json'
 
 type Rule = [cls: string, re: RegExp]
 const STRING: Rule = ['s', /^(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)/]
@@ -30,6 +30,8 @@ const RULES: Record<Lang, Rule[]> = {
     NUMBER,
   ],
   conf: [HASH_COMMENT, ['kw', /^\[[A-Z]+\]/], ['k', /^(?<=^\s*)[A-Z][\w]*(?=\s)/], VAR, NUMBER],
+  html: [['c', /^<!--.*?-->/], ['kw', /^<\/?[\w-]+/], ['k', /^[\w-]+(?==)/], STRING, ['p', /^\/?>/]],
+  json: [['k', /^"(?:[^"\\\n]|\\.)*"(?=\s*:)/], STRING, NUMBER, ['b', /^\b(?:true|false|null)\b/], ['p', /^[{}[\],:]/]],
 }
 
 /** The code, as spans with token classes (hl-k, hl-s, ...): styled by .hl in the stylesheet. */
