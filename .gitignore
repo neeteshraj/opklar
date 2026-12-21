@@ -8,3 +8,5 @@ target/
 .build/
 .vscode/
 dist/
+.next
+next-env.d.ts
