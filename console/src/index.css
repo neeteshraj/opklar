@@ -181,3 +181,10 @@
 .u-select {
   background: color-mix(in oklab, var(--primary) 18%, transparent);
 }
+
+/* The service map's moving dots, for people who have not asked their system for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .flow-dots {
+    display: none;
+  }
+}

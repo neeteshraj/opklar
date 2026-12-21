@@ -283,12 +283,21 @@ function LatencyHistogram({ buckets, p50, p95, onPick }: { buckets: LatencyBucke
   const first = Math.round(Math.log10(buckets[0]!.from_ms) * 10)
   const last = Math.round(Math.log10(buckets.at(-1)!.from_ms) * 10)
   const byIndex = new Map(buckets.map((b) => [Math.round(Math.log10(b.from_ms) * 10), b]))
-  const all = Array.from({ length: last - first + 1 }, (_, i) => byIndex.get(first + i) ?? { from_ms: 10 ** ((first + i) / 10), to_ms: 10 ** ((first + i + 1) / 10), count: 0, errors: 0 })
-  const max = Math.max(...all.map((b) => b.count))
+  const every = Array.from({ length: last - first + 1 }, (_, i) => byIndex.get(first + i) ?? { from_ms: 10 ** ((first + i) / 10), to_ms: 10 ** ((first + i + 1) / 10), count: 0, errors: 0 })
+  // A few very slow requests would stretch the axis over empty buckets: the axis ends where 99.9% of requests
+  // are, and the rest share one bar at the end.
+  const total = every.reduce((n, b) => n + b.count, 0)
+  let seen = 0
+  const cut = Math.min(every.length, every.findIndex((b) => (seen += b.count) >= total * 0.999) + 3)
+  const all = every.slice(0, cut)
+  const rest = every.slice(cut)
+  const tail = rest.some((b) => b.count) ? { from_ms: rest[0]!.from_ms, to_ms: rest.at(-1)!.to_ms, count: rest.reduce((n, b) => n + b.count, 0), errors: rest.reduce((n, b) => n + b.errors, 0) } : null
+  const max = Math.max(...all.map((b) => b.count), tail?.count ?? 0)
   const at = (ms: number) => ((Math.log10(Math.max(ms, all[0]!.from_ms)) * 10 - first) / all.length) * 100
   return (
     <div className="grid gap-1.5">
-      <div className="relative flex h-24 items-end gap-px">
+      <div className="flex h-24 items-end">
+      <div className="relative flex h-full flex-1 items-end gap-px">
         {all.map((b) => (
           <button
             type="button"
@@ -314,10 +323,26 @@ function LatencyHistogram({ buckets, p50, p95, onPick }: { buckets: LatencyBucke
           </span>
         ))}
       </div>
+        {tail && (
+          <button
+            type="button"
+            onClick={() => onPick(tail)}
+            title={`Slower than ${duration(tail.from_ms)}, up to ${duration(tail.to_ms)}: ${compact(tail.count)} requests${tail.errors ? `, ${compact(tail.errors)} failed` : ''}`}
+            className="ml-2 flex w-4 shrink-0 cursor-pointer flex-col-reverse overflow-hidden rounded-t-[2px] border-l border-dashed border-foreground/30 pl-px hover:opacity-75"
+            style={{ height: `${Math.max(3, (tail.count / max) * 100)}%` }}
+          >
+            <span className="w-full bg-error" style={{ height: `${(tail.errors / Math.max(1, tail.count)) * 100}%` }} />
+            <span className="w-full flex-1 bg-warn/70" />
+          </button>
+        )}
+      </div>
       <div className="num flex justify-between text-[10.5px] text-faint">
         <span>{duration(all[0]!.from_ms)}</span>
         <span>{duration(all[Math.floor(all.length / 2)]!.from_ms)}</span>
-        <span>{duration(all.at(-1)!.to_ms)}</span>
+        <span>
+          {duration(all.at(-1)!.to_ms)}
+          {tail && <span className="ml-3 text-warn">+{compact(tail.count)} slower, up to {duration(tail.to_ms)}</span>}
+        </span>
       </div>
     </div>
   )

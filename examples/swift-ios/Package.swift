@@ -8,5 +8,7 @@ let package = Package(
     targets: [
         .target(name: "Oriel"),
         .executableTarget(name: "verify", dependencies: ["Oriel"]),
+        // Stands in for the app in the example shop: drives traffic through the gateway.
+        .executableTarget(name: "shopper", dependencies: ["Oriel"]),
     ]
 )

@@ -25,8 +25,9 @@ export function ServicesPage() {
   const traffic = useMetric({ source: 'traces', measure: 'rate', group_by: 'service' }, range)
   const outgoing = useMetric({ source: 'traces', measure: 'rate', group_by: 'service', kind: 'all' }, range)
   const latency = useMetric({ source: 'traces', measure: 'p95', group_by: 'service' }, range)
+  const latencyAll = useMetric({ source: 'traces', measure: 'p95', group_by: 'service', kind: 'all' }, range)
   const trafficOf = new Map([...outgoing.series, ...traffic.series].map((t) => [t.labels.service, t.values]))
-  const latencyOf = new Map(latency.series.map((t) => [t.labels.service, t.values]))
+  const latencyOf = new Map([...latencyAll.series, ...latency.series].map((t) => [t.labels.service, t.values]))
 
   return (
     <>

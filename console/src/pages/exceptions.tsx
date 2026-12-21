@@ -33,15 +33,14 @@ function StatusTag({ status }: { status: ExceptionStatus }) {
 // "New": first seen within the last day, across all retention.
 const isNew = (firstSeen: string) => Date.now() - Date.parse(firstSeen) < 86_400_000
 
-/** Bars of occurrences per bucket, scaled to the group's own peak. */
+/** Bars of occurrences per bucket across the column, scaled to the group's own peak; quiet buckets show as ticks. */
 function Sparkline({ values, className }: { values: number[]; className?: string }) {
   const max = Math.max(1, ...values)
-  const w = 2
-  const gap = 1
+  const step = 100 / Math.max(1, values.length)
   return (
-    <svg width={values.length * (w + gap)} height={22} className={className} aria-hidden="true">
+    <svg viewBox="0 0 100 24" preserveAspectRatio="none" className={cn('h-6 w-full max-w-[260px]', className)} aria-hidden="true">
       {values.map((v, i) => (
-        <rect key={i} x={i * (w + gap)} y={22 - (v / max) * 22} width={w} height={Math.max(v ? 1.5 : 0, (v / max) * 22)} rx={0.5} className="fill-error/70" />
+        <rect key={i} x={i * step + step * 0.15} y={v ? 24 - Math.max(2, (v / max) * 24) : 23} width={step * 0.7} height={v ? Math.max(2, (v / max) * 24) : 1} className={v ? 'fill-error/75' : 'fill-foreground/10'} />
       ))}
     </svg>
   )

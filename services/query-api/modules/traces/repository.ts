@@ -1,5 +1,5 @@
 // Spans and the per-minute span metrics: services, operations, dependencies, search, one trace, the map.
-import { attributeFilters, between, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { attributeFilters, between, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
@@ -9,6 +9,19 @@ import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 export const ENTRY = "kind IN ('server', 'consumer')"
 const QUANTILES = 'quantilesTDigestMerge(0.5, 0.9, 0.95, 0.99)'
 type EdgeRow = { source: string; target: string; calls: number; errors: number; p95: number }
+export type NodeFacts = {
+  service: string
+  language: string
+  scopes: string[]
+  namespaces: string[]
+  k8s_nodes: string[]
+  cluster: string
+  deployment: string
+  pods: number
+  instances: number
+  envoy: number
+  gateway_keys: number
+}
 
 @Repository(DB)
 export class TraceRepository extends BaseRepository {
@@ -119,7 +132,7 @@ export class TraceRepository extends BaseRepository {
     return Promise.all([
       this.rows(
         `SELECT coalesce(nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
-                         nullIf(domain(attributes['url.full']), ''), nullIf(domain(attributes['http.url']), ''), 'unknown') AS target,
+                         nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, ''), 'unknown') AS target,
                 ${stats}
          FROM spans WHERE ${scope} AND db_system = ''
          GROUP BY target ORDER BY n DESC LIMIT 200`,
@@ -236,12 +249,42 @@ export class TraceRepository extends BaseRepository {
          GROUP BY source, target`,
         params,
       ),
-      // Databases send no spans of their own: a client span with db.system is an edge to one.
-      this.rows<EdgeRow>(
-        `SELECT service AS source, db_system AS target, count() AS calls, countIf(status_code = 2) AS errors,
-                quantile(0.95)(duration_ns) AS p95
+      // Databases and caches send no spans of their own: a client span with db.system is an edge to one,
+      // one node per instance where the span names it (server.address), else one per kind of database.
+      this.rows<EdgeRow & { system: string }>(
+        `SELECT service AS source, coalesce(nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''), db_system) AS target,
+                db_system AS system, count() AS calls, countIf(status_code = 2) AS errors, quantile(0.95)(duration_ns) AS p95
          FROM spans WHERE ${scope} AND kind = 'client' AND db_system != ''
-         GROUP BY source, target`,
+         GROUP BY source, target, system`,
+        params,
+      ),
+      // Calls to what sends no spans: APIs outside, and message brokers. Targets that are services here are
+      // already edges above, from their own spans.
+      this.rows<EdgeRow & { messaging: string }>(
+        `SELECT service AS source,
+                coalesce(nullIf(attributes['messaging.destination.name'], ''), nullIf(peer_service, ''), nullIf(attributes['server.address'], ''),
+                         nullIf(attributes['net.peer.name'], ''), nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, '')) AS target,
+                any(attributes['messaging.system']) AS messaging, count() AS calls, countIf(status_code = 2) AS errors, quantile(0.95)(duration_ns) AS p95
+         FROM spans WHERE ${scope} AND kind IN ('client', 'producer') AND db_system = ''
+         GROUP BY source, target
+         HAVING target != '' AND target NOT IN (SELECT DISTINCT service FROM spans WHERE ${scope} AND kind IN ('server', 'consumer'))`,
+        params,
+      ),
+      // What each service is and where it runs, from its resource and instrumentation: for icons, gateways and Kubernetes.
+      this.rows<NodeFacts>(
+        `SELECT service,
+                anyIf(resource['telemetry.sdk.language'], resource['telemetry.sdk.language'] != '') AS language,
+                groupUniqArray(10)(attributes['otel.scope.name']) AS scopes,
+                groupUniqArrayIf(10)(resource['k8s.namespace.name'], resource['k8s.namespace.name'] != '') AS namespaces,
+                groupUniqArrayIf(20)(resource['k8s.node.name'], resource['k8s.node.name'] != '') AS k8s_nodes,
+                anyIf(resource['k8s.cluster.name'], resource['k8s.cluster.name'] != '') AS cluster,
+                anyIf(resource['k8s.deployment.name'], resource['k8s.deployment.name'] != '') AS deployment,
+                uniqExactIf(resource['k8s.pod.name'], resource['k8s.pod.name'] != '') AS pods,
+                uniqExact(resource['service.instance.id']) AS instances,
+                max(mapContains(attributes, 'upstream_cluster') OR mapContains(attributes, 'envoy.upstream_cluster')) AS envoy,
+                max(arrayExists(k -> startsWith(k, 'kong.') OR startsWith(k, 'apisix.') OR startsWith(k, 'traefik.') OR startsWith(k, 'tyk.'), mapKeys(attributes))) AS gateway_keys
+         FROM spans WHERE ${scope}
+         GROUP BY service`,
         params,
       ),
     ])

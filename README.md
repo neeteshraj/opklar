@@ -63,7 +63,9 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **SLOs.** Promise that a share of a service's requests succeed, or finish within a threshold, over 1 to 30 days. Each SLO shows the error budget left, the burn rate over the last hour and six hours, and when it is burning fast.
 
-**Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge, databases included.
+**Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge and dots flowing the way requests go. Each card says what it is: a service (with its language), a gateway or proxy (Kong, NGINX, Envoy, Istio, Traefik, APISIX, Tyk, HAProxy and others are recognised), a front end, a database, a cache, a message broker or an API outside. Group it by Kubernetes namespace or node, draw curved or structured lines, and drag cards where you want them.
+
+**External APIs.** Every API and system your services call, with rate, failures and latency, who calls it, its endpoints, status codes and recent failures linked to their traces.
 
 **Product analytics.** Count or measure any event over time and split it by any property. Funnels show drop-off at each step, and retention is shown in cohorts. People are followed from anonymous visits to logged-in sessions.
 
@@ -135,18 +137,13 @@ Each pod first runs an idempotent setup step that creates the topics, the ClickH
 
 ## Examples
 
-**A service sending traces, logs and metrics.** [examples/node-server](examples/node-server) is a small Node shop API instrumented with the standard OpenTelemetry SDK. It sends a span for every request, with spans for its database and payment calls; logs tied to their trace; exceptions; and metrics of its own. It can also send itself traffic so a dashboard fills in:
+[examples/](examples) is a small shop in five languages: a Node gateway, a Python catalog with a Redis cache, a .NET orders service, a Java payments service and a Swift app driving traffic. They call each other and are traced with OpenTelemetry, so Oriel shows traces across languages, the service map with its gateway, databases, cache and an outside API, exceptions, logs and metrics from each:
 
 ```sh
-cd examples/node-server && npm install
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8080 \
-OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<your ingest key>" \
-OTEL_SERVICE_NAME=node-shop TRAFFIC=5 npm start
+ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
 ```
 
-Any language works the same way: set those three variables for its OpenTelemetry SDK. Settings → Connect your app shows them with your own URL and key.
-
-**Product events.** Small clients for the event API, to copy into your project: [TypeScript](examples/typescript-node), [Python](examples/python-fastapi), [.NET](examples/dotnet-aspnet), [Java](examples/java-spring-boot), [Swift](examples/swift-ios). Each batches in the background, resends on failure and computes experiment buckets. The Swift client also keeps unsent events on disk.
+Any language works the same way: point its OpenTelemetry SDK at Oriel with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect your app shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
 
 ## Benchmarks
 

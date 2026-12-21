@@ -1,0 +1,67 @@
+// Calls services make to other systems: HTTP APIs and messaging, from client and producer spans. Databases
+// are left out (db.system is set): they have their own view on each service.
+import { between, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { Repository } from '../../../shared/di.ts'
+import type { Window } from '../../lib/http.ts'
+
+/** Who was called: the peer service if instrumented, else the host from the semantic conventions or the URL. */
+const TARGET = `coalesce(nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
+  nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, ''), 'unknown')`
+const CALLS = `project_id = {project:String} AND kind IN ('client', 'producer') AND db_system = '' AND ${between('timestamp')}`
+const STATS = `count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.95, 0.99)(duration_ns) AS q`
+
+export type Stats = { n: number; failed: number; q: number[] }
+
+@Repository(DB)
+export class ExternalRepository extends BaseRepository {
+  constructor(db: Db) {
+    super(db, { max_execution_time: 20, output_format_json_quote_64bit_integers: 0 })
+  }
+
+  /** Every target called in the window, whether it is one of the project's own services, and calls over time. */
+  hosts(project: string, w: Window, step: number) {
+    const params = { project, step, ...windowParams(w) }
+    return Promise.all([
+      this.rows<Stats & { target: string; callers: string[]; internal: number }>(
+        `SELECT ${TARGET} AS target, ${STATS}, groupUniqArray(20)(service) AS callers,
+                target IN (SELECT DISTINCT service FROM spans WHERE project_id = {project:String} AND kind IN ('server', 'consumer') AND ${between('timestamp')}) AS internal
+         FROM spans WHERE ${CALLS}
+         GROUP BY target ORDER BY n DESC LIMIT 200`,
+        params,
+      ),
+      this.rows<{ target: string; bucket: number; n: number }>(
+        `SELECT ${TARGET} AS target, toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, count() AS n
+         FROM spans WHERE ${CALLS} GROUP BY target, bucket ORDER BY bucket`,
+        params,
+      ),
+    ])
+  }
+
+  /** One target: its endpoints, who calls it, the status codes it answers, how it went over time, and recent failures. */
+  host(project: string, target: string, w: Window, step: number) {
+    const params = { project, target, step, ...windowParams(w) }
+    const scope = `${CALLS} AND ${TARGET} = {target:String}`
+    return Promise.all([
+      this.rows<Stats & { method: string; path: string }>(
+        `SELECT http_method AS method,
+                coalesce(nullIf(attributes['url.template'], ''), nullIf(http_route, ''), nullIf(path(attributes['url.full']), ''), nullIf(attributes['url.path'], ''), name) AS path,
+                ${STATS}
+         FROM spans WHERE ${scope} GROUP BY method, path ORDER BY n DESC LIMIT 100`,
+        params,
+      ),
+      this.rows<Stats & { service: string }>(`SELECT service, ${STATS} FROM spans WHERE ${scope} GROUP BY service ORDER BY n DESC`, params),
+      this.rows<{ code: number; n: number }>(`SELECT http_status_code AS code, count() AS n FROM spans WHERE ${scope} GROUP BY code ORDER BY code`, params),
+      this.rows<{ bucket: number; n: number; failed: number; p95: number }>(
+        `SELECT toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, count() AS n, countIf(status_code = 2) AS failed, quantile(0.95)(duration_ns) AS p95
+         FROM spans WHERE ${scope} GROUP BY bucket ORDER BY bucket`,
+        params,
+      ),
+      this.rows<{ time: string; trace_id: string; service: string; name: string; duration_ns: number; code: number; message: string }>(
+        `SELECT formatDateTime(timestamp, '%FT%T.%fZ', 'UTC') AS time, trace_id, service, name, duration_ns, http_status_code AS code, status_message AS message
+         FROM spans WHERE ${scope} AND status_code = 2 ORDER BY timestamp DESC LIMIT 20`,
+        params,
+      ),
+    ])
+  }
+}

@@ -18,6 +18,8 @@ export const chTime = (ms: number) => new Date(ms).toISOString().replace('T', ' 
 export const iso = (expr: string) => `formatDateTime(${expr}, '%FT%T.%fZ', 'UTC')`
 /** SQL: `column` within {from} and {to}, given as seconds (Float64) in the parameters. */
 export const between = (column: string) => `${column} >= toDateTime64({from:Float64}, 9, 'UTC') AND ${column} < toDateTime64({to:Float64}, 9, 'UTC')`
+/** The host of a URL column. ClickHouse's domain() returns '' for hosts without a dot (catalog, ingestion-api), common inside Docker and Kubernetes. */
+export const urlHost = (column: string) => `extract(${column}, '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^:/?#]+)')`
 export const windowParams = (w: { from: number; to: number }) => ({ from: w.from / 1000, to: w.to / 1000 })
 
 /** SQL conditions for "key:value" filters on span, log or metric attributes or their resource. */

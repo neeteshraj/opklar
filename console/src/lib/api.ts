@@ -115,9 +115,19 @@ export type TraceSpan = {
   links: { trace_id: string; span_id: string }[]
 }
 export type Trace = { trace_id: string; start: string; duration_ms: number; services: string[]; spans: TraceSpan[] }
+export type NodeKind = 'service' | 'gateway' | 'frontend' | 'database' | 'cache' | 'queue' | 'external'
+/** A node on the service map: what it is, its technology, and where it runs in Kubernetes when known. */
+export type MapNode = {
+  id: string
+  kind: NodeKind
+  tech?: string
+  language?: string
+  instances?: number
+  k8s?: { cluster?: string; namespaces: string[]; nodes: string[]; pods: number; deployment?: string }
+}
 export type ServiceMap = {
-  nodes: { id: string; type: 'service' | 'database' }[]
-  edges: { source: string; target: string; type: 'service' | 'database'; calls: number; errors: number; error_rate: number; p95_ms: number }[]
+  nodes: MapNode[]
+  edges: { source: string; target: string; calls: number; errors: number; error_rate: number; p95_ms: number }[]
 }
 export type Dependencies = {
   external: { target: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number }[]

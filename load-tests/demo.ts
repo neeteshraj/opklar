@@ -62,14 +62,23 @@ function service(name: string, extra: Record<string, string> = {}): Tracer {
 const log = (tracer: Tracer): Log => loggers.get(tracer)!
 const r = Math.random
 
+// Where each service runs: two namespaces on a three-node cluster, as the Kubernetes attributes processor reports it.
+const k8s = (deployment: string, pod: string, namespace: string, node: string, language: string) => ({
+  'k8s.cluster.name': 'shop-prod-eu',
+  'k8s.namespace.name': namespace,
+  'k8s.node.name': node,
+  'k8s.deployment.name': deployment,
+  'k8s.pod.name': pod,
+  'telemetry.sdk.language': language,
+})
 const web = service('web-frontend', { 'telemetry.sdk.language': 'webjs' })
-const gateway = service('api-gateway', { 'k8s.pod.name': 'api-gateway-7d9f' })
-const checkout = service('checkout', { 'k8s.pod.name': 'checkout-5c2a' })
-const payment = service('payment', { 'k8s.pod.name': 'payment-91be' })
-const inventory = service('inventory', { 'k8s.pod.name': 'inventory-44f0' })
-const catalog = service('catalog', { 'k8s.pod.name': 'catalog-0b17' })
+const gateway = service('api-gateway', k8s('api-gateway', 'api-gateway-7d9f', 'edge', 'node-a1', 'go'))
+const checkout = service('checkout', k8s('checkout', 'checkout-5c2a', 'shop', 'node-a2', 'java'))
+const payment = service('payment', k8s('payment', 'payment-91be', 'shop', 'node-a3', 'go'))
+const inventory = service('inventory', k8s('inventory', 'inventory-44f0', 'shop', 'node-a2', 'python'))
+const catalog = service('catalog', k8s('catalog', 'catalog-0b17', 'shop', 'node-a3', 'nodejs'))
 // A release being rolled out to one pod: a little slower than the version it replaces.
-const catalogCanary = service('catalog', { 'k8s.pod.name': 'catalog-canary-1', 'service.version': '1.5.0-rc.1' })
+const catalogCanary = service('catalog', { ...k8s('catalog', 'catalog-canary-1', 'shop', 'node-a1', 'nodejs'), 'service.version': '1.5.0-rc.1' })
 
 const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!
 // Mostly fast, a long tail, and an occasional spike: what real latency looks like.

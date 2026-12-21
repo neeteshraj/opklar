@@ -1,6 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
+import { classifyDatastore, classifyOutside, classifyService, type NodeKind } from './node-kinds.ts'
 import { TraceRepository } from './repository.ts'
 import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
 
@@ -167,17 +168,36 @@ export class TraceService extends BaseService<TraceRepository> {
   }
 
   /** Who calls whom, with databases as nodes of their own. */
+  /**
+   * The map: services and what they call, each node with what it is (service, gateway, database, cache,
+   * queue, external...), its technology, and where it runs in Kubernetes when the resource says.
+   */
   async serviceMap(project: string, w: Window) {
-    const [calls, databases] = await this.repo.edges(project, w)
-    const edges = [...calls.map((e) => ({ ...e, type: 'service' as const })), ...databases.map((e) => ({ ...e, type: 'database' as const }))].map(
-      ({ p95, ...e }) => ({ ...e, error_rate: rate(e.calls, e.errors), p95_ms: ms(p95) }),
-    )
-    const nodes = new Map<string, 'service' | 'database'>()
-    for (const e of edges) {
-      nodes.set(e.source, nodes.get(e.source) ?? 'service')
-      if (!nodes.has(e.target) || e.type === 'service') nodes.set(e.target, e.type)
+    const [calls, datastores, outside, facts] = await this.repo.edges(project, w)
+    const edge = ({ p95, ...e }: { source: string; target: string; calls: number; errors: number; p95: number }) => ({ ...e, error_rate: rate(e.calls, e.errors), p95_ms: ms(p95) })
+    type MapNode = { id: string; kind: NodeKind; tech?: string; language?: string; k8s?: { cluster?: string; namespaces: string[]; nodes: string[]; pods: number; deployment?: string }; instances?: number }
+    const nodes = new Map<string, MapNode>()
+    const byService = new Map(facts.map((f) => [f.service, f]))
+    const service = (id: string) => {
+      if (nodes.has(id)) return
+      const f = byService.get(id)
+      const { kind, tech } = classifyService(id, { language: f?.language, scopes: f?.scopes, envoy: !!f?.envoy, gatewayKeys: !!f?.gateway_keys })
+      const k8s = f && (f.namespaces.length || f.k8s_nodes.length || f.pods) ? { cluster: f.cluster || undefined, namespaces: f.namespaces, nodes: f.k8s_nodes, pods: f.pods, deployment: f.deployment || undefined } : undefined
+      nodes.set(id, { id, kind, tech, language: f?.language || undefined, k8s, instances: f?.instances })
     }
-    return { nodes: [...nodes].map(([id, type]) => ({ id, type })), edges }
+    for (const e of calls) {
+      service(e.source)
+      service(e.target)
+    }
+    for (const e of datastores) {
+      service(e.source)
+      if (!nodes.has(e.target)) nodes.set(e.target, { id: e.target, ...classifyDatastore(e.system) })
+    }
+    for (const e of outside) {
+      service(e.source)
+      if (!nodes.has(e.target)) nodes.set(e.target, { id: e.target, ...classifyOutside(e.messaging) })
+    }
+    return { nodes: [...nodes.values()], edges: [...calls, ...datastores, ...outside].map(edge) }
   }
 
   /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. */

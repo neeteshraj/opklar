@@ -13,7 +13,7 @@ for lang in ${@:-typescript python dotnet java swift}; do
   case $lang in
     typescript) run node:24-slim "node /repo/examples/typescript-node/verify.ts" ;;
     python) run python:3.13-slim "pip install -q --root-user-action=ignore -r /repo/examples/python-fastapi/requirements.txt && PYTHONDONTWRITEBYTECODE=1 python /repo/examples/python-fastapi/verify.py" ;;
-    dotnet) run mcr.microsoft.com/dotnet/sdk:9.0 "cp -r /repo/examples/dotnet-aspnet /tmp/app && cd /tmp/app && dotnet run -- --verify $V" ;;
+    dotnet) run mcr.microsoft.com/dotnet/sdk:10.0 "cp -r /repo/examples/dotnet-aspnet /tmp/app && cd /tmp/app && dotnet run -- --verify $V" ;;
     java) run maven:3-eclipse-temurin-21 "cp -r /repo/examples/java-spring-boot /tmp/app && cd /tmp/app && mvn -q -ntp package && java -jar target/oriel-example-0.1.0.jar --verify $V" ;;
     swift) run swift:6.2 "mkdir /tmp/app && cd /repo/examples/swift-ios && cp -r Package.swift Sources /tmp/app && cd /tmp/app && swift run -q verify $V" ;;
     *) echo "unknown example: $lang"; exit 1 ;;

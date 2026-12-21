@@ -283,8 +283,12 @@ function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
   const attrs = Object.entries(l.attributes).sort(([a], [b]) => a.localeCompare(b))
   const resource = Object.entries(l.resource).sort(([a], [b]) => a.localeCompare(b))
   return (
-    <div role="listitem" className={cn('border-b border-border/50', fresh && 'bg-accent/40')}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-start gap-3 px-4 py-[5px] text-left hover:bg-row-hover">
+    <div
+      role="listitem"
+      // Errors stand out when scanning: a faint wash and an edge in their level's colour.
+      className={cn('border-b border-l-2 border-b-border/50 border-l-transparent', (l.level === 'error' || l.level === 'fatal') && 'border-l-error/70 bg-error/[0.045]', l.level === 'warn' && 'border-l-warn/50', fresh && 'bg-accent/40')}
+    >
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-start gap-3 py-[5px] pr-4 pl-[14px] text-left hover:bg-row-hover">
         <ChevronRight className={cn('mt-[3px] size-3 shrink-0 text-faint transition-transform', open && 'rotate-90')} />
         <span className="w-[92px] shrink-0 text-faint">{clock(l.timestamp)}</span>
         <span className="w-12 shrink-0 font-medium uppercase" style={{ color: LEVEL_COLOR[l.level] }}>

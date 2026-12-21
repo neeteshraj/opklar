@@ -1,0 +1,81 @@
+# The example shop: five services in five languages, traced with OpenTelemetry, sending to an Oriel
+# started with `make up` from the repository root.
+#
+#   ORIEL_API_KEY=<an ingest key from Settings> docker compose -f examples/docker-compose.yml up -d --build
+#
+#   shopper (Swift) -> gateway (Node) -> catalog (Python) -> Redis
+#                                     -> orders (.NET) -> catalog (Python)
+#                                                      -> payments (Java)
+#
+# Every service reads the same standard OpenTelemetry variables; nothing in them is specific to Oriel.
+name: oriel-examples
+
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTLP_URL:-http://ingestion-api:8080}
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=${ORIEL_API_KEY:?set ORIEL_API_KEY to an ingest key from Settings}
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENVIRONMENT:-examples},service.namespace=shop
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+  # The product event clients: same server and key.
+  ORIEL_URL: ${OTLP_URL:-http://ingestion-api:8080}
+  ORIEL_API_KEY: ${ORIEL_API_KEY}
+
+services:
+  gateway:
+    build: { context: ., dockerfile: node-server/Dockerfile }
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: gateway
+      CATALOG_URL: http://catalog:8000
+      ORDERS_URL: http://orders:8080
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  catalog:
+    build: python-fastapi
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: catalog
+      REDIS_URL: redis://cache:6379
+    depends_on: [cache]
+    restart: unless-stopped
+
+  orders:
+    build: dotnet-aspnet
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: orders
+      # ASP.NET logs every request at info; the traces already say that.
+      Logging__LogLevel__Microsoft.AspNetCore: Warning
+      Logging__LogLevel__System.Net.Http.HttpClient: Warning
+      CATALOG_URL: http://catalog:8000
+      PAYMENTS_URL: http://payments:8080
+    restart: unless-stopped
+
+  payments:
+    build: java-spring-boot
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: payments
+    restart: unless-stopped
+
+  # The catalog's product cache.
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  shopper:
+    build: swift-ios
+    environment:
+      ORIEL_URL: ${OTLP_URL:-http://ingestion-api:8080}
+      ORIEL_API_KEY: ${ORIEL_API_KEY}
+      GATEWAY_URL: http://gateway:3000
+      RATE: ${RATE:-3}
+    depends_on: [gateway, catalog, orders, payments]
+    restart: unless-stopped
+
+# Oriel's own network, so the services reach ingestion-api by name.
+networks:
+  default:
+    name: oriel_default
+    external: true

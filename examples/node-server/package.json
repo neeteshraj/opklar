@@ -1,12 +1,13 @@
 {
-  "name": "oriel-example-node-server",
+  "name": "oriel-example-gateway",
   "private": true,
   "type": "module",
-  "description": "A Node service sending traces, metrics and logs to Oriel with the OpenTelemetry SDK",
-  "engines": { "node": ">=22.18" },
+  "description": "The gateway of the example shop: a Node service traced with the OpenTelemetry SDK",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "start": "node --import ./instrument.ts server.ts",
-    "traffic": "TRAFFIC=5 node --import ./instrument.ts server.ts"
+    "start": "node --import ./instrument.ts server.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
