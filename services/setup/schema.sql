@@ -381,3 +381,14 @@ CREATE TABLE IF NOT EXISTS oriel.exception_status
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, fingerprint);
+
+-- ---------- People: finding one person's requests, logs and events quickly ----------
+
+-- Who a span or log was for, by the OpenTelemetry convention (enduser.id) or the common user.id, with a bloom
+-- filter so looking up one person skips the parts that cannot hold them.
+ALTER TABLE oriel.spans ADD COLUMN IF NOT EXISTS enduser_id String MATERIALIZED coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']);
+ALTER TABLE oriel.spans ADD INDEX IF NOT EXISTS enduser_bloom enduser_id TYPE bloom_filter(0.01) GRANULARITY 1;
+ALTER TABLE oriel.logs ADD COLUMN IF NOT EXISTS enduser_id String MATERIALIZED coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']);
+ALTER TABLE oriel.logs ADD INDEX IF NOT EXISTS enduser_bloom enduser_id TYPE bloom_filter(0.01) GRANULARITY 1;
+ALTER TABLE oriel.raw_events ADD INDEX IF NOT EXISTS user_bloom user_id TYPE bloom_filter(0.01) GRANULARITY 1;
+ALTER TABLE oriel.raw_events ADD INDEX IF NOT EXISTS anonymous_bloom anonymous_id TYPE bloom_filter(0.01) GRANULARITY 1;

@@ -146,11 +146,13 @@ const signIn = createRoute({
   validateSearch: z.object({ next: z.string().max(2000).optional().catch(undefined) }),
   component: page(() => import('@/components/signed-in-redirect'), 'SignedInRedirect'),
 })
+const people = createRoute({ getParentRoute: () => root, path: '/people', component: page(() => import('@/pages/people'), 'PeoplePage'), validateSearch: timeSearch })
+const person = createRoute({ getParentRoute: () => root, path: '/people/$id', component: page(() => import('@/pages/people'), 'PersonPage'), validateSearch: timeSearch })
 const oncall = createRoute({ getParentRoute: () => root, path: '/oncall', component: page(() => import('@/pages/oncall'), 'OncallPage') })
 const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 

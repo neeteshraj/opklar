@@ -1,0 +1,86 @@
+// People: who used the product (from events), and one person's events, requests, logs and exceptions.
+import type { Db } from '../../lib/clickhouse.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import { ENTRY } from '../traces/repository.ts'
+import { Repository } from '../../../shared/di.ts'
+import type { Window } from '../../lib/http.ts'
+
+const BETWEEN = (col: string, p = 3) => `${col} >= toDateTime64({from:Float64}, ${p}, 'UTC') AND ${col} < toDateTime64({to:Float64}, ${p}, 'UTC')`
+const ISO = (col: string) => `formatDateTime(${col}, '%FT%T.%fZ', 'UTC')`
+// An event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.
+const LINKED = `ids AS (SELECT anonymous_id, argMax(user_id, seen_at) AS linked FROM identities WHERE project_id = {project:String} GROUP BY anonymous_id)`
+
+export type PersonRow = { person: string; events: number; first_seen: string; last_seen: string; devices: number; last_event: string }
+export type Item = { kind: 'event' | 'request' | 'log' | 'exception'; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: number }
+
+@Repository(DB)
+export class PeopleRepository extends BaseRepository {
+  constructor(db: Db) {
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
+  }
+
+  /** People seen in events in the window, most recent first, optionally whose id holds `q`. */
+  list(project: string, w: Window, q: string) {
+    return this.rows<PersonRow>(
+      `WITH ${LINKED}
+       SELECT if(e.user_id != '', e.user_id, if(ids.linked != '', ids.linked, e.anonymous_id)) AS person,
+              count() AS events, ${ISO('min(e.timestamp)')} AS first_seen, ${ISO('max(e.timestamp)')} AS last_seen,
+              uniqExact(e.anonymous_id) AS devices, argMax(e.event_name, e.timestamp) AS last_event
+       FROM raw_events AS e LEFT JOIN ids ON e.anonymous_id = ids.anonymous_id
+       WHERE e.project_id = {project:String} AND ${BETWEEN('e.timestamp')} AND (e.user_id != '' OR e.anonymous_id != '')
+       GROUP BY person HAVING {q:String} = '' OR positionCaseInsensitive(person, {q:String}) > 0
+       ORDER BY max(e.timestamp) DESC LIMIT 200`,
+      { project, q, from: w.from / 1000, to: w.to / 1000 },
+    )
+  }
+
+  /** Every id that is this person: the id itself, the user an anonymous id was linked to, and that user's devices. */
+  async ids(project: string, id: string) {
+    const [link] = await this.rows<{ user: string }>(
+      `SELECT argMax(user_id, seen_at) AS user FROM identities WHERE project_id = {project:String} AND anonymous_id = {id:String}`,
+      { project, id },
+    )
+    const user = link?.user || id
+    const devices = await this.rows<{ anonymous_id: string }>(
+      `SELECT anonymous_id FROM identities WHERE project_id = {project:String} AND user_id = {user:String} GROUP BY anonymous_id LIMIT 50`,
+      { project, user },
+    )
+    return { user, ids: [...new Set([user, id, ...devices.map((d) => d.anonymous_id)])] }
+  }
+
+  /** The person's items of each kind in the window, newest first, at most `limit` of each. */
+  timeline(project: string, ids: string[], w: Window, limit: number) {
+    const params = { project, ids, limit, from: w.from / 1000, to: w.to / 1000 }
+    const empty = `'' AS service, '' AS trace_id, '' AS span_id, '' AS level, toUInt16(0) AS status, toFloat64(0) AS duration_ms, '' AS fingerprint, toUInt8(0) AS failed`
+    return Promise.all([
+      this.rows<Item>(
+        `SELECT 'event' AS kind, ${ISO('timestamp')} AS at, event_name AS title, properties AS detail, ${empty}
+         FROM raw_events WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND (user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)})
+         ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows<Item>(
+        `SELECT 'request' AS kind, ${ISO('timestamp')} AS at, name AS title, if(http_route != '', concat(http_method, ' ', http_route), '') AS detail, service, trace_id, span_id,
+                '' AS level, http_status_code AS status, duration_ns / 1e6 AS duration_ms, '' AS fingerprint, toUInt8(status_code = 2) AS failed
+         FROM spans WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND enduser_id IN {ids:Array(String)} AND ${ENTRY}
+         ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows<Item>(
+        `SELECT 'log' AS kind, ${ISO('timestamp')} AS at, substring(body, 1, 300) AS title, '' AS detail, service, trace_id, span_id, level,
+                toUInt16(0) AS status, toFloat64(0) AS duration_ms, '' AS fingerprint, toUInt8(level IN ('error', 'fatal')) AS failed
+         FROM logs WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND enduser_id IN {ids:Array(String)}
+         ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows<Item>(
+        `SELECT 'exception' AS kind, ${ISO('timestamp')} AS at, type AS title, substring(message, 1, 300) AS detail, service, trace_id, span_id, '' AS level,
+                toUInt16(0) AS status, toFloat64(0) AS duration_ms, toString(fingerprint) AS fingerprint, toUInt8(1) AS failed
+         FROM exceptions WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)}
+           AND coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}
+         ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+    ])
+  }
+}

@@ -21,6 +21,7 @@ import { DashboardController } from './modules/dashboards/controller.ts'
 import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
 import { OncallController } from './modules/alerts/oncall-controller.ts'
+import { PeopleController } from './modules/people/controller.ts'
 import { PipelineController } from './modules/pipelines/controller.ts'
 import { SourceMapController } from './modules/sourcemaps/controller.ts'
 import { SloController } from './modules/slos/controller.ts'
@@ -49,6 +50,7 @@ const CONTROLLERS = [
   ExceptionController,
   SloController,
   PipelineController,
+  PeopleController,
   OncallController,
   SourceMapController,
   ViewController,
