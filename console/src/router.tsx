@@ -115,6 +115,7 @@ export const retentionRoute = createRoute({
   validateSearch: z.object({ start: str, back: str, unit: z.enum(['day', 'week', 'month']).optional().catch(undefined), periods: z.coerce.number().optional().catch(undefined) }),
 })
 export const liveRoute = createRoute({ getParentRoute: () => root, path: '/live', component: page(() => import('@/pages/live'), 'LivePage'), validateSearch: z.object({ event: str }) })
+const llm = createRoute({ getParentRoute: () => root, path: '/llm', component: page(() => import('@/pages/llm'), 'LlmPage'), validateSearch: timeSearch })
 const welcome = createRoute({ getParentRoute: () => root, path: '/welcome', component: page(() => import('@/pages/welcome'), 'WelcomePage') })
 const preferences = createRoute({ getParentRoute: () => root, path: '/preferences', component: page(() => import('@/pages/preferences'), 'PreferencesPage') })
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: page(() => import('@/pages/settings'), 'SettingsPage'), validateSearch: z.object({ welcome: z.boolean().optional().catch(undefined), section: z.enum(['overview', 'connect', 'keys', 'members', 'roles', 'account', 'projects']).optional().catch(undefined) }) })
@@ -140,7 +141,7 @@ const externalApi = createRoute({ getParentRoute: () => root, path: '/external/$
 const usage = createRoute({ getParentRoute: () => root, path: '/usage', component: page(() => import('@/pages/usage'), 'UsagePage') })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, deadLetters, usage, preferences, welcome, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, deadLetters, usage, preferences, welcome, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 

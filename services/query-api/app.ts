@@ -26,6 +26,7 @@ import { InfraController } from './modules/infra/controller.ts'
 import { ExternalController } from './modules/external/controller.ts'
 import { UsageController } from './modules/usage/controller.ts'
 import { AttributeController } from './modules/attributes/controller.ts'
+import { LlmController } from './modules/llm/controller.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
 import { MetricController } from './modules/metrics/controller.ts'
 import { TraceController } from './modules/traces/controller.ts'
@@ -47,6 +48,7 @@ const CONTROLLERS = [
   ViewController,
   UsageController,
   AttributeController,
+  LlmController,
   ExternalController,
   InfraController,
 ]
