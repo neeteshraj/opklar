@@ -14,7 +14,7 @@ const map = new TraceMap({
 })
 
 test('Chrome and Firefox frames parse; map names drop paths and queries', () => {
-  const frames = parseFrames('Error: x\n    at a (https://shop.example/assets/app.min.js?v=3:1:14)\n    at https://shop.example/assets/vendor.js:2:7\nb@https://shop.example/assets/app.min.js:1:1\n    at new Promise (<anonymous>)')
+  const frames = parseFrames('Error: x\n    at a (https://shop.example/assets/app.min.js?v=3:1:14)\n    at https://shop.example/assets/vendor.js:2:7\nb@https://shop.example/assets/app.min.js:1:1\n    at new Promise (<anonymous>)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)')
   assert.deepEqual(frames.map((f) => [f.fn, f.line, f.column]), [['a', 1, 14], ['', 2, 7], ['b', 1, 1]])
   assert.equal(mapName(frames[0]!.url), 'app.min.js.map')
 })
@@ -26,4 +26,12 @@ test('frames resolve to the original file, line and code; frames without a map s
   assert.equal(hit!.original?.context?.first, 1)
   assert.equal(hit!.original?.context?.lines[2], "  throw new Error('x')")
   assert.equal(miss!.original, null)
+  // a's caller, b, has no map here, so the function a is in stays unnamed.
+  assert.equal(hit!.function, null)
+})
+
+test("a frame's function is named at its caller's position", () => {
+  // The caller (b) sits at column 1 of app.min.js, which maps to the name 'total': a frame in total.
+  const [inner] = symbolicate('Error: x\n    at a (https://shop.example/assets/app.min.js:1:14)\n    at b (https://shop.example/assets/app.min.js:1:1)', new Map([['app.min.js.map', map]]))
+  assert.equal(inner!.function, 'total')
 })

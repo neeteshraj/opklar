@@ -11,6 +11,7 @@ type Resolved = {
   line: number
   column: number
   map: string
+  function: string | null
   original: { source: string; line: number; column: number; name: string | null; context: { first: number; lines: string[] } | null } | null
 }
 type Resolution = { release: string; frames: Resolved[]; resolved: number; missing_maps: string[] }
@@ -93,7 +94,7 @@ function Mapped({ frames, head }: { frames: Resolved[]; head: string }) {
             // Frames never move: their place is their identity.
             <li key={i} className={cn('rounded-md', withCode && 'border bg-background')}>
               <div className={cn('num flex flex-wrap items-baseline gap-x-2 px-2 py-1', library ? 'text-faint' : 'text-muted-foreground')}>
-                <span className={cn(!library && 'text-foreground')}>{o?.name || f.fn || '<anonymous>'}</span>
+                <span className={cn(!library && 'text-foreground')}>{f.function || f.fn || '<anonymous>'}</span>
                 {o ? (
                   <span>
                     {o.source}:{o.line}:{o.column}
