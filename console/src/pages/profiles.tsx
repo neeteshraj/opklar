@@ -204,8 +204,8 @@ export function ProfilesPage() {
   const tone = (d: number) => (d > 0.001 ? 'text-error' : d < -0.001 ? 'text-foreground' : 'text-faint')
   const diffColumns: Column<(typeof fns)[number]>[] = [
     { key: 'name', header: 'Function', cell: (f) => <span className="num break-all text-[12px]">{f.name}</span> },
-    { key: 'self', header: 'Self', cell: (f) => <span className="num whitespace-nowrap text-muted-foreground">{percent(f.baseSelf / baseWhole)} → <span className="text-foreground">{percent(f.self / whole)}</span></span>, sort: (f) => f.self / whole, align: 'right', width: '150px' },
-    { key: 'self_change', header: 'Self change', cell: (f) => <span className={cn('num', tone(selfChange(f)))}>{points(selfChange(f))}</span>, sort: (f) => selfChange(f), align: 'right', width: '120px' },
+    { key: 'self', header: 'Self', cell: (f) => (f.self || f.baseSelf ? <span className="num whitespace-nowrap text-muted-foreground">{percent(f.baseSelf / baseWhole)} → <span className="text-foreground">{percent(f.self / whole)}</span></span> : <span className="text-faint">–</span>), sort: (f) => f.self / whole, align: 'right', width: '150px' },
+    { key: 'self_change', header: 'Self change', cell: (f) => (f.self || f.baseSelf ? <span className={cn('num', tone(selfChange(f)))}>{points(selfChange(f))}</span> : <span className="text-faint">–</span>), sort: (f) => selfChange(f), align: 'right', width: '120px' },
     { key: 'total', header: 'Total', cell: (f) => <span className="num whitespace-nowrap text-muted-foreground">{percent(f.base / baseWhole)} → <span className="text-foreground">{percent(f.total / whole)}</span></span>, sort: (f) => f.total / whole, align: 'right', width: '150px' },
     { key: 'total_change', header: 'Total change', cell: (f) => <span className={cn('num', tone(totalChange(f)))}>{points(totalChange(f))}</span>, sort: (f) => totalChange(f), align: 'right', width: '120px' },
   ]

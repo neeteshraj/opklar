@@ -620,6 +620,13 @@ pyroscope.Start(pyroscope.Config{
         <p>
           Profiles in pprof (raw, gzipped, or as the multipart field <code>profile</code>) and folded text (<code>a;b;c 12</code> per line) are read. JFR is not yet: set the Java agent to send pprof or collapsed stacks.
         </p>
+        <H2 id="compare">Comparing two periods</H2>
+        <p>
+          <strong>Compare with the period before</strong> sets the profile against the one just before it. Each frame keeps its width from the later period and is coloured by how its share of the whole moved: red where it took more than before, blue where it took less. The functions table then lists what moved most, in points of the whole, so a longer or busier period does not read as a change.
+        </p>
+        <p>
+          On Systems, Deployments, each deploy of a profiled service has <strong>Compare profiles</strong>: its first half hour against the half hour before, to see which code a release made slower.
+        </p>
         <H2 id="traces">From a trace to its profile</H2>
         <p>
           With the Pyroscope OpenTelemetry integration (span profiles), samples carry the id of the span they ran under. A trace that has them shows <strong>Profile</strong> on its page, opening the flame graph of just that request.
