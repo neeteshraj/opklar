@@ -168,9 +168,141 @@ export function UptimePage() {
             />
           )}
         </Panel>
+        <StatusPages checks={checks} canEdit={canEdit} />
       </div>
       {editing && <CheckDialog id={editing.id} initial={editing.spec} onClose={() => setEditing(null)} />}
     </>
+  )
+}
+
+// ---------- public status pages ----------
+
+type PageSpec = { title: string; slug: string; description: string; components: { check_id: string; name: string }[] }
+type StatusPage = PageSpec & { id: string }
+const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50)
+
+function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean }) {
+  const { data } = useApi<{ pages: StatusPage[] }>('/v1/status-pages')
+  const queryClient = useQueryClient()
+  const [editing, setEditing] = useState<{ id?: string; spec: PageSpec } | null>(null)
+  const pages = data?.pages ?? []
+  const address = (slug: string) => `${location.origin}/status/${slug}`
+  return (
+    <Panel
+      title="Status pages"
+      actions={
+        canEdit && checks.length > 0 ? (
+          <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setEditing({ spec: { title: '', slug: '', description: '', components: [] } })}>
+            <Plus className="size-3.5" /> New status page
+          </Button>
+        ) : undefined
+      }
+      bodyClassName="p-0"
+    >
+      {pages.length === 0 ? (
+        <p className="px-4 py-5 text-[12.5px] text-muted-foreground">
+          A public page anyone can open, with chosen checks under names you pick, their state now and 90 days of availability. Addresses, errors and response times stay private.
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {pages.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+              <span className="grid min-w-0">
+                <span className="text-[13px] font-medium">{p.title}</span>
+                <a href={address(p.slug)} target="_blank" rel="noopener" className="num truncate text-[12px] text-primary hover:underline">{address(p.slug)}</a>
+              </span>
+              <span className="text-[12px] text-muted-foreground">{p.components.length} {p.components.length === 1 ? 'component' : 'components'}</span>
+              {canEdit && (
+                <span className="ml-auto flex gap-1">
+                  <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components } })}>
+                    <Pencil className="size-3.5" /> Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-error hover:text-error"
+                    aria-label={`Delete ${p.title}`}
+                    onClick={async () => {
+                      if (!window.confirm(`Delete the status page “${p.title}”? Its address stops working.`)) return
+                      await api(`/v1/status-pages/${p.id}`, {}, { method: 'DELETE' }).then(() => queryClient.invalidateQueries({ queryKey: ['/v1/status-pages'] }), (e: Error) => toast.error(e.message))
+                    }}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing && <PageDialog id={editing.id} initial={editing.spec} checks={checks} onClose={() => setEditing(null)} />}
+    </Panel>
+  )
+}
+
+function PageDialog({ id, initial, checks, onClose }: { id?: string; initial: PageSpec; checks: Check[]; onClose: () => void }) {
+  const [p, setP] = useState<PageSpec>(initial)
+  const [slugTouched, setSlugTouched] = useState(!!id)
+  const [busy, setBusy] = useState(false)
+  const queryClient = useQueryClient()
+  const chosen = new Map(p.components.map((c) => [c.check_id, c.name]))
+  const toggle = (c: Check) =>
+    setP({ ...p, components: chosen.has(c.id) ? p.components.filter((x) => x.check_id !== c.id) : [...p.components, { check_id: c.id, name: c.name }] })
+  const rename = (checkId: string, name: string) => setP({ ...p, components: p.components.map((x) => (x.check_id === checkId ? { ...x, name } : x)) })
+  const save = async () => {
+    setBusy(true)
+    try {
+      await api(id ? `/v1/status-pages/${id}` : '/v1/status-pages', {}, { method: id ? 'PUT' : 'POST', body: p })
+      await queryClient.invalidateQueries({ queryKey: ['/v1/status-pages'] })
+      toast.success(id ? 'Status page saved' : `Status page live at /status/${p.slug}`)
+      onClose()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{id ? 'Edit status page' : 'New status page'}</DialogTitle>
+          <DialogDescription>Anyone with the address can open it, without signing in. It shows the names you give here, never the checks' addresses or errors.</DialogDescription>
+        </DialogHeader>
+        <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
+          <Field label="Title">
+            <Input value={p.title} autoFocus maxLength={120} placeholder="Acme status" onChange={(e) => setP({ ...p, title: e.target.value, slug: slugTouched ? p.slug : slugOf(e.target.value) })} className="h-8 text-[12.5px]" />
+          </Field>
+          <Field label="Address">
+            <div className="flex items-center gap-1.5">
+              <span className="num shrink-0 text-[12px] text-muted-foreground">{location.origin}/status/</span>
+              <Input value={p.slug} maxLength={50} placeholder="acme" onChange={(e) => { setSlugTouched(true); setP({ ...p, slug: slugOf(e.target.value) }) }} className="num h-8 text-[12.5px]" />
+            </div>
+          </Field>
+          <Field label="Description (optional)">
+            <Input value={p.description} maxLength={500} placeholder="Live status of the Acme API and website" onChange={(e) => setP({ ...p, description: e.target.value })} className="h-8 text-[12.5px]" />
+          </Field>
+          <Field label="Components">
+            <ul className="grid gap-1.5">
+              {checks.map((c) => (
+                <li key={c.id} className="flex items-center gap-2.5">
+                  <Switch on={chosen.has(c.id)} onChange={() => toggle(c)} label={`Show ${c.name}`} />
+                  {chosen.has(c.id) ? (
+                    <Input value={chosen.get(c.id)} maxLength={120} onChange={(e) => rename(c.id, e.target.value)} aria-label={`Public name for ${c.name}`} className="h-8 flex-1 text-[12.5px]" />
+                  ) : (
+                    <span className="text-[12.5px] text-muted-foreground">{c.name}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Field>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !p.title.trim() || p.slug.length < 3 || !p.components.length}>{id ? 'Save page' : 'Publish page'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

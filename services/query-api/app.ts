@@ -15,6 +15,7 @@ import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
 import { UptimeController } from './modules/uptime/controller.ts'
+import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
@@ -70,6 +71,7 @@ const CONTROLLERS = [
   InfraController,
   AuditController,
   UptimeController,
+  StatusPageController,
 ]
 
 declare module 'fastify' {
@@ -188,7 +190,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     open.addHook('onRequest', async (req) => {
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
     })
-    mount(open, container, [AuthController])
+    mount(open, container, [AuthController, PublicStatusController])
   })
 
   // Every other API route needs a query key or a session, and answers for one project only.

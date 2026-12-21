@@ -448,3 +448,16 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(at)
 ORDER BY (project_id, check_id, at)
 TTL toDateTime(at) + INTERVAL 90 DAY;
+
+-- Public status pages: chosen uptime checks under public names, at /status/<slug>.
+CREATE TABLE IF NOT EXISTS oriel.status_pages
+(
+    project_id LowCardinality(String),
+    id         String,
+    slug       String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);

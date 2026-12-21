@@ -14,6 +14,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/v1': { target: api, changeOrigin: true, configure: (proxy) => proxy.on('proxyReq', (req) => req.setHeader('origin', new URL(api).origin)) },
+      // Public status pages are served by the query API too.
+      '/status': { target: api, changeOrigin: true },
     },
   },
   // Fonts stay files: the query API's Content-Security-Policy allows fonts from 'self', not data: URIs.
