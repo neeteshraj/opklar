@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis'
 import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
+import type { Route, RouteSpec, Schedule, ScheduleSpec } from './oncall.ts'
 import type { Rule, RuleSpec, State } from './schema.ts'
 
 const STATE_KEY = 'alerts:state'
@@ -39,6 +40,20 @@ export class AlertRepository extends BaseRepository {
   /** Saves the whole rule; the latest save wins, and a delete is a tombstone. */
   async save(project: string, id: string, spec: RuleSpec, deleted = false) {
     await this.insert('alert_rules', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
+  }
+
+  // ---------- on-call: schedules and routes, stored like rules ----------
+
+  async oncall<K extends 'schedule' | 'route'>(project: string, kind: K): Promise<(K extends 'schedule' ? Schedule : Route)[]> {
+    const rows = await this.rows<{ id: string; spec: string }>(
+      `SELECT id, spec FROM oncall FINAL WHERE project_id = {project:String} AND kind = {kind:String} AND NOT deleted LIMIT 1000`,
+      { project, kind },
+    )
+    return rows.map((r) => ({ ...JSON.parse(r.spec), id: r.id }))
+  }
+
+  async saveOncall(project: string, kind: 'schedule' | 'route', id: string, spec: ScheduleSpec | RouteSpec, deleted = false) {
+    await this.insert('oncall', [{ project_id: project, kind, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
   // ---------- history ----------

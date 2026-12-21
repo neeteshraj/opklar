@@ -30,6 +30,8 @@ export const ruleSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).default(''),
   enabled: z.boolean().default(true),
+  /** How bad: on-call routes pick alerts by it. */
+  severity: z.enum(['critical', 'warning', 'info']).default('warning'),
   // A metric, trace or log query: the same ones dashboard panels hold.
   query: panelQuerySchema,
   condition: conditionSchema,
@@ -46,6 +48,15 @@ export type Breach = { labels: Record<string, string>; value: number; expected?:
 /** What an evaluation found. */
 export type Result = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: Breach[]; message: string }
 /** A rule's current state: the last result, since when it has held, and when it was checked. */
-export type State = Result & { since: string; evaluated_at: string; unsent?: boolean }
+export type State = Result & {
+  since: string
+  evaluated_at: string
+  unsent?: boolean
+  /** Someone took it: escalation stops until it resolves and fires again. */
+  acked_at?: string
+  acked_by?: string
+  /** The next person on call has been told. */
+  escalated?: boolean
+}
 /** Mutes a rule's notifications for a while; it is still evaluated and its history kept. */
 export const silenceSchema = z.object({ minutes: z.number().int().min(1).max(30 * 24 * 60) })

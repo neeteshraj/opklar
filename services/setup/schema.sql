@@ -276,6 +276,19 @@ CREATE TABLE IF NOT EXISTS oriel.slos
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
 
+-- On-call schedules and alert routes, per project, stored like alert rules (spec is JSON).
+CREATE TABLE IF NOT EXISTS oriel.oncall
+(
+    project_id LowCardinality(String),
+    kind       LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, kind, id);
+
 -- Source maps, per project, release (service.version) and script: what turns minified stack frames back into code.
 CREATE TABLE IF NOT EXISTS oriel.source_maps
 (

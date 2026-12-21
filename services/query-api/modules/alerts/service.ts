@@ -10,6 +10,7 @@ import { MetricService } from '../metrics/service.ts'
 import { TraceService } from '../traces/service.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
+import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from './oncall.ts'
 import { AlertRepository } from './repository.ts'
 import type { Breach, Reduce, Result, Rule, RuleSpec, State } from './schema.ts'
 
@@ -136,6 +137,16 @@ export class AlertService extends BaseService<AlertRepository> {
 
   /** One pass over every enabled rule of every project. Only firing, and its end, notify. */
   async evaluateAll() {
+    // Each project's routes and schedules, read once per pass.
+    const oncall = new Map<string, Promise<{ routes: Route[]; schedules: Map<string, ScheduleSpec> }>>()
+    const oncallOf = (project: string) => {
+      if (!oncall.has(project))
+        oncall.set(
+          project,
+          Promise.all([this.repo.oncall(project, 'route'), this.repo.oncall(project, 'schedule')]).then(([routes, schedules]) => ({ routes, schedules: new Map(schedules.map((s) => [s.id, s])) })),
+        )
+      return oncall.get(project)!
+    }
     for (const rule of await this.repo.all()) {
       if (!rule.enabled) continue
       const [[prev], [silence]] = await Promise.all([this.repo.states(rule.project, [rule.id]), this.repo.silences(rule.project, [rule.id])])
@@ -144,6 +155,8 @@ export class AlertService extends BaseService<AlertRepository> {
       const now = new Date().toISOString()
       const changed = (prev?.state ?? 'ok') !== result.state
       const state: State = { ...result, since: changed || !prev ? now : prev.since, evaluated_at: now }
+      // Still the same firing: whoever acknowledged it, and any escalation, carry over.
+      if (!changed && prev) Object.assign(state, { acked_at: prev.acked_at, acked_by: prev.acked_by, escalated: prev.escalated })
       // Still firing, but something new joined (another series, another new exception): say so too.
       const known = new Set((prev?.breaches ?? []).map((b) => JSON.stringify(b.labels)))
       const grew = !changed && result.state === 'firing' && result.breaches.some((b) => !known.has(JSON.stringify(b.labels)))
@@ -152,9 +165,15 @@ export class AlertService extends BaseService<AlertRepository> {
       const held = !!prev?.unsent && result.state === 'firing'
       const due = grew || (changed && (result.state === 'firing' || prev?.state === 'firing')) || (held && !silenced)
       if (silenced) state.unsent = (due || held) && result.state === 'firing'
+      const { routes, schedules } = await oncallOf(rule.project).catch(() => ({ routes: [] as Route[], schedules: new Map<string, ScheduleSpec>() }))
+      const matched = matchingRoutes(routes, rule, state)
+      // Unacknowledged too long: the next person on call is told, once per firing.
+      const escalate = silenced ? [] : escalations(matched, schedules, state)
+      if (escalate.length) state.escalated = true
       // Saved before anyone is told: whoever opens the rule from the notification sees what it says.
       await this.repo.setState(rule, state)
-      if (!silenced && due) await this.notifier.send(rule, state)
+      if (!silenced && due) await this.notifier.send(rule, state, false, targets(rule, matched, schedules))
+      if (escalate.length) await this.notifier.send(rule, state, false, escalate, 'Escalated')
     }
   }
 
@@ -249,6 +268,16 @@ export class AlertService extends BaseService<AlertRepository> {
   }
 
   /** Mutes the rule's notifications for `minutes`, or (null) ends a silence early. */
+  /** Someone takes a firing alert: its escalation stops until it resolves and fires again. */
+  async ack(project: string, id: string, who: string) {
+    const rule = await this.find(project, id)
+    const [state] = await this.repo.states(project, [rule.id])
+    if (state?.state !== 'firing') throw fail(409, 'only a firing alert can be acknowledged')
+    const next: State = { ...state, acked_at: new Date().toISOString(), acked_by: who }
+    await this.repo.setState(rule, next)
+    return next
+  }
+
   async silence(project: string, id: string, minutes: number | null) {
     await this.find(project, id)
     const until = minutes === null ? null : new Date(Date.now() + minutes * 60_000)

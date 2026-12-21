@@ -61,12 +61,15 @@ export class Notifier {
     await this.mailer.sendMail({ from: this.from, to, subject, ...body })
   }
 
-  /** Sends to every channel of the rule; one failing channel does not stop the others. */
-  send(rule: Rule, state: State, test = false): Promise<Delivery[]> {
+  /**
+   * Sends to the given channels (the rule's own unless routes add more); one failing channel does not stop the
+   * others. `note` goes before the headline, as "Escalated".
+   */
+  send(rule: Rule, state: State, test = false, channels: Channel[] = rule.channels, note = ''): Promise<Delivery[]> {
     return Promise.all(
-      rule.channels.map(async (ch) => {
+      channels.map(async (ch) => {
         try {
-          const result = await this.deliver(ch, rule, state, test)
+          const result = await this.deliver(ch, rule, state, test, note)
           if (!result.ok) log.warn({ rule: rule.id, channel: ch.type, status: result.status }, 'alert notification refused')
           return { type: ch.type, ...result }
         } catch (err) {
@@ -79,12 +82,13 @@ export class Notifier {
 
   // ponytail: webhooks go wherever a query-key holder points them, inside the network too. Redirects are not
   // followed and responses are never shown; put an egress proxy in front if that is not acceptable.
-  private async deliver(ch: Channel, rule: Rule, state: State, test: boolean): Promise<{ ok: boolean; status?: number }> {
+  private async deliver(ch: Channel, rule: Rule, state: State, test: boolean, note = ''): Promise<{ ok: boolean; status?: number }> {
     const link = this.publicUrl ? `${this.publicUrl}/console/alerts/${rule.id}` : undefined
-    const headline = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} is firing` : `${rule.name} resolved`
+    const base = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} is firing` : `${rule.name} resolved`
+    const headline = `${note ? `${note}: ` : ''}${base}${rule.severity && !test && state.state === 'firing' ? ` (${rule.severity})` : ''}`
     if (ch.type === 'email') {
       if (!this.mailer) throw new Error('email is not set up on this server (SMTP_URL)')
-      const tag = test ? 'Test' : state.state === 'firing' ? 'Firing' : 'Resolved'
+      const tag = test ? 'Test' : note || (state.state === 'firing' ? `Firing${rule.severity ? ` · ${rule.severity}` : ''}` : 'Resolved')
       await this.mailer.sendMail({ from: this.from, to: ch.to, subject: `[${tag}] ${rule.name}`, ...emailBody(headline, state, link) })
       return { ok: true }
     }

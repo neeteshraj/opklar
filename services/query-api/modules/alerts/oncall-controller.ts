@@ -1,0 +1,46 @@
+import type { FastifyRequest } from 'fastify'
+import { BaseController } from '../../lib/core.ts'
+import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
+import { routeSchema, scheduleSchema } from './oncall.ts'
+import { OncallService } from './oncall-service.ts'
+
+type ById = FastifyRequest<{ Params: { id: string } }>
+
+/** On-call: rotations of people, and routes that send alerts to them by severity and service. */
+@Controller('/v1/oncall', OncallService)
+export class OncallController extends BaseController<OncallService> {
+  @Get()
+  overview(req: FastifyRequest) {
+    return this.service.overview(req.project)
+  }
+
+  @Post('/schedules', { scope: 'alerts:write', status: 201 })
+  createSchedule(req: FastifyRequest) {
+    return this.service.saveSchedule(req.project, null, this.parse(scheduleSchema, req.body))
+  }
+
+  @Put('/schedules/:id', { scope: 'alerts:write' })
+  updateSchedule(req: ById) {
+    return this.service.saveSchedule(req.project, req.params.id, this.parse(scheduleSchema, req.body))
+  }
+
+  @Delete('/schedules/:id', { scope: 'alerts:write' })
+  removeSchedule(req: ById) {
+    return this.service.remove(req.project, 'schedule', req.params.id)
+  }
+
+  @Post('/routes', { scope: 'alerts:write', status: 201 })
+  createRoute(req: FastifyRequest) {
+    return this.service.saveRoute(req.project, null, this.parse(routeSchema, req.body))
+  }
+
+  @Put('/routes/:id', { scope: 'alerts:write' })
+  updateRoute(req: ById) {
+    return this.service.saveRoute(req.project, req.params.id, this.parse(routeSchema, req.body))
+  }
+
+  @Delete('/routes/:id', { scope: 'alerts:write' })
+  removeRoute(req: ById) {
+    return this.service.remove(req.project, 'route', req.params.id)
+  }
+}

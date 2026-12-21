@@ -57,6 +57,12 @@ export class AlertController extends BaseController<AlertService> {
     await this.service.silence(req.project, req.params.id, null)
   }
 
+  /** "I'm on it": stops escalation for this firing. */
+  @Put('/:id/ack', { scope: 'alerts:write' })
+  ack(req: ById) {
+    return this.service.ack(req.project, req.params.id, req.user ?? 'an API key')
+  }
+
   @Post('/:id/test', { scope: 'alerts:write' })
   test(req: ById) {
     return this.service.test(req.project, req.params.id)

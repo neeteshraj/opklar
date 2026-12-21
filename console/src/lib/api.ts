@@ -253,9 +253,10 @@ export type AlertCondition =
   | { type: 'new'; window_minutes: number }
   | { type: 'regression'; window_minutes: number }
 export type AlertChannel = { type: 'webhook' | 'slack'; url: string } | { type: 'email'; to: string[] }
-export type AlertSpec = { name: string; description: string; enabled: boolean; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
+export type Severity = 'critical' | 'warning' | 'info'
+export type AlertSpec = { name: string; description: string; enabled: boolean; severity?: Severity; query: PanelQuery; condition: AlertCondition; channels: AlertChannel[] }
 export type AlertResult = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: { labels: Record<string, string>; value: number; expected?: number }[]; message: string }
-export type AlertState = AlertResult & { since: string; evaluated_at: string }
+export type AlertState = AlertResult & { since: string; evaluated_at: string; acked_at?: string; acked_by?: string; escalated?: boolean }
 export type AlertRule = AlertSpec & { id: string; state: AlertState | null; silenced_until: string | null }
 export type AlertEvent = { rule_id?: string; at: string; state: AlertResult['state']; value: number | null; message: string }
 

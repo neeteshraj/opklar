@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellOff, BellRing, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from '@/components/icons'
+import { ArrowLeft, BellOff, BellRing, Check, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
@@ -155,6 +155,8 @@ export function AlertsPage() {
                   cell: (r) => (
                     <span className="inline-flex items-center gap-1.5 font-medium">
                       {r.name}
+                      {r.severity === 'critical' && <SeverityTag severity="critical" />}
+                      {r.state?.state === 'firing' && r.state.acked_at && <span className="text-[11px] font-normal text-muted-foreground">acknowledged</span>}
                       {r.silenced_until && <BellOff className="size-3.5 text-faint" aria-label={`silenced until ${clock(r.silenced_until)}`} />}
                     </span>
                   ),
@@ -196,6 +198,7 @@ export function AlertPage() {
     queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })
   }
   const { id: _, state: __, silenced_until: ___, ...spec } = r
+  const ack = () => api(`${path}/ack`, {}, { method: 'PUT' }).then(() => { toast.success('Acknowledged: escalation stopped'); refresh() }, (e: Error) => toast.error(e.message))
   const silence = (minutes: number | null) =>
     api(`${path}/silence`, {}, minutes === null ? { method: 'DELETE' } : { method: 'PUT', body: { minutes } }).then(refresh, (e: Error) => toast.error(e.message))
   const toggle = () =>
@@ -226,6 +229,11 @@ export function AlertPage() {
           </span>
         }
       >
+        {canEdit && r.state?.state === 'firing' && !r.state.acked_at && (
+          <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={ack} title="Stops escalation to the next person on call">
+            <Check className="size-3.5" /> Acknowledge
+          </Button>
+        )}
         {!canEdit ? null : r.silenced_until ? (
           <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => silence(null)} title="Notify again from now on">
             <BellOff className="size-3.5" /> Silenced until {clock(r.silenced_until)} · Unmute
@@ -283,6 +291,13 @@ export function AlertPage() {
           {r.enabled && r.state && <Fact label="Since">{`${clock(r.state.since)} (${ago(r.state.since)}), checked ${ago(r.state.evaluated_at)}`}</Fact>}
           <Fact label="Query"><span className="num">{describeQuery(q)}{[q.group_by ?? []].flat().length ? ` by ${[q.group_by].flat().join(', ')}` : ''}{'where' in q && q.where?.length ? ` where ${q.where.join(', ')}` : ''}</span></Fact>
           <Fact label="Condition">{conditionText(r.condition, (v) => format(v))}</Fact>
+          <Fact label="Severity"><SeverityTag severity={r.severity ?? 'warning'} /></Fact>
+          {r.state?.state === 'firing' && (
+            <Fact label="Response">
+              {r.state.acked_at ? `Acknowledged ${ago(r.state.acked_at)}` : 'Not acknowledged yet'}
+              {r.state.escalated ? ' · escalated to the next person on call' : ''}
+            </Fact>
+          )}
           {r.silenced_until && <Fact label="Silenced">{`until ${clock(r.silenced_until)} (notifications held back; evaluation goes on)`}</Fact>}
           <Fact label="Notifies">{r.channels.length ? r.channels.map((c) => (c.type === 'email' ? `Email ${c.to.join(', ')}` : `${c.type === 'slack' ? 'Slack' : 'Webhook'} ${new URL(c.url).host}`)).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
@@ -364,7 +379,7 @@ function draftFrom(s: { query?: PanelQuery; name?: string; metric?: string; agg?
   const query: PanelQuery = s.query ?? { source: 'metrics', metric: s.metric ?? '', agg: s.agg, group_by: s.group_by, where: s.where }
   // Counting logs: the total in the window is what people mean by "more than 10 errors".
   const condition = startCondition(query)
-  return { name: s.name ?? (query.source === 'metrics' && query.metric ? `${query.metric} alert` : ''), enabled: true, query, condition, channels: [] }
+  return { name: s.name ?? (query.source === 'metrics' && query.metric ? `${query.metric} alert` : ''), enabled: true, severity: 'warning', query, condition, channels: [] }
 }
 
 /** The condition a source starts with: a new exception for exceptions, else a threshold, summed for counts. */
@@ -501,6 +516,13 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
             <PreviewLine result={preview.data} error={preview.error} loading={preview.isFetching} />
           </div>
 
+          <Field label="Severity">
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented label="Severity" value={d.severity ?? 'warning'} onChange={(severity) => setD({ ...d, severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />
+              <span className="text-[11.5px] text-faint">On-call routes pick alerts by severity and service, and add whoever is on call.</span>
+            </div>
+          </Field>
+
           <Field label="Notify">
             <div className="grid gap-2">
               {d.channels.map((ch, i) => (
@@ -531,7 +553,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
 }
 
 /** One notification channel. Email addresses are typed as text and kept as a list. */
-function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel: AlertChannel; email: boolean; onChange: (c: AlertChannel) => void; onRemove: () => void }) {
+export function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel: AlertChannel; email: boolean; onChange: (c: AlertChannel) => void; onRemove: () => void }) {
   const [addresses, setAddresses] = useState(ch.type === 'email' ? ch.to.join(', ') : '')
   const types = [
     { value: 'email' as const, label: 'Email' },
@@ -581,4 +603,10 @@ function PreviewLine({ result, error, loading }: { result?: AlertResult; error: 
       </span>
     </p>
   )
+}
+
+const SEVERITY_TONE = { critical: 'border-error/40 bg-error/10 text-error', warning: 'border-warn/40 bg-warn/10 text-warn', info: 'border-border text-muted-foreground' }
+/** A rule's severity, as a small tag. */
+export function SeverityTag({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
+  return <span className={cn('inline-flex h-5 items-center rounded-[4px] border px-1.5 text-[11px] capitalize', SEVERITY_TONE[severity])}>{severity}</span>
 }
