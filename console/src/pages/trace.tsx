@@ -6,7 +6,7 @@ import { Empty, ErrorBox, Loading, Segmented, ServiceName, serviceColor } from '
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type LogLine, type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
+import { ApiError, type LogLine, type LogPage, type Trace, type TraceSpan, useApi } from '@/lib/api'
 import { clock, duration, LEVEL_COLOR } from '@/lib/format'
 import { criticalPath, selfTimes, timeByService } from '@/lib/trace-analysis'
 import { ProtocolBadge } from '@/components/protocol-badge'
@@ -40,6 +40,7 @@ export function TracePage() {
   const { span: selectedId } = useSearch({ from: '/traces/$traceId' })
   const navigate = useNavigate({ from: '/traces/$traceId' })
   const { data, error, isLoading } = useApi<Trace>(`/v1/traces/${traceId}`)
+  const missing = error instanceof ApiError && error.status === 404
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [onlyPath, setOnlyPath] = useState(false)
   const [view, setView] = useState<'waterfall' | 'flame'>('waterfall')
@@ -95,11 +96,20 @@ export function TracePage() {
           </Link>
         )}
       </PageBar>
-      <ErrorBox error={error} />
+      {!missing && (
+        <div className="px-4 pt-3 empty:hidden">
+          <ErrorBox error={error} />
+        </div>
+      )}
       {isLoading ? (
         <Loading rows={12} />
       ) : !data ? (
-        <Empty title="Trace not found" />
+        <Empty icon={<Route className="size-5" />} title={missing ? 'No trace with this id' : 'This trace could not be loaded'}>
+          {missing && <p>Traces are kept for 15 days, and a trace only shows once its spans arrive: a few seconds after the request ends.</p>}
+          <Link to="/traces" className="mt-3 inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-foreground hover:bg-secondary">
+            Search traces
+          </Link>
+        </Empty>
       ) : (
         <div className="flex min-h-[calc(100svh-48px)]">
           <div className="flex min-w-0 flex-1 flex-col">

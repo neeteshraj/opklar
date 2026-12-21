@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
+import { NotFound } from '@/components/not-found'
 import { Shell } from '@/components/shell'
 import type { PanelQuery } from '@/lib/api'
 import { timeSearch } from '@/lib/time'
@@ -145,7 +146,7 @@ const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-lette
 
 const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, experiments, experimentRoute, liveRoute, deadLetters, usage, settings])
 
-export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true })
+export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 
 declare module '@tanstack/react-router' {
   interface Register {
