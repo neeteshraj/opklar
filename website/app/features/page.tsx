@@ -6,7 +6,7 @@ import { Site } from '@/components/site'
 
 export const metadata: Metadata = {
   title: 'Features · Oriel',
-  description: 'Everything in Oriel, area by area as the console has it: services, traces, logs, metrics, exceptions and LLM calls; the service map, infrastructure and dependencies; dashboards, alerts and SLOs; product analytics; log pipelines and the event stream.',
+  description: 'Everything in Oriel, area by area as the console has it: services, traces, logs, metrics, exceptions, profiles and LLM calls; the service map, infrastructure and dependencies; dashboards, alerts and SLOs; product analytics; log pipelines and the event stream.',
 }
 
 type Feature = { title: string; text: string; points: string[]; shot: React.ReactNode }
@@ -46,6 +46,12 @@ const AREAS: Area[] = [
         text: 'Failures grouped by cause, with the service where each one started and the release that brought it back.',
         points: ['Resolve or ignore; a regression reopens it', 'The service that threw first, not just the one that failed', 'Source maps turn minified frames into your code', 'Users affected, first and last seen'],
         shot: <Shot.ExceptionShot />,
+      },
+      {
+        title: 'Profiles',
+        text: 'Which functions your services spend their CPU and memory on, as flame graphs, from the Pyroscope SDKs you may already run.',
+        points: ['CPU time, allocations and memory in use', 'Go, Java, Python, Ruby, .NET, Node.js and Rust', 'Click to zoom, search to find a function', 'One trace’s own profile, from its page'],
+        shot: <Shot.ProfilesShot />,
       },
       {
         title: 'LLM calls',

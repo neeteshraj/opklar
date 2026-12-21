@@ -442,3 +442,39 @@ export function VitalsShot() {
     </Frame>
   )
 }
+
+export function ProfilesShot() {
+  // [depth, left %, width %, name, colour index]
+  const frames: [number, number, number, string, number][] = [
+    [0, 0, 100, 'all', -1],
+    [1, 0, 86, 'net/http.(*conn).serve', 0],
+    [1, 86, 14, 'runtime.gcBgMarkWorker', 4],
+    [2, 0, 86, 'main.checkoutHandler', 1],
+    [2, 86, 14, 'runtime.mallocgc', 4],
+    [3, 0, 54, 'main.priceCart', 1],
+    [3, 54, 24, 'crypto/sha256.block', 3],
+    [3, 78, 8, 'sql.QueryContext', 2],
+    [4, 0, 38, 'main.applyDiscounts', 1],
+    [4, 38, 12, 'json.Marshal', 6],
+    [4, 50, 4, '', 4],
+  ]
+  const fns: [string, string, string][] = [['main.applyDiscounts', '4.20 s', '38.5%'], ['crypto/sha256.block', '2.60 s', '23.9%'], ['runtime.mallocgc', '1.90 s', '17.4%']]
+  return (
+    <Frame crumb={['Observe', 'Profiles']} right={<Pill>cpu</Pill>}>
+      <div className="fs-flame" aria-hidden="true">
+        {frames.map(([d, x, w, name, c]) => (
+          <span key={`${d}${x}`} style={{ top: d * 20, left: `${x}%`, width: `${w}%`, background: c < 0 ? '#3a3a44' : `color-mix(in oklab, ${S[c]} 38%, #16161c)` }}>{name}</span>
+        ))}
+      </div>
+      <div className="fs-fns">
+        {fns.map(([n, t, p]) => (
+          <div key={n}>
+            <span className="num">{n}</span>
+            <span className="num">{t}</span>
+            <span className="num dim">{p}</span>
+          </div>
+        ))}
+      </div>
+    </Frame>
+  )
+}

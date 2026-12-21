@@ -593,6 +593,42 @@ curl -X POST ${CONSOLE}/v1/deployments \
     ),
   },
   {
+    slug: 'profiling',
+    group: 'Using Oriel',
+    title: 'Continuous profiling',
+    lead: 'Which functions your services spend their CPU and memory on, as flame graphs, down to a single trace.',
+    body: (
+      <>
+        <p>
+          Observe, Profiles shows a flame graph per service and profile type (CPU time, allocations, memory in use, and whatever else the profiler reports), with the functions that took most of it beneath. Click a frame to zoom into it; search to light up a function wherever it appears.
+        </p>
+        <H2 id="send">Sending profiles</H2>
+        <p>
+          Oriel accepts the Pyroscope ingest API, so the Pyroscope SDKs for Go, Java, Python, Ruby, .NET, Node.js and Rust send to it unchanged. Give them the ingestion address followed by <code>/pyroscope</code>, and an ingest key as the auth token (or as the basic-auth password, or an <code>x-api-key</code> header). In Go:
+        </p>
+        <Code lang="ts">{`
+pyroscope.Start(pyroscope.Config{
+  ApplicationName: "checkout",
+  ServerAddress:   "${INGEST}/pyroscope",
+  AuthToken:       os.Getenv("ORIEL_INGEST_KEY"),
+  Tags:            map[string]string{"env": "production"},
+  ProfileTypes: []pyroscope.ProfileType{
+    pyroscope.ProfileCPU, pyroscope.ProfileAllocSpace, pyroscope.ProfileInuseSpace,
+  },
+})
+`}</Code>
+        <p>
+          Profiles in pprof (raw, gzipped, or as the multipart field <code>profile</code>) and folded text (<code>a;b;c 12</code> per line) are read. JFR is not yet: set the Java agent to send pprof or collapsed stacks.
+        </p>
+        <H2 id="traces">From a trace to its profile</H2>
+        <p>
+          With the Pyroscope OpenTelemetry integration (span profiles), samples carry the id of the span they ran under. A trace that has them shows <strong>Profile</strong> on its page, opening the flame graph of just that request.
+        </p>
+        <p>Profiles are kept 15 days. Each upload keeps its 5,000 heaviest stacks, each to its innermost 256 frames.</p>
+      </>
+    ),
+  },
+  {
     slug: 'web-vitals',
     group: 'Using Oriel',
     title: 'Web vitals',
@@ -762,7 +798,7 @@ curl -X POST ${CONSOLE}/v1/deployments \
       <>
         <H2 id="retention">Retention</H2>
         <p>
-          The server owner sets it under Settings, Data retention, and ClickHouse applies it. By default traces, logs and exceptions are kept 15 days, metrics 30, product events until deleted. Session replays are kept 30 days, the audit trail 400.
+          The server owner sets it under Settings, Data retention, and ClickHouse applies it. By default traces, logs and exceptions are kept 15 days, metrics 30, product events until deleted. Session replays are kept 30 days, profiles 15, the audit trail 400.
         </p>
         <H2 id="object-storage">Older data in object storage</H2>
         <p>

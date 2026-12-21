@@ -862,6 +862,14 @@ section.block.area { padding: 110px 0 40px; }
 .fs-vitals .rows span:not(:first-child) { text-align: right; }
 .fs-vitals .good { color: var(--c-ok); } .fs-vitals .mid { color: var(--c-warn); } .fs-vitals .bad { color: var(--c-err); }
 
+/* Feature shot: profiles */
+.fs-flame { position: relative; height: 100px; border: 1px solid var(--c-border); border-radius: 8px; overflow: hidden; background: var(--c-card); }
+.fs-flame span { position: absolute; height: 19px; padding: 0 6px; font: 10.5px/19px var(--mono); color: #e8e6e0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--c-card); }
+.fs-fns { margin-top: 12px; border: 1px solid var(--c-border); border-radius: 8px; }
+.fs-fns div { display: grid; grid-template-columns: minmax(0, 1fr) 70px 56px; gap: 8px; padding: 8px 10px; font-size: 11.5px; border-bottom: 1px solid var(--c-border); }
+.fs-fns div:last-child { border-bottom: 0; }
+.fs-fns span:not(:first-child) { text-align: right; } .fs-fns .dim { color: var(--c-muted); }
+
 /* Documentation */
 .docs { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 56px; align-items: start; padding: 120px 0 100px; }
 .docs-side { position: sticky; top: 92px; max-height: calc(100vh - 110px); overflow-y: auto; padding-right: 8px; }

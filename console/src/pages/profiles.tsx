@@ -167,7 +167,7 @@ export function ProfilesPage() {
 
   const columns: Column<(typeof fns)[number]>[] = [
     { key: 'name', header: 'Function', cell: (f) => <span className="num break-all text-[12px]">{f.name}</span> },
-    { key: 'self', header: 'Self', cell: (f) => <span className="num">{format(f.self)} <span className="text-faint">{percent(f.self / whole)}</span></span>, sort: (f) => f.self, align: 'right', width: '170px' },
+    { key: 'self', header: 'Self', cell: (f) => (f.self ? <span className="num">{format(f.self)} <span className="text-faint">{percent(f.self / whole)}</span></span> : <span className="text-faint">–</span>), sort: (f) => f.self, align: 'right', width: '170px' },
     { key: 'total', header: 'Total', cell: (f) => <span className="num">{format(f.total)} <span className="text-faint">{percent(f.total / whole)}</span></span>, sort: (f) => f.total, align: 'right', width: '170px' },
   ]
 
