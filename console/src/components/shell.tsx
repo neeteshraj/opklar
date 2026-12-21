@@ -171,7 +171,10 @@ function AccountMenu({ account }: { account: Account }) {
         <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-primary/15 text-[11px] font-semibold text-primary uppercase">{account.user.name[0]}</span>
         <span className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate text-[12.5px] text-foreground">{current?.name ?? 'No project'}</span>
-          <span className="truncate text-[11px] text-faint">{account.user.email}</span>
+          <span className="truncate text-[11px] text-faint">
+            {current?.role === 'viewer' && <span className="text-warn">Viewer · </span>}
+            {account.user.email}
+          </span>
         </span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
       </DropdownMenuTrigger>
@@ -182,6 +185,7 @@ function AccountMenu({ account }: { account: Account }) {
             <FolderKanban />
             <span className="flex-1 truncate">{p.name}</span>
             {p.kind === 'self' && <span className="rounded-[3px] bg-ok/15 px-1 text-[10px] font-medium text-ok">live</span>}
+            {p.role && p.role !== 'admin' && <span className="text-[11px] text-faint">{p.role}</span>}
             {current?.id === p.id && <Check className="text-primary" />}
           </DropdownMenuItem>
         ))}

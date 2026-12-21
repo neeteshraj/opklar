@@ -304,6 +304,61 @@ test('email confirmation: a link that works once, from any browser, pointing onl
   assert.equal((await call('GET', '/v1/auth/me', { cookie: bob.cookie })).body.user.verified, true)
 })
 
+test('roles: viewers only read, editors change data, admins manage the project, and a project always keeps an admin', async () => {
+  const owner = await signup('Admin')
+  await confirm(owner)
+  const project = owner.project.id
+  const as = (cookie: string) => ({ cookie, headers: { 'x-oriel-project': project } })
+  const join = async (name: string, role: string) => {
+    const email = `${name.toLowerCase()}-${run}@example.com`
+    const invited = await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email, role } })
+    assert.equal(invited.status, 201, JSON.stringify(invited.body))
+    assert.equal(invited.body.role, role)
+    const res = await call('POST', '/v1/auth/signup', { body: { name, email, password: PASSWORD, invite: invited.body.invite } })
+    assert.equal(res.status, 201)
+    return { id: res.body.user.id as string, cookie: cookieOf(res), own: res.body.project.id as string }
+  }
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: `x-${run}@example.com`, role: 'owner' } })).status, 400)
+  const viewer = await join('Viewer', 'viewer')
+  const dashboard = { title: 'Mine', panels: [] }
+
+  // A viewer reads everything, and changes nothing: data, keys, members or roles.
+  assert.equal((await call('GET', '/v1/services', as(viewer.cookie))).status, 200)
+  assert.equal((await call('GET', '/v1/dashboards', as(viewer.cookie))).status, 200)
+  assert.equal((await call('GET', `/v1/projects/${project}/members`, { cookie: viewer.cookie })).status, 200)
+  assert.equal((await call('POST', '/v1/dashboards', { ...as(viewer.cookie), body: dashboard })).status, 403)
+  assert.equal((await call('POST', '/v1/views', { ...as(viewer.cookie), body: { page: 'logs', name: 'v', search: {} } })).status, 403)
+  assert.equal((await call('POST', `/v1/projects/${project}/keys`, { cookie: viewer.cookie, body: { name: 'k', scope: 'query' } })).status, 403)
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: viewer.cookie, body: { email: `y-${run}@example.com` } })).status, 403)
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${viewer.id}`, { cookie: viewer.cookie, body: { role: 'admin' } })).status, 403)
+  assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: viewer.cookie })).status, 403)
+  assert.equal((await call('PUT', `/v1/projects/${project}`, { cookie: viewer.cookie, body: { name: 'Taken over' } })).status, 403)
+  // Their own projects are theirs to change.
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: viewer.cookie, headers: { 'x-oriel-project': viewer.own }, body: dashboard })).status, 201)
+
+  // An editor changes the project's data, but not who is in it or its keys.
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${viewer.id}`, { cookie: owner.cookie, body: { role: 'editor' } })).status, 204)
+  assert.equal((await call('POST', '/v1/dashboards', { ...as(viewer.cookie), body: dashboard })).status, 201)
+  assert.equal((await call('POST', `/v1/projects/${project}/keys`, { cookie: viewer.cookie, body: { name: 'k', scope: 'query' } })).status, 403)
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${viewer.id}`, { cookie: viewer.cookie, body: { role: 'admin' } })).status, 403)
+  const me = (await call('GET', '/v1/auth/me', { cookie: viewer.cookie })).body
+  assert.equal(me.projects.find((p: any) => p.id === project).role, 'editor')
+
+  // The only admin cannot step down or leave; once there is another, they can.
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie, body: { role: 'viewer' } })).status, 400)
+  assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 400)
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${viewer.id}`, { cookie: owner.cookie, body: { role: 'admin' } })).status, 204)
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie, body: { role: 'viewer' } })).status, 204)
+  assert.equal((await call('POST', `/v1/projects/${project}/keys`, { cookie: owner.cookie, body: { name: 'k', scope: 'query' } })).status, 403)
+  assert.equal((await call('POST', '/v1/dashboards', { ...as(owner.cookie), body: dashboard })).status, 403)
+  const roles = Object.fromEntries((await call('GET', `/v1/projects/${project}/members`, { cookie: owner.cookie })).body.members.map((m: any) => [m.id, m.role]))
+  assert.deepEqual(roles, { [owner.user.id]: 'viewer', [viewer.id]: 'admin' })
+  // Anyone may leave; an outsider sees no project at all.
+  const outsider = await signup('Stranger')
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: outsider.cookie, body: { role: 'admin' } })).status, 404)
+  assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 204)
+})
+
 // Last: it uses up this address's sign-in attempts for a minute.
 test('invitations: for one address, used once, only by a member; a removed member loses access at once', async () => {
   const owner = await signup('Owner')

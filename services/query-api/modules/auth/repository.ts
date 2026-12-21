@@ -3,11 +3,12 @@
 // Keys: user:{id} (hash), email:{address} -> user id, session:{sha256(token)} (hash, with TTL),
 // project:{id} (hash), user:{id}:projects / project:{id}:members (sets), apikeys:{scope} (sha256(key) ->
 // project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys,
-// invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)}.
+// invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)},
+// project:{id}:roles (user id -> viewer | editor | admin; absent: admin, as every member was before roles).
 import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
-import type { Invite, KeyInfo, Project, User } from './schema.ts'
+import type { Invite, KeyInfo, Project, Role, User } from './schema.ts'
 
 export type Session = { user: string; created_at: string }
 
@@ -70,12 +71,21 @@ export class AccountRepository {
   // ---------- projects ----------
 
   async createProject(project: Project, ownerId: string) {
-    await this.redis.multi().hset(`project:${project.id}`, project).sadd(`project:${project.id}:members`, ownerId).sadd(`user:${ownerId}:projects`, project.id).exec()
+    await this.redis.multi().hset(`project:${project.id}`, project).sadd(`project:${project.id}:members`, ownerId).sadd(`user:${ownerId}:projects`, project.id).hset(`project:${project.id}:roles`, ownerId, 'admin').exec()
   }
   /** Adds a user to a project, creating the project if it does not exist yet. */
-  async joinProject(project: Project, userId: string) {
+  async joinProject(project: Project, userId: string, role: Role) {
     await this.redis.hsetnx(`project:${project.id}`, 'id', project.id)
-    await this.redis.multi().hsetnx(`project:${project.id}`, 'name', project.name).hsetnx(`project:${project.id}`, 'created_at', project.created_at).hsetnx(`project:${project.id}`, 'kind', project.kind ?? '').sadd(`project:${project.id}:members`, userId).sadd(`user:${userId}:projects`, project.id).exec()
+    await this.redis.multi().hsetnx(`project:${project.id}`, 'name', project.name).hsetnx(`project:${project.id}`, 'created_at', project.created_at).hsetnx(`project:${project.id}`, 'kind', project.kind ?? '').sadd(`project:${project.id}:members`, userId).sadd(`user:${userId}:projects`, project.id).hset(`project:${project.id}:roles`, userId, role).exec()
+  }
+  async role(projectId: string, userId: string): Promise<Role> {
+    return ((await this.redis.hget(`project:${projectId}:roles`, userId)) as Role | null) ?? 'admin'
+  }
+  async roles(projectId: string): Promise<Record<string, Role>> {
+    return (await this.redis.hgetall(`project:${projectId}:roles`)) as Record<string, Role>
+  }
+  setRole(projectId: string, userId: string, role: Role) {
+    return this.redis.hset(`project:${projectId}:roles`, userId, role)
   }
 
   async projectsOf(userId: string): Promise<Project[]> {
@@ -102,7 +112,7 @@ export class AccountRepository {
     return users.filter(([id]) => id).map(([id, email, name, created_at]) => ({ id: id!, email: email!, name: name!, created_at: created_at! }))
   }
   async leaveProject(projectId: string, userId: string) {
-    await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).exec()
+    await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).hdel(`project:${projectId}:roles`, userId).exec()
   }
 
   // ---------- emailed links: {kind}:{sha256(token)} -> user id, with TTL (reset:, verify:) ----------

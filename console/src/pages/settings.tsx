@@ -4,13 +4,14 @@ import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, Panel, Segmented } from '@/components/kit'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
-import { type FreshKey, setProject, takeFreshKeys, useAccount, useCurrentProject } from '@/lib/session'
+import { type FreshKey, type Role, setProject, takeFreshKeys, useAccount, useCurrentProject } from '@/lib/session'
 
 type KeyInfo = Omit<FreshKey, 'key'> & { created_by: string }
 type Config = { signup: boolean; ingest_url: string; grpc_url: string }
@@ -33,8 +34,8 @@ export function SettingsPage() {
         <Panel title="Connect your app" bodyClassName="grid gap-4 p-4">
           <Connect config={config.data} ingestKey={ingestKey} />
         </Panel>
-        {project && <Keys projectId={project.id} />}
-        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} />}
+        {project && <Keys projectId={project.id} admin={project.role === 'admin' && project.kind !== 'self'} />}
+        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} admin={project.role === 'admin'} />}
         <Projects />
         <AccountSection />
       </div>
@@ -136,7 +137,7 @@ ${env.split('\n').map((l) => `export ${l}`).join('\n')}
   )
 }
 
-function Keys({ projectId }: { projectId: string }) {
+function Keys({ projectId, admin }: { projectId: string; admin: boolean }) {
   const path = `/v1/projects/${projectId}/keys`
   const keys = useApi<{ keys: KeyInfo[] }>(path)
   const queryClient = useQueryClient()
@@ -154,9 +155,11 @@ function Keys({ projectId }: { projectId: string }) {
         </span>
       }
       actions={
-        <Button size="sm" variant="outline" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px]" onClick={() => setCreating(true)}>
-          <Plus className="size-3.5" /> New key
-        </Button>
+        admin && (
+          <Button size="sm" variant="outline" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px]" onClick={() => setCreating(true)}>
+            <Plus className="size-3.5" /> New key
+          </Button>
+        )
       }
       bodyClassName="p-1"
     >
@@ -173,11 +176,12 @@ function Keys({ projectId }: { projectId: string }) {
             key: 'revoke',
             header: '',
             align: 'right',
-            cell: (k) => (
-              <Button variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:text-error" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
-                <Trash2 className="size-3.5" />
-              </Button>
-            ),
+            cell: (k) =>
+              admin && (
+                <Button variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:text-error" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
+                  <Trash2 className="size-3.5" />
+                </Button>
+              ),
           },
         ]}
       />
@@ -230,16 +234,43 @@ function Keys({ projectId }: { projectId: string }) {
   )
 }
 
-type Member = { id: string; email: string; name: string }
-type Invite = { id: string; email: string; created_at: string; expires_at: string }
+type Member = { id: string; email: string; name: string; role: Role }
+type Invite = { id: string; email: string; role: Role; created_at: string; expires_at: string }
 
-/** Who can see this project, and invitations for others to join it. */
-function Members({ projectId, projectName }: { projectId: string; projectName: string }) {
+const ROLE_HELP: Record<Role, string> = {
+  viewer: 'Sees everything; changes nothing',
+  editor: 'Also changes dashboards, alerts, SLOs and saved views',
+  admin: 'Also manages keys, members and roles',
+}
+
+function RoleSelect({ value, onChange, label }: { value: Role; onChange: (role: Role) => void; label: string }) {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as Role)}>
+      <SelectTrigger className="h-7 w-[92px] rounded-md text-[12px] capitalize" aria-label={label}>
+        <SelectValue>{value}</SelectValue>
+      </SelectTrigger>
+      <SelectContent align="end">
+        {(['viewer', 'editor', 'admin'] as const).map((r) => (
+          <SelectItem key={r} value={r} className="text-[12.5px]">
+            <span className="grid leading-tight">
+              <span className="capitalize">{r}</span>
+              <span className="text-[11px] text-faint">{ROLE_HELP[r]}</span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** Who can see this project, what each may do, and invitations for others to join it. */
+function Members({ projectId, projectName, admin }: { projectId: string; projectName: string; admin: boolean }) {
   const me = useAccount().data?.user
   const queryClient = useQueryClient()
   const members = useApi<{ members: Member[] }>(`/v1/projects/${projectId}/members`)
   const invites = useApi<{ invites: Invite[] }>(`/v1/projects/${projectId}/invites`)
   const [email, setEmail] = useState('')
+  const [role, setRole] = useState<Role>('editor')
   const [link, setLink] = useState<{ email: string; url: string; emailed: boolean } | null>(null)
   const [removing, setRemoving] = useState<Member | null>(null)
   const refresh = () => {
@@ -248,7 +279,7 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
   }
   const invite = async (e: React.FormEvent) => {
     e.preventDefault()
-    const created = await api<Invite & { invite: string; emailed: boolean }>(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email } }).catch((err: Error) => {
+    const created = await api<Invite & { invite: string; emailed: boolean }>(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email, role } }).catch((err: Error) => {
       toast.error(err.message)
       return null
     })
@@ -265,10 +296,21 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
       await queryClient.invalidateQueries({ queryKey: ['account'] })
     } else refresh()
   }
+  const changeRole = (m: Member, next: Role) =>
+    api(`/v1/projects/${projectId}/members/${m.id}`, {}, { method: 'PUT', body: { role: next } }).then(
+      async () => {
+        refresh()
+        if (m.id === me?.id) await queryClient.invalidateQueries({ queryKey: ['account'] })
+      },
+      (err: Error) => toast.error(err.message),
+    )
   const pending = invites.data?.invites ?? []
   return (
     <Panel title="Members" bodyClassName="grid gap-3 p-4">
-      <p className="text-[12.5px] text-muted-foreground">Everyone here sees {projectName}'s data and can change its dashboards, alerts, keys and members.</p>
+      <p className="text-[12.5px] text-muted-foreground">
+        Everyone here sees {projectName}'s data. <span className="text-foreground">Editors</span> also change its dashboards, alerts, SLOs and saved views;{' '}
+        <span className="text-foreground">admins</span> also manage its keys, members and roles.
+      </p>
       <ul className="divide-y rounded-md border text-[12.5px]">
         {(members.data?.members ?? []).map((m) => (
           <li key={m.id} className="flex items-center gap-3 px-3 py-2">
@@ -278,9 +320,12 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
               {m.id === me?.id && <span className="ml-1.5 text-faint">(you)</span>}
               <span className="block truncate text-muted-foreground">{m.email}</span>
             </span>
-            <Button variant="ghost" size="sm" className="h-7 rounded-md text-[12px] text-muted-foreground hover:text-error" onClick={() => setRemoving(m)}>
-              {m.id === me?.id ? 'Leave' : 'Remove'}
-            </Button>
+            {admin ? <RoleSelect value={m.role} onChange={(r) => changeRole(m, r)} label={`Role of ${m.name}`} /> : <span className="text-[12px] text-muted-foreground capitalize">{m.role}</span>}
+            {(admin || m.id === me?.id) && (
+              <Button variant="ghost" size="sm" className="h-7 rounded-md text-[12px] text-muted-foreground hover:text-error" onClick={() => setRemoving(m)}>
+                {m.id === me?.id ? 'Leave' : 'Remove'}
+              </Button>
+            )}
           </li>
         ))}
         {pending.map((i) => (
@@ -288,8 +333,11 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
             <span className="grid size-6 place-items-center rounded-full border border-dashed text-[11px] text-faint">?</span>
             <span className="min-w-0 flex-1">
               <span className="text-muted-foreground">{i.email}</span>
-              <span className="block text-faint">invited {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}</span>
+              <span className="block text-faint">
+                invited as <span className="capitalize">{i.role}</span> {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}
+              </span>
             </span>
+            {admin && (
             <Button
               variant="ghost"
               size="sm"
@@ -298,15 +346,21 @@ function Members({ projectId, projectName }: { projectId: string; projectName: s
             >
               Revoke
             </Button>
+            )}
           </li>
         ))}
       </ul>
-      <form onSubmit={invite} className="flex gap-2">
-        <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" aria-label="Email to invite" className="h-8 max-w-sm text-[13px]" />
-        <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5 rounded-md text-[12px]" disabled={!email}>
-          <Plus className="size-3.5" /> Invite
-        </Button>
-      </form>
+      {admin ? (
+        <form onSubmit={invite} className="flex gap-2">
+          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" aria-label="Email to invite" className="h-8 max-w-sm text-[13px]" />
+          <RoleSelect value={role} onChange={setRole} label="Role for the invitation" />
+          <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5 rounded-md text-[12px]" disabled={!email}>
+            <Plus className="size-3.5" /> Invite
+          </Button>
+        </form>
+      ) : (
+        <p className="text-[12px] text-faint">Only admins can invite people or change roles.</p>
+      )}
       <Dialog open={!!link} onOpenChange={(open) => !open && setLink(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

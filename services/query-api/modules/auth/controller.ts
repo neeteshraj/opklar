@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, signinBody, signupBody, verifyBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, roleBody, signinBody, signupBody, verifyBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -145,6 +145,11 @@ export class ProjectController extends BaseController<AuthService> {
     return this.service.removeMember(this.user(req), req.params.project, req.params.member)
   }
 
+  @Put('/:project/members/:member', { status: 204 })
+  setRole(req: ByMember) {
+    return this.service.setRole(this.user(req), req.params.project, req.params.member, this.parse(roleBody, req.body).role)
+  }
+
   @Get('/:project/invites')
   async invites(req: ByProject) {
     return { invites: await this.service.invites(this.user(req), req.params.project) }
@@ -153,7 +158,8 @@ export class ProjectController extends BaseController<AuthService> {
   /** The invitation's secret is in this answer only. */
   @Post('/:project/invites', { status: 201 })
   invite(req: ByProject) {
-    return this.service.invite(this.user(req), req.params.project, this.parse(inviteBody, req.body).email)
+    const { email, role } = this.parse(inviteBody, req.body)
+    return this.service.invite(this.user(req), req.params.project, email, role)
   }
 
   @Delete('/:project/invites/:invite')

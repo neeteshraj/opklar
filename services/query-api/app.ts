@@ -153,6 +153,9 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       } else {
         req.project = (await auth.projects(identity.user.id))[0]?.id ?? ''
       }
+      // Viewers read; every change to a project's data needs an editor or admin. Project management
+      // (/v1/projects: keys, members, leaving) checks its own roles.
+      if (!SAFE.has(req.method) && req.project && !req.routeOptions.url?.startsWith('/v1/projects') && (await auth.role(req.project, identity.user.id)) === 'viewer') throw fail(403, 'viewers cannot change anything in this project; ask an admin for editor access')
     })
     mount(api, container, CONTROLLERS)
   })

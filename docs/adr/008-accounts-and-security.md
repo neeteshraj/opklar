@@ -41,6 +41,11 @@ The console signed in with a query API key pasted into the browser, and keys cam
   - The secret travels in the link's fragment (`#invite=`), which browsers never send to a server. It stays out of access logs and Referer headers, and the console removes it from the address bar at once.
   - An unknown, used, expired or someone else's invitation gets the same 404.
   - Members can remove members or leave. Removal takes effect on the next request. The last member cannot leave.
+- **Roles:** each member of a project is a viewer, editor or admin.
+  - Viewers read everything. One check in the API's request hook refuses every change they send to the project's data, so a new route cannot forget it.
+  - Editors also change dashboards, alerts, SLOs, saved views and exception status. Admins also manage keys, members, invitations, roles and the project's name.
+  - Invitations carry the role (editor unless chosen). Anyone may leave a project; a project always keeps an admin, so the last one cannot leave or step down.
+  - Members from before roles existed count as admins, which is what they could do then.
 - **Password reset:**
   - Offered only when the server can send email and has `ORIEL_PUBLIC_URL`. Links are built from that URL, never from a request's Host or Origin, so a forged request cannot make the email point elsewhere (reset poisoning).
   - Asking always gets the same 202, and the email goes out after the answer. Neither the reply nor its timing says whether an address has an account.

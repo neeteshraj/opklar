@@ -11,7 +11,7 @@ import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository } from './repository.ts'
-import { AUTH_CONFIG, type AuthConfig, type KeyInfo, type Project, type User } from './schema.ts'
+import { AUTH_CONFIG, type AuthConfig, type KeyInfo, type Project, ROLES, type Role, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
 const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
@@ -108,7 +108,7 @@ export class AuthService {
       const keys = [await this.createKey(project.id, id, 'Default ingest key', 'ingest'), await this.createKey(project.id, id, 'Default query key', 'query')]
       // Oriel's own telemetry, live from the start: for the instance's owner (or everyone, where configured).
       const self = this.config.selfProject
-      if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id)
+      if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id, first ? 'editor' : 'viewer')
       const joined = invited ? await this.useInvite(input.invite!, user) : undefined
       return { user: this.public(user), project, keys, joined, token: await this.startSession(id) }
     } catch (err) {
@@ -222,8 +222,14 @@ export class AuthService {
 
   // ---------- projects and keys ----------
 
-  projects(userId: string) {
-    return this.repo.projectsOf(userId)
+  /** The user's projects, each with their role in it. */
+  async projects(userId: string) {
+    const projects = await this.repo.projectsOf(userId)
+    return Promise.all(projects.map(async (p) => ({ ...p, role: await this.repo.role(p.id, userId) })))
+  }
+
+  role(projectId: string, userId: string) {
+    return this.repo.role(projectId, userId)
   }
 
   async createProject(userId: string, name: string): Promise<Project> {
@@ -266,23 +272,41 @@ export class AuthService {
 
   async members(userId: string, projectId: string) {
     await this.assertMember(projectId, userId)
-    return (await this.repo.members(projectId)).sort((a, b) => a.created_at.localeCompare(b.created_at))
+    const [members, roles] = await Promise.all([this.repo.members(projectId), this.repo.roles(projectId)])
+    return members.map((m) => ({ ...m, role: roles[m.id] ?? ('admin' as Role) })).sort((a, b) => a.created_at.localeCompare(b.created_at))
   }
 
-  /** Removes a member, or yourself (leaving). The last member cannot leave: the project would be lost. */
+  /** Removes a member (admins), or yourself (anyone: leaving). A project always keeps an admin. */
   async removeMember(userId: string, projectId: string, memberId: string) {
-    await this.assertManageable(projectId, userId)
-    const members = await this.repo.members(projectId)
-    if (!members.some((m) => m.id === memberId)) throw fail(404, 'no such member')
+    if (memberId === userId) await this.assertMember(projectId, userId)
+    else await this.assertManageable(projectId, userId)
+    const members = await this.members(userId, projectId)
+    const member = members.find((m) => m.id === memberId)
+    if (!member) throw fail(404, 'no such member')
     if (members.length === 1) throw fail(400, 'the last member cannot leave a project')
+    this.keepAnAdmin(members, member)
     await this.repo.leaveProject(projectId, memberId)
+  }
+
+  /** Changes a member's role (admins only). The last admin cannot step down. */
+  async setRole(userId: string, projectId: string, memberId: string, role: Role) {
+    await this.assertManageable(projectId, userId)
+    const members = await this.members(userId, projectId)
+    const member = members.find((m) => m.id === memberId)
+    if (!member) throw fail(404, 'no such member')
+    if (role !== 'admin') this.keepAnAdmin(members, member)
+    await this.repo.setRole(projectId, memberId, role)
+  }
+
+  private keepAnAdmin(members: { id: string; role: Role }[], leaving: { id: string; role: Role }) {
+    if (leaving.role === 'admin' && !members.some((m) => m.role === 'admin' && m.id !== leaving.id)) throw fail(400, 'a project needs an admin; make someone else admin first')
   }
 
   /**
    * An invitation for one email address, good for 7 days and one use. Its secret is in this answer only:
    * the link is passed on by the person inviting. An address already a member is refused.
    */
-  async invite(userId: string, projectId: string, email: string) {
+  async invite(userId: string, projectId: string, email: string, role: Role = 'editor') {
     await this.assertManageable(projectId, userId)
     // Invitations email any address: only people who have confirmed their own may send them.
     const sender = await this.repo.user(userId)
@@ -293,13 +317,13 @@ export class AuthService {
     // One live invitation per address: a new one replaces the old.
     for (const old of pending.filter((i) => i.email === email)) await this.repo.deleteInvite(projectId, old.digest)
     const secret = randomBytes(32).toString('base64url')
-    const invite = { project: projectId, email, invited_by: userId, created_at: new Date().toISOString() }
+    const invite = { project: projectId, email, role, invited_by: userId, created_at: new Date().toISOString() }
     await this.repo.createInvite(sha256(secret), invite, INVITE_TTL)
     // Emailed too where the server can, from its configured address only; the link is also shown to copy.
     const link = this.mailer.link(`/console/#invite=${secret}`)
     const emailed = !!link && this.mailer.email
     if (emailed) void this.sendInvite(email, userId, projectId, link).catch((err: Error) => log.warn({ err: err.message }, 'invitation email failed'))
-    return { id: sha256(secret).slice(0, 12), email, created_at: invite.created_at, expires_at: new Date(Date.now() + INVITE_TTL * 1000).toISOString(), invite: secret, emailed }
+    return { id: sha256(secret).slice(0, 12), email, role, created_at: invite.created_at, expires_at: new Date(Date.now() + INVITE_TTL * 1000).toISOString(), invite: secret, emailed }
   }
 
   private async sendInvite(email: string, userId: string, projectId: string, link: string) {
@@ -314,7 +338,7 @@ export class AuthService {
 
   async invites(userId: string, projectId: string) {
     await this.assertMember(projectId, userId)
-    return (await this.repo.invites(projectId)).map((i) => ({ id: i.digest.slice(0, 12), email: i.email, created_at: i.created_at, expires_at: new Date(Date.now() + i.ttl * 1000).toISOString() }))
+    return (await this.repo.invites(projectId)).map((i) => ({ id: i.digest.slice(0, 12), email: i.email, role: i.role ?? 'editor', created_at: i.created_at, expires_at: new Date(Date.now() + i.ttl * 1000).toISOString() }))
   }
 
   async revokeInvite(userId: string, projectId: string, inviteId: string) {
@@ -336,14 +360,15 @@ export class AuthService {
     if (!invite || invite.email !== user.email) throw fail(404, 'this invitation is not valid for your account; it may have expired or been used')
     await this.repo.deleteInvite(invite.project, digest)
     const project = { id: invite.project, name: '', created_at: '' }
-    await this.repo.joinProject(project, user.id)
-    return (await this.repo.projectsOf(user.id)).find((p) => p.id === invite.project)
+    await this.repo.joinProject(project, user.id, ROLES.includes(invite.role!) ? invite.role! : 'editor')
+    return (await this.projects(user.id)).find((p) => p.id === invite.project)
   }
 
-  /** For changes (renaming, keys): a member, and not the server's own project, which is read-only. */
+  /** For managing a project (renaming, keys, members): an admin, and not the server's own project, which is read-only. */
   async assertManageable(projectId: string, userId: string) {
     await this.assertMember(projectId, userId)
     if ((await this.repo.projectKind(projectId)) === 'self') throw fail(403, "the server's own project is read-only")
+    if ((await this.repo.role(projectId, userId)) !== 'admin') throw fail(403, 'only admins of this project can do that')
   }
 
   /** 404, not 403: whether a project you cannot see exists is not yours to know. */
