@@ -8,7 +8,8 @@ import { Repository } from '../../../shared/di.ts'
 @Repository(DB)
 export class PipelineRepository extends BaseRepository {
   constructor(db: Db) {
-    super(db, { max_execution_time: 20, output_format_json_quote_64bit_integers: 0 })
+    // The preview names its formatted times after the columns: the filter and order must still read the columns.
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
   }
 
   async list(project: string): Promise<Pipeline[]> {
