@@ -44,6 +44,7 @@ export function TracePage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [onlyPath, setOnlyPath] = useState(false)
   const [view, setView] = useState<'waterfall' | 'flame'>('waterfall')
+  const [query, setQuery] = useState('')
   const everything = useMemo(() => (data ? flatten(data.spans, new Set()) : []), [data])
   const analysis = useMemo(() => (data ? { self: selfTimes(data.spans), path: criticalPath(data.spans), services: timeByService(data.spans) } : null), [data])
   const rows = useMemo(() => (data ? flatten(data.spans, collapsed) : []), [data, collapsed])
@@ -59,6 +60,12 @@ export function TracePage() {
     for (const l of logs.data?.logs ?? []) m.set(l.span_id, [...(m.get(l.span_id) ?? []), l])
     return m
   }, [logs.data])
+  // Spans whose name, service or id holds the search text; everything else is dimmed in both views.
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q || !data) return undefined
+    return new Set(data.spans.filter((s) => `${s.name} ${s.service} ${s.span_id}`.toLowerCase().includes(q)).map((s) => s.span_id))
+  }, [data, query])
   const spanName = useMemo(() => new Map((data?.spans ?? []).map((s) => [s.span_id, s])), [data])
 
   return (
@@ -118,7 +125,11 @@ export function TracePage() {
               <Meta label="Duration" value={duration(data.duration_ms)} />
               <Meta label="Spans" value={String(data.spans.length)} />
               <Meta label="Errors" value={String(errors)} tone={errors ? 'error' : undefined} />
-              <span className="ml-auto">
+              <span className="ml-auto flex items-center gap-2">
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find spans" aria-label="Find spans by name, service or id" className="h-6 w-44 text-[12px]" />
+                {matches && <span className="num text-[11px] text-muted-foreground">{matches.size} of {data.spans.length}</span>}
+              </span>
+              <span>
                 <Segmented
                   label="View"
                   value={view}
@@ -142,7 +153,7 @@ export function TracePage() {
             {analysis && <TimeByService services={analysis.services} total={analysis.services.reduce((n, s) => n + s.ms, 0)} />}
 
             {view === 'flame' ? (
-              <Flame rows={everything} total={total} selectedId={selectedId} path={onlyPath ? analysis?.path : undefined} onSelect={select} />
+              <Flame rows={everything} total={total} selectedId={selectedId} path={onlyPath ? analysis?.path : undefined} matches={matches} onSelect={select} />
             ) : (
             <div role="tree" aria-label="Spans" className="min-w-0 flex-1">
               <div className="sticky top-12 z-10 grid h-7 grid-cols-[minmax(260px,36%)_1fr] border-b bg-background text-[11px] text-faint">
@@ -193,7 +204,7 @@ export function TracePage() {
                       )}
                       <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ background: serviceColor(s.service) }} />
                       <span className="truncate text-muted-foreground">{s.service}</span>
-                      <span className={cn('num truncate text-foreground', onlyPath && !onPath && 'text-faint')}>{s.name}</span>
+                      <span className={cn('num truncate text-foreground', ((onlyPath && !onPath) || (matches && !matches.has(s.span_id))) && 'text-faint', matches?.has(s.span_id) && 'font-medium')}>{s.name}</span>
                       {failed && <AlertTriangle className="size-3 shrink-0 text-error" />}
                       {(() => {
                         const p = spanProtocol(s.attributes)
@@ -208,7 +219,7 @@ export function TracePage() {
                         <span key={t} className="absolute inset-y-0 w-px bg-grid" style={{ left: `${t * 100}%` }} />
                       ))}
                       <span
-                        className={cn('absolute top-[8px] h-[10px] rounded-[2px] transition-opacity', failed && 'ring-1 ring-error', onlyPath && !onPath && 'opacity-20', onlyPath && onPath && 'ring-1 ring-foreground/70')}
+                        className={cn('absolute top-[8px] h-[10px] rounded-[2px] transition-opacity', failed && 'ring-1 ring-error', ((onlyPath && !onPath) || (matches && !matches.has(s.span_id))) && 'opacity-20', onlyPath && onPath && 'ring-1 ring-foreground/70')}
                         style={{ left: `${left}%`, width: `${width}%`, minWidth: 2, background: failed ? 'var(--error)' : serviceColor(s.service) }}
                       />
                       <span
@@ -234,38 +245,93 @@ export function TracePage() {
 
 /**
  * The trace as a flame graph: each span a bar under its parent, as wide as it ran, so the shape of the
- * whole request shows at once. Colour is the service; failed spans are red.
+ * whole request shows at once. Colour is the service; failed spans are red. Double-click a span to zoom
+ * the axis to it; its ancestors stay on top, cut to the window.
  */
-function Flame({ rows, total, selectedId, path, onSelect }: { rows: Row[]; total: number; selectedId?: string; path?: Set<string>; onSelect: (id: string | undefined) => void }) {
-  const depth = Math.max(0, ...rows.map((r) => r.depth)) + 1
+function Flame({ rows, total, selectedId, path, matches, onSelect }: { rows: Row[]; total: number; selectedId?: string; path?: Set<string>; matches?: Set<string>; onSelect: (id: string | undefined) => void }) {
+  const [zoomId, setZoomId] = useState<string>()
+  const zoomed = rows.find((r) => r.span.span_id === zoomId)?.span
+  const from = zoomed?.offset_ms ?? 0
+  const to = zoomed ? zoomed.offset_ms + Math.max(zoomed.duration_ms, 0.001) : total
+  const width = to - from
+  const visible = rows.filter(({ span: s }) => s.offset_ms + s.duration_ms > from && s.offset_ms < to)
+  // Concurrent siblings would draw over each other at one depth: each span takes the first row under its
+  // parent where nothing else is running at the same time.
+  const lanes = useMemo(() => {
+    const lane = new Map<string, number>()
+    const used: [number, number][][] = []
+    for (const { span: s } of rows) {
+      const start = s.offset_ms
+      const end = s.offset_ms + Math.max(s.duration_ms, 0.001)
+      let row = s.parent_span_id && lane.has(s.parent_span_id) ? lane.get(s.parent_span_id)! + 1 : 0
+      while (used[row]?.some(([a, b]) => start < b && end > a)) row++
+      ;(used[row] ??= []).push([start, end])
+      lane.set(s.span_id, row)
+    }
+    return lane
+  }, [rows])
+  const depth = Math.max(0, ...visible.map((r) => lanes.get(r.span.span_id) ?? 0)) + 1
+  // The way back out: each ancestor of the zoomed span, outermost first.
+  const parents = new Map(rows.map((r) => [r.span.span_id, r.span]))
+  const trail: TraceSpan[] = []
+  for (let s = zoomed; s; s = s.parent_span_id ? parents.get(s.parent_span_id) : undefined) trail.unshift(s)
   return (
-    <div className="relative mx-4 my-3 rounded-md border bg-panel" style={{ height: depth * 22 + 8 }} role="list" aria-label="Spans as a flame graph">
-      {rows.map(({ span: s, depth: d }) => {
-        const left = (s.offset_ms / total) * 100
-        const width = Math.max((s.duration_ms / total) * 100, 0.2)
-        const failed = s.status_code === 2
-        return (
-          <button
-            type="button"
-            role="listitem"
-            key={s.span_id}
-            onClick={() => onSelect(s.span_id === selectedId ? undefined : s.span_id)}
-            title={`${s.service} ${s.name}: ${duration(s.duration_ms)}`}
-            className={cn(
-              'absolute flex h-5 items-center overflow-hidden rounded-[2px] px-1 text-left text-[11px] whitespace-nowrap text-white/90 hover:brightness-125',
-              s.span_id === selectedId && 'ring-2 ring-foreground',
-              path && !path.has(s.span_id) && 'opacity-25',
-            )}
-            style={{ top: 4 + d * 22, left: `${left}%`, width: `${width}%`, background: failed ? 'var(--error)' : serviceColor(s.service) }}
-          >
-            {width > 6 && (
-              <span className="num truncate">
-                {s.name} <span className="opacity-70">{duration(s.duration_ms)}</span>
-              </span>
-            )}
-          </button>
-        )
-      })}
+    <div className="mx-4 my-3 grid gap-1.5">
+      <div className="flex min-h-6 flex-wrap items-center gap-1 text-[11.5px] text-muted-foreground">
+        <button type="button" onClick={() => setZoomId(undefined)} className={cn('rounded px-1.5 py-0.5 hover:bg-secondary', !zoomed && 'text-foreground')}>
+          Whole trace
+        </button>
+        {trail.map((s) => (
+          <span key={s.span_id} className="flex min-w-0 items-center gap-1">
+            <ChevronRight className="size-3 text-faint" />
+            <button type="button" onClick={() => setZoomId(s.span_id)} className={cn('num max-w-[28ch] truncate rounded px-1.5 py-0.5 hover:bg-secondary', s === zoomed && 'text-foreground')}>
+              {s.name}
+            </button>
+          </span>
+        ))}
+        <span className="ml-auto text-faint">{zoomed ? `${duration(width)} window` : 'Double-click a span to zoom in'}</span>
+      </div>
+      <div className="relative h-5 text-[10.5px] text-faint">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+          <span key={t} className="num absolute" style={t === 1 ? { right: 0 } : { left: `${t * 100}%` }}>
+            {duration(from + width * t)}
+          </span>
+        ))}
+      </div>
+      <div className="relative rounded-md border bg-panel" style={{ height: depth * 22 + 8 }} role="list" aria-label="Spans as a flame graph">
+        {visible.map(({ span: s }) => {
+          const d = lanes.get(s.span_id) ?? 0
+          const start = Math.max(s.offset_ms, from)
+          const end = Math.min(s.offset_ms + s.duration_ms, to)
+          const left = ((start - from) / width) * 100
+          const w = Math.max(((end - start) / width) * 100, 0.2)
+          const failed = s.status_code === 2
+          const dim = (path && !path.has(s.span_id)) || (matches && !matches.has(s.span_id))
+          return (
+            <button
+              type="button"
+              role="listitem"
+              key={s.span_id}
+              onClick={() => onSelect(s.span_id === selectedId ? undefined : s.span_id)}
+              onDoubleClick={() => setZoomId(s.span_id === zoomId ? zoomed?.parent_span_id || undefined : s.span_id)}
+              title={`${s.service} ${s.name}: ${duration(s.duration_ms)}`}
+              className={cn(
+                'absolute flex h-5 items-center overflow-hidden rounded-[2px] px-1 text-left text-[11px] whitespace-nowrap text-white/90 hover:brightness-125',
+                s.span_id === selectedId && 'ring-2 ring-foreground',
+                matches?.has(s.span_id) && 'ring-1 ring-foreground/70',
+                dim && 'opacity-25',
+              )}
+              style={{ top: 4 + d * 22, left: `${left}%`, width: `${w}%`, background: failed ? 'var(--error)' : serviceColor(s.service) }}
+            >
+              {w > 6 && (
+                <span className="num truncate">
+                  {s.name} <span className="opacity-70">{duration(s.duration_ms)}</span>
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
