@@ -486,6 +486,9 @@ done
           <li>
             <strong>New exception</strong> and <strong>regression</strong>, for exception queries.
           </li>
+          <li>
+            <strong>Deploy made it worse</strong>, for trace queries: a deploy of the chosen services judged worse half an hour after it went out. See <Link href="/docs/deployments">Deployments</Link>.
+          </li>
         </ul>
         <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. A preview shows what it would say right now.</p>
         <H2 id="channels">Where alerts go</H2>
@@ -552,6 +555,10 @@ curl -X POST ${CONSOLE}/v1/deployments \
        "environment":"production","url":"https://github.com/acme/shop/commit/'$GIT_SHA'"}'
 `}</Code>
         <p>A service&apos;s Versions tab compares the releases it is running side by side, for canaries.</p>
+        <H2 id="alerts">Alerts on bad deploys</H2>
+        <p>
+          <strong>Alert on bad deploys</strong>, on the Deployments page, opens a rule that fires when a deploy is judged worse, naming the service, the version and what got worse. It reaches the same channels and on-call routes as any other alert, and resolves once the deploy is older than the rule&apos;s window.
+        </p>
       </>
     ),
   },
