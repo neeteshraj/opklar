@@ -1,0 +1,105 @@
+{
+  "title": "HTTP endpoints",
+  "description": "Routes your services serve and the APIs they call: volume, status codes and the slowest of each.",
+  "variables": [
+    {
+      "name": "environment",
+      "label": "Environment",
+      "key": "deployment.environment.name"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Requests served",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "rate"
+      }
+    },
+    {
+      "title": "Served p95",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "p95"
+      }
+    },
+    {
+      "title": "Outgoing calls p95",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "http.client.request.duration",
+        "agg": "p95"
+      }
+    },
+    {
+      "title": "Requests by route",
+      "view": "bar",
+      "width": 8,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "rate",
+        "group_by": [
+          "http.route"
+        ]
+      }
+    },
+    {
+      "title": "Responses by status",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "rate",
+        "group_by": [
+          "http.response.status_code"
+        ]
+      }
+    },
+    {
+      "title": "Slowest routes, p95",
+      "view": "toplist",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "p95",
+        "group_by": [
+          "http.route"
+        ]
+      }
+    },
+    {
+      "title": "Slowest APIs called, p95",
+      "view": "toplist",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "http.client.request.duration",
+        "agg": "p95",
+        "group_by": [
+          "server.address"
+        ]
+      }
+    },
+    {
+      "title": "Operations by error rate",
+      "view": "table",
+      "width": 12,
+      "query": {
+        "source": "traces",
+        "measure": "error_rate",
+        "group_by": "operation"
+      }
+    }
+  ]
+}

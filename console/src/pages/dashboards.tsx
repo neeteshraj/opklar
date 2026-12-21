@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Braces, Copy, Download, FileUp, GripVertical, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2 } from '@/components/icons'
+import { ArrowLeft, BellRing, Braces, Copy, Download, FileUp, GripVertical, LayoutDashboard, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Trash2, X } from '@/components/icons'
 import { DashboardJsonDialog } from '@/components/dashboard-json'
 import { download, toJson } from '@/lib/dashboard-json'
-import { type CSSProperties, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { panelId } from '@/components/add-to-dashboard'
 import { Empty, ErrorBox, Loading, Panel, Segmented, ServiceName } from '@/components/kit'
@@ -18,10 +18,10 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type PanelQuery, type PanelView, type PanelWidth, queryKeyOf, useApi } from '@/lib/api'
+import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type DashboardVariable, type PanelQuery, type PanelView, type PanelWidth, queryKeyOf, useApi } from '@/lib/api'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
-import { ago } from '@/lib/format'
+import { ago, compact } from '@/lib/format'
 
 export function DashboardsPage() {
   const list = useApi<{ dashboards: DashboardSummary[] }>('/v1/dashboards')
@@ -30,7 +30,7 @@ export function DashboardsPage() {
   const canEdit = useCan('dashboards:write')
   const [importing, setImporting] = useState(false)
   const create = async (from?: (typeof TEMPLATES)[number]) => {
-    const body = from ? { title: from.title, description: from.description, panels: from.panels.map((p) => ({ ...p, id: panelId() })) } : { title: 'Untitled dashboard', panels: [] }
+    const body = from ? { title: from.title, description: from.description, variables: from.variables ?? [], panels: from.panels.map((p) => ({ ...p, id: panelId() })) } : { title: 'Untitled dashboard', panels: [] }
     const d = await api<Dashboard>('/v1/dashboards', {}, { method: 'POST', body })
     navigate({ to: '/dashboards/$id', params: { id: d.id }, search: { range: search.range } })
   }
@@ -67,24 +67,28 @@ export function DashboardsPage() {
         {canEdit && (
         <section aria-label="Templates" className="grid gap-2">
           <h2 className="text-[11px] font-medium tracking-wide text-faint uppercase">Start from a template</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-          {TEMPLATES.map((t) => (
-            <button
-              type="button"
-              key={t.key}
-              onClick={() => create(t).catch((e: Error) => toast.error(e.message))}
-              className="group flex flex-col gap-1 rounded-md border border-dashed bg-panel p-3 text-left transition-colors hover:border-solid hover:border-primary/50 hover:bg-accent/40"
-            >
-              <span className="flex items-center gap-2 text-[13px] font-medium">
-                <LayoutDashboard className="size-3.5 text-faint group-hover:text-primary" />
-                {t.title}
-                <span className="ml-auto flex items-center gap-1 text-[11px] font-normal text-faint group-hover:text-primary">
-                  <Plus className="size-3" /> {t.panels.length} panels
-                </span>
-              </span>
-              <span className="text-[12px] text-muted-foreground">{t.description}</span>
-            </button>
-          ))}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {TEMPLATES.map((t) => (
+              <button
+                type="button"
+                key={t.key}
+                onClick={() => create(t).catch((e: Error) => toast.error(e.message))}
+                className="group flex flex-col overflow-hidden rounded-lg border border-dashed bg-card text-left transition-colors hover:border-solid hover:border-primary/50"
+              >
+                <div className="h-[96px] overflow-hidden border-b border-dashed bg-panel p-2.5 group-hover:border-solid" aria-hidden>
+                  <Miniature panels={t.panels.map((p, k) => ({ ...p, id: String(k) }))} />
+                </div>
+                <div className="grid gap-1 p-3">
+                  <span className="flex items-center gap-2 text-[13px] font-medium group-hover:text-primary">
+                    {t.title}
+                    <span className="ml-auto flex items-center gap-1 text-[11px] font-normal text-faint group-hover:text-primary">
+                      <Plus className="size-3" /> {t.panels.length}
+                    </span>
+                  </span>
+                  <span className="line-clamp-2 text-[12px] text-muted-foreground">{t.description}</span>
+                </div>
+              </button>
+            ))}
           </div>
         </section>
         )}
@@ -152,6 +156,8 @@ export function DashboardPage() {
   if (!d) return <>{dash.error ? <div className="p-4"><ErrorBox error={dash.error} /></div> : <Loading />}</>
 
   const panels = d.panels
+  // The variables with a value chosen, as attribute filters for every panel.
+  const filters = (d.variables ?? []).flatMap((v) => (search.vars?.[v.name] ? [{ key: v.key, value: search.vars[v.name]! }] : []))
   const setPanels = (p: DashboardPanel[]) => save({ ...d, panels: p })
   const move = (i: number, by: number) => {
     const p = [...panels]
@@ -210,19 +216,6 @@ export function DashboardPage() {
           )
         }
       >
-        <Select value={search.service ?? ALL} onValueChange={(v) => navigate({ to: '/dashboards/$id', params: { id }, search: (s) => ({ ...s, service: v === ALL ? undefined : v }), replace: true })}>
-          <SelectTrigger size="sm" className="h-7 w-44 rounded-md text-[12px]" aria-label="Service for every panel">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL} className="text-[12.5px]">All services</SelectItem>
-            {(services.data?.services ?? []).map((s) => (
-              <SelectItem key={s.service} value={s.service} className="text-[12.5px]">
-                <ServiceName name={s.service} />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
         {canEdit && (
           <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(newPanel())}>
             <Plus className="size-3.5" /> Add panel
@@ -246,6 +239,17 @@ export function DashboardPage() {
         )}
         <TimeRangePicker />
       </PageBar>
+      <FilterStrip
+        dashboard={d}
+        service={search.service}
+        values={search.vars ?? {}}
+        services={(services.data?.services ?? []).map((s) => s.service)}
+        range={range}
+        canEdit={canEdit}
+        onService={(v) => navigate({ to: '/dashboards/$id', params: { id }, search: (s) => ({ ...s, service: v }), replace: true })}
+        onValue={(name, v) => navigate({ to: '/dashboards/$id', params: { id }, search: (s) => ({ ...s, vars: Object.fromEntries(Object.entries({ ...(s.vars ?? {}), [name]: v }).filter(([, x]) => x)) as Record<string, string> }), replace: true })}
+        onVariables={(variables) => save({ ...d, variables })}
+      />
 
       <div className="p-4">
         {panels.length === 0 ? (
@@ -328,7 +332,7 @@ export function DashboardPage() {
                     />
                   }
                 >
-                  <MetricView query={forService(p.query, search.service)} view={p.view} range={range} height={p.width <= 4 ? 160 : 200} />
+                  <MetricView query={narrow(p.query, search.service, filters)} view={p.view} range={range} height={p.width <= 4 ? 160 : 200} />
                 </Panel>
                 {canEdit && (
                   <span
@@ -401,11 +405,21 @@ function TitleInput({ value, onDone }: { value: string; onDone: (v: string) => v
 
 const ALL = '__all'
 
-/** A panel's query narrowed to one service, for the dashboard-wide service filter. */
-function forService(q: PanelQuery, service: string | undefined): PanelQuery {
-  if (!service) return q
-  if (q.source === 'metrics') return { ...q, where: [...(q.where ?? []).filter((w) => !w.startsWith('service:')), `service:${service}`] }
-  return { ...q, service: [service] }
+/**
+ * A panel's query narrowed by the dashboard's filters: the service, then each variable with a value chosen.
+ * Metrics, traces and logs match the attribute on the record or its resource; exceptions have no attribute
+ * filter, so only the service narrows them.
+ */
+function narrow(q: PanelQuery, service: string | undefined, filters: { key: string; value: string }[]): PanelQuery {
+  let out = q
+  const services = [service, ...filters.filter((f) => f.key === 'service' || f.key === 'service.name').map((f) => f.value)].filter(Boolean) as string[]
+  if (services.length) {
+    const one = services.at(-1)!
+    out = out.source === 'metrics' ? { ...out, where: [...(out.where ?? []).filter((w) => !w.startsWith('service:')), `service:${one}`] } : { ...out, service: [one] }
+  }
+  const rest = filters.filter((f) => f.key !== 'service' && f.key !== 'service.name').map((f) => `${f.key}:${f.value}`)
+  if (rest.length && out.source !== 'exceptions') out = { ...out, where: [...(out.where ?? []).filter((w) => !rest.some((r) => r.split(':')[0] === w.split(':')[0])), ...rest].slice(0, 10) }
+  return out
 }
 
 function PanelMenu({
@@ -439,7 +453,10 @@ function PanelMenu({
 
 const VIEWS: { value: PanelView; label: string }[] = [
   { value: 'line', label: 'Line' },
+  { value: 'bar', label: 'Bars' },
   { value: 'stat', label: 'Number' },
+  { value: 'pie', label: 'Donut' },
+  { value: 'toplist', label: 'Top list' },
   { value: 'table', label: 'Table' },
 ]
 const WIDTHS: { value: `${PanelWidth}`; label: string }[] = [
@@ -534,7 +551,18 @@ function Miniature({ panels }: { panels: DashboardPanel[] }) {
           <div className="mb-1 h-[3px] w-1/2 rounded-full bg-foreground/15" />
           {p.view === 'stat' ? (
             <div className="h-[18px] w-2/3 rounded-[2px] bg-foreground/25" />
-          ) : p.view === 'table' ? (
+          ) : p.view === 'pie' ? (
+            <svg viewBox="0 0 20 20" className="h-[22px] w-full">
+              <circle cx="10" cy="10" r="6" fill="none" stroke={`var(--s${(i % 5) + 1})`} strokeWidth="3" strokeDasharray="24 14" />
+              <circle cx="10" cy="10" r="6" fill="none" stroke="var(--s2)" strokeWidth="3" strokeDasharray="10 28" strokeDashoffset="-24" />
+            </svg>
+          ) : p.view === 'bar' ? (
+            <div className="flex h-[22px] items-end gap-[2px]">
+              {[5, 8, 6, 10, 7, 12, 9, 11, 8, 13].map((h, k) => (
+                <div key={k} className="flex-1 rounded-[1px]" style={{ height: `${h * 7}%`, background: `var(--s${(i % 5) + 1})` }} />
+              ))}
+            </div>
+          ) : p.view === 'toplist' || p.view === 'table' ? (
             <div className="grid gap-[3px] pt-0.5">
               {[0, 1, 2, 3].map((r) => (
                 <div key={r} className="h-[3px] rounded-full bg-foreground/12" style={{ width: `${90 - r * 12}%` }} />
@@ -548,5 +576,122 @@ function Miniature({ panels }: { panels: DashboardPanel[] }) {
         </div>
       ))}
     </div>
+  )
+}
+
+const KEYS = [
+  ['deployment.environment.name', 'Environment'],
+  ['k8s.namespace.name', 'Namespace'],
+  ['k8s.cluster.name', 'Cluster'],
+  ['host.name', 'Host'],
+  ['service.version', 'Version'],
+  ['cloud.region', 'Region'],
+] as const
+
+/** The dashboard's filters: the service, and each variable, every one narrowing every panel. */
+function FilterStrip({ dashboard: d, service, values, services, range, canEdit, onService, onValue, onVariables }: {
+  dashboard: Dashboard
+  service?: string
+  values: Record<string, string>
+  services: string[]
+  range: { from: number; to: number }
+  canEdit: boolean
+  onService: (v: string | undefined) => void
+  onValue: (name: string, v: string | undefined) => void
+  onVariables: (v: DashboardVariable[]) => void
+}) {
+  const [adding, setAdding] = useState(false)
+  const variables = d.variables ?? []
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+      <FilterSelect label="Service" value={service} options={services.map((s) => ({ value: s }))} onChange={onService} render={(v) => <ServiceName name={v} />} />
+      {variables.map((v) => (
+        <VariableSelect key={v.name} variable={v} value={values[v.name]} range={range} onChange={(x) => onValue(v.name, x)} onRemove={canEdit ? () => onVariables(variables.filter((x) => x.name !== v.name)) : undefined} />
+      ))}
+      {canEdit && variables.length < 8 && (
+        <button type="button" onClick={() => setAdding(true)} className="flex h-7 items-center gap-1 rounded-md border border-dashed px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
+          <Plus className="size-3.5" /> Variable
+        </button>
+      )}
+      {adding && <AddVariable taken={variables.map((v) => v.name)} onClose={() => setAdding(false)} onAdd={(v) => onVariables([...variables, v])} />}
+    </div>
+  )
+}
+
+function VariableSelect({ variable: v, value, range, onChange, onRemove }: { variable: DashboardVariable; value?: string; range: { from: number; to: number }; onChange: (v: string | undefined) => void; onRemove?: () => void }) {
+  const options = useApi<{ values: { value: string; count: number }[] }>('/v1/attributes/values', { key: v.key, from: iso(range.from), to: iso(range.to) }, { staleTime: 60_000 })
+  return (
+    <span className="group inline-flex items-center">
+      <FilterSelect label={v.label} value={value} options={(options.data?.values ?? []).map((o) => ({ value: o.value, hint: compact(o.count) }))} onChange={onChange} title={v.key} loading={options.isLoading} />
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={`Remove the ${v.label} variable`} className="ml-0.5 grid size-6 place-items-center rounded-md text-faint opacity-0 group-hover:opacity-100 hover:bg-secondary hover:text-error focus-visible:opacity-100">
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  )
+}
+
+function FilterSelect({ label, value, options, onChange, render, title, loading }: { label: string; value?: string; options: { value: string; hint?: string }[]; onChange: (v: string | undefined) => void; render?: (v: string) => ReactNode; title?: string; loading?: boolean }) {
+  return (
+    <Select value={value ?? ALL} onValueChange={(v) => onChange(v === ALL ? undefined : v)}>
+      <SelectTrigger size="sm" title={title} className={cn('h-7 max-w-72 gap-1.5 rounded-md text-[12px]', value && 'border-primary/50 bg-accent/50')} aria-label={label}>
+        <span className="text-muted-foreground">{label}</span>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ALL} className="text-[12.5px]">All</SelectItem>
+        {loading && <div className="px-2 py-1.5 text-[12px] text-faint">Loading values…</div>}
+        {!loading && options.length === 0 && <div className="px-2 py-1.5 text-[12px] text-faint">No values in this range</div>}
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value} className="text-[12.5px]">
+            <span className="flex w-full items-center gap-3">
+              {render ? render(o.value) : o.value}
+              {o.hint && <span className="num ml-auto text-[11px] text-faint">{o.hint}</span>}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function AddVariable({ taken, onClose, onAdd }: { taken: string[]; onClose: () => void; onAdd: (v: DashboardVariable) => void }) {
+  const [label, setLabel] = useState('')
+  const [key, setKey] = useState('')
+  const name = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'v_$1').slice(0, 32) || 'var'
+  const unique = taken.includes(name) ? `${name}_${taken.length + 1}` : name
+  const valid = label.trim() && /^[A-Za-z0-9_.\-/]{1,128}$/.test(key)
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add a variable</DialogTitle>
+          <DialogDescription>A dropdown that narrows every panel to one value of an attribute, such as an environment or a namespace.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {KEYS.map(([k, l]) => (
+              <button key={k} type="button" onClick={() => { setKey(k); setLabel(l) }} className={cn('h-6 rounded-full border px-2.5 text-[11.5px] text-muted-foreground hover:text-foreground', key === k && 'border-primary/60 bg-accent/60 text-foreground')}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <label className="grid gap-1.5">
+            <span className="text-[12.5px] font-medium">Label</span>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Environment" className="h-8" maxLength={60} />
+          </label>
+          <label className="grid gap-1.5">
+            <span className="text-[12.5px] font-medium">Attribute key</span>
+            <Input value={key} onChange={(e) => setKey(e.target.value.trim())} placeholder="deployment.environment.name" className="num h-8" maxLength={128} />
+            <span className="text-[11.5px] text-faint">Matched on records and their resources: any OpenTelemetry attribute.</span>
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={!valid} onClick={() => { onAdd({ name: unique, label: label.trim(), key }); onClose() }}>Add variable</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

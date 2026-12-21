@@ -46,3 +46,7 @@ It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touch
 ## The event clients
 
 The `oriel` files in each directory are small clients for Oriel's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.
+
+## Dashboards
+
+[dashboards/](dashboards) holds every dashboard template as JSON: golden signals, Kubernetes, databases and caches, logs and errors, HTTP endpoints, service health, logs and exceptions, runtime. Import one from Dashboards, Import JSON, or start from it there directly. They mix every panel type (figures, stacked bars, donuts, top lists, lines, tables) and come with filters for the environment, cluster or namespace.

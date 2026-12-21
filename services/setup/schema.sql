@@ -237,6 +237,8 @@ CREATE TABLE IF NOT EXISTS oriel.dashboards
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
+-- Added later: dashboard variables, as JSON. Existing dashboards have none.
+ALTER TABLE oriel.dashboards ADD COLUMN IF NOT EXISTS variables String DEFAULT '[]' AFTER panels;
 
 -- Alert rules, stored like dashboards: the latest save wins, deletes are tombstones.
 CREATE TABLE IF NOT EXISTS oriel.alert_rules

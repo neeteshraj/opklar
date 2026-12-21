@@ -1,0 +1,51 @@
+{
+  "title": "Logs and exceptions",
+  "description": "What is going wrong: error logs and exceptions by service and kind.",
+  "variables": [],
+  "panels": [
+    {
+      "title": "Logs by level",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "group_by": "level"
+      }
+    },
+    {
+      "title": "Error logs by service",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "level": [
+          "error",
+          "fatal"
+        ],
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Exceptions by kind",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "exceptions",
+        "measure": "count",
+        "group_by": "type"
+      }
+    },
+    {
+      "title": "Exceptions by service",
+      "view": "table",
+      "width": 6,
+      "query": {
+        "source": "exceptions",
+        "measure": "count",
+        "group_by": "service"
+      }
+    }
+  ]
+}

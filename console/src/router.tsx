@@ -60,7 +60,7 @@ export const metricsRoute = createRoute({
   validateSearch: timeSearch.extend({ metric: str, agg: str, group_by: list, where: list, compare: z.boolean().optional().catch(undefined) }),
 })
 const dashboards = createRoute({ getParentRoute: () => root, path: '/dashboards', component: page(() => import('@/pages/dashboards'), 'DashboardsPage'), validateSearch: timeSearch })
-const dashboard = createRoute({ getParentRoute: () => root, path: '/dashboards/$id', component: page(() => import('@/pages/dashboards'), 'DashboardPage'), validateSearch: timeSearch.extend({ service: str }) })
+const dashboard = createRoute({ getParentRoute: () => root, path: '/dashboards/$id', component: page(() => import('@/pages/dashboards'), 'DashboardPage'), validateSearch: timeSearch.extend({ service: str, vars: z.record(z.string(), z.string()).optional().catch(undefined) }) })
 export const alertsRoute = createRoute({
   getParentRoute: () => root,
   path: '/alerts',

@@ -1,0 +1,126 @@
+{
+  "title": "Databases and caches",
+  "description": "Every call to SQL, Redis and MongoDB: how often, how slow, which statements, and the connection pools behind them.",
+  "variables": [
+    {
+      "name": "environment",
+      "label": "Environment",
+      "key": "deployment.environment.name"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Database calls",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.operation.duration",
+        "agg": "rate"
+      }
+    },
+    {
+      "title": "Database p95",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.operation.duration",
+        "agg": "p95"
+      }
+    },
+    {
+      "title": "Pool connections",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.connection.count",
+        "agg": "sum"
+      }
+    },
+    {
+      "title": "Database calls by service",
+      "view": "bar",
+      "width": 8,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.operation.duration",
+        "agg": "rate",
+        "group_by": [
+          "service"
+        ]
+      }
+    },
+    {
+      "title": "Redis calls by service",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "rate",
+        "kind": "all",
+        "where": [
+          "db.system:redis"
+        ],
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Slowest PostgreSQL statements, p95",
+      "view": "toplist",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "p95",
+        "kind": "all",
+        "where": [
+          "db.system:postgresql"
+        ],
+        "group_by": "operation"
+      }
+    },
+    {
+      "title": "Slowest Redis commands, p95",
+      "view": "toplist",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "p95",
+        "kind": "all",
+        "where": [
+          "db.system:redis"
+        ],
+        "group_by": "operation"
+      }
+    },
+    {
+      "title": "Pool connections by state",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.connection.count",
+        "agg": "max",
+        "group_by": [
+          "service",
+          "db.client.connection.state"
+        ]
+      }
+    },
+    {
+      "title": "MongoDB p95 by service",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "p95",
+        "kind": "all",
+        "where": [
+          "db.system:mongodb"
+        ],
+        "group_by": "service"
+      }
+    }
+  ]
+}

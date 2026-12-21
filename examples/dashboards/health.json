@@ -1,0 +1,74 @@
+{
+  "title": "Service health",
+  "description": "Requests, errors and latency for every service: the first place to look.",
+  "variables": [],
+  "panels": [
+    {
+      "title": "Requests",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "rate"
+      }
+    },
+    {
+      "title": "Error rate",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "error_rate"
+      }
+    },
+    {
+      "title": "p95 latency",
+      "view": "stat",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "p95"
+      }
+    },
+    {
+      "title": "Requests by service",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "rate",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Error rate by service",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "error_rate",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "p95 latency by service",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "p95",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "p99 latency by operation",
+      "view": "table",
+      "width": 6,
+      "query": {
+        "source": "traces",
+        "measure": "p99",
+        "group_by": "operation"
+      }
+    }
+  ]
+}

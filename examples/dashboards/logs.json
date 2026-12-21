@@ -1,0 +1,110 @@
+{
+  "title": "Logs and errors",
+  "description": "How much is logged and by whom, where errors come from, and the exceptions behind them.",
+  "variables": [
+    {
+      "name": "environment",
+      "label": "Environment",
+      "key": "deployment.environment.name"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Log lines",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "logs",
+        "measure": "count"
+      }
+    },
+    {
+      "title": "Errors",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "level": [
+          "error",
+          "fatal"
+        ]
+      }
+    },
+    {
+      "title": "Warnings",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "level": [
+          "warn"
+        ]
+      }
+    },
+    {
+      "title": "Exceptions",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "exceptions",
+        "measure": "count"
+      }
+    },
+    {
+      "title": "Logs by level",
+      "view": "bar",
+      "width": 8,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "group_by": "level"
+      }
+    },
+    {
+      "title": "Who logs most",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Where errors come from",
+      "view": "toplist",
+      "width": 6,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "level": [
+          "error",
+          "fatal"
+        ],
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Exceptions by kind",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "exceptions",
+        "measure": "count",
+        "group_by": "type"
+      }
+    },
+    {
+      "title": "Exception groups",
+      "view": "table",
+      "width": 12,
+      "query": {
+        "source": "exceptions",
+        "measure": "count",
+        "group_by": "group"
+      }
+    }
+  ]
+}

@@ -25,6 +25,7 @@ export function TimeSeries({
   height = 200,
   format,
   area = false,
+  bars = false,
 }: {
   /** Seconds since the epoch. */
   times: number[]
@@ -33,6 +34,8 @@ export function TimeSeries({
   format: (v: number) => string
   /** Fill under a single series. */
   area?: boolean
+  /** Stacked bars instead of lines: each bar's height is the total, each colour a series. */
+  bars?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -42,7 +45,15 @@ export function TimeSeries({
   const display = useSyncExternalStore(onDisplayChange, displayVersion)
   const formatRef = useRef(format)
   formatRef.current = format
-  const data = useMemo(() => [times, ...series.map((s) => s.values)] as uPlot.AlignedData, [times, series])
+  // Bars are stacked: each series is drawn at the running total of those before it, the tallest first, so the
+  // shorter ones paint over it. The legend still reads each series' own values from `series`.
+  const data = useMemo(() => {
+    if (!bars) return [times, ...series.map((s) => s.values)] as uPlot.AlignedData
+    const running = times.map(() => 0)
+    const stacked = series.map((s) => s.values.map((v, i) => (v == null ? null : (running[i]! += v))))
+    return [times, ...stacked.reverse()] as uPlot.AlignedData
+  }, [times, series, bars])
+  const drawn = bars ? [...series].reverse() : series
 
   useEffect(() => {
     const el = box.current
@@ -79,8 +90,9 @@ export function TimeSeries({
       ],
       series: [
         {},
-        ...series.map((s) => {
+        ...drawn.map((s) => {
           const color = resolveColor(s.color)
+          if (bars) return { label: s.label, stroke: color, width: 0, fill: color, paths: uPlot.paths.bars!({ size: [0.72, 28], gap: 1 }), points: { show: false } } satisfies uPlot.Series
           return {
             label: s.label,
             stroke: color,
@@ -104,7 +116,7 @@ export function TimeSeries({
       plot.current = null
     }
     // Rebuilt when the shape or theme changes; data alone goes through setData below.
-  }, [series.length, height, resolved, area, series.map((s) => s.label + s.color).join(), display])
+  }, [series.length, height, resolved, area, bars, series.map((s) => s.label + s.color).join(), display])
 
   useEffect(() => {
     plot.current?.setData(data)

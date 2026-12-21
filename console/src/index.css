@@ -245,3 +245,13 @@
 @media (prefers-reduced-motion: reduce) {
   .sign-in-line:last-child, .sign-in-draw { animation: none; }
 }
+
+/* The sign-in journey: a ring breathing around the part the request is in. */
+@keyframes journey-ring {
+  from { opacity: 0.9; }
+  to { opacity: 0.15; }
+}
+.journey-ring { animation: journey-ring 0.9s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .journey-ring { animation: none; }
+}

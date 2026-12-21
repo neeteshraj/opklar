@@ -47,17 +47,32 @@ export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchem
 export const panelSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   title: z.string().max(200),
-  view: z.enum(['line', 'stat', 'table']),
+  // Over time: line, bar (stacked). One figure per group: stat, pie (each group's share), toplist (ranked), table.
+  view: z.enum(['line', 'bar', 'stat', 'pie', 'toplist', 'table']),
   // Of a 12-column grid.
   width: z.union([z.literal(3), z.literal(4), z.literal(6), z.literal(8), z.literal(12)]),
   // Each source has its own shape, answered in the same series form.
   query: panelQuerySchema,
 })
-export const dashboardSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  description: z.string().max(2000).default(''),
-  panels: z.array(panelSchema).max(60),
+/**
+ * A dropdown at the top of a dashboard that narrows every panel to one value of an attribute: the service,
+ * the environment, a namespace, any key. "service" means the service itself; other keys match record or
+ * resource attributes. The chosen values live in the link (?var.<name>=value), not in the dashboard.
+ */
+export const variableSchema = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'lower-case letters, digits and _, starting with a letter'),
+  label: z.string().trim().min(1).max(60),
+  key: z.string().regex(/^[A-Za-z0-9_.\-/]{1,128}$/, 'an attribute key such as deployment.environment.name'),
 })
+export const dashboardSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(2000).default(''),
+    panels: z.array(panelSchema).max(60),
+    variables: z.array(variableSchema).max(8).default([]),
+  })
+  .refine((d) => new Set(d.variables.map((v) => v.name)).size === d.variables.length, { path: ['variables'], message: 'variable names must differ' })
+export type Variable = z.infer<typeof variableSchema>
 export type DashboardSpec = z.infer<typeof dashboardSchema>
 export type Panel = z.infer<typeof panelSchema>
 export type PanelQuery = z.infer<typeof panelQuerySchema>

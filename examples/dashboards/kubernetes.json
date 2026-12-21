@@ -1,0 +1,136 @@
+{
+  "title": "Kubernetes cluster",
+  "description": "Nodes, namespaces and pods: where CPU and memory go, what restarts, and what is short of replicas.",
+  "variables": [
+    {
+      "name": "cluster",
+      "label": "Cluster",
+      "key": "k8s.cluster.name"
+    },
+    {
+      "name": "namespace",
+      "label": "Namespace",
+      "key": "k8s.namespace.name"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Node CPU",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.node.cpu.usage",
+        "agg": "sum"
+      }
+    },
+    {
+      "title": "Node memory in use",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.node.memory.working_set",
+        "agg": "sum"
+      }
+    },
+    {
+      "title": "Pod CPU",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.pod.cpu.usage",
+        "agg": "sum"
+      }
+    },
+    {
+      "title": "Container restarts",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.container.restarts",
+        "agg": "sum"
+      }
+    },
+    {
+      "title": "CPU by namespace",
+      "view": "bar",
+      "width": 8,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.pod.cpu.usage",
+        "agg": "sum",
+        "group_by": [
+          "k8s.namespace.name"
+        ]
+      }
+    },
+    {
+      "title": "Memory by namespace",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.pod.memory.working_set",
+        "agg": "sum",
+        "group_by": [
+          "k8s.namespace.name"
+        ]
+      }
+    },
+    {
+      "title": "Heaviest pods, memory",
+      "view": "toplist",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.pod.memory.working_set",
+        "agg": "max",
+        "group_by": [
+          "k8s.pod.name"
+        ]
+      }
+    },
+    {
+      "title": "Most restarted pods",
+      "view": "toplist",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.container.restarts",
+        "agg": "max",
+        "group_by": [
+          "k8s.pod.name"
+        ]
+      }
+    },
+    {
+      "title": "CPU by node",
+      "view": "line",
+      "width": 4,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.node.cpu.usage",
+        "agg": "avg",
+        "group_by": [
+          "k8s.node.name"
+        ]
+      }
+    },
+    {
+      "title": "Deployments: available replicas",
+      "view": "table",
+      "width": 12,
+      "query": {
+        "source": "metrics",
+        "metric": "k8s.deployment.available",
+        "agg": "min",
+        "group_by": [
+          "k8s.deployment.name"
+        ]
+      }
+    }
+  ]
+}

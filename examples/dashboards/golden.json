@@ -1,0 +1,118 @@
+{
+  "title": "Golden signals",
+  "description": "Traffic, errors, latency and what is failing, for the whole system on one screen.",
+  "variables": [
+    {
+      "name": "environment",
+      "label": "Environment",
+      "key": "deployment.environment.name"
+    },
+    {
+      "name": "namespace",
+      "label": "Namespace",
+      "key": "k8s.namespace.name"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Requests",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "traces",
+        "measure": "rate"
+      }
+    },
+    {
+      "title": "Error rate",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "traces",
+        "measure": "error_rate"
+      }
+    },
+    {
+      "title": "p95 latency",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "traces",
+        "measure": "p95"
+      }
+    },
+    {
+      "title": "Error logs",
+      "view": "stat",
+      "width": 3,
+      "query": {
+        "source": "logs",
+        "measure": "count",
+        "level": [
+          "error",
+          "fatal"
+        ]
+      }
+    },
+    {
+      "title": "Requests by service",
+      "view": "bar",
+      "width": 8,
+      "query": {
+        "source": "traces",
+        "measure": "rate",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Share of traffic",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "rate",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Slowest services, p95",
+      "view": "toplist",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "p95",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Error rate by service",
+      "view": "line",
+      "width": 4,
+      "query": {
+        "source": "traces",
+        "measure": "error_rate",
+        "group_by": "service"
+      }
+    },
+    {
+      "title": "Exceptions by kind",
+      "view": "pie",
+      "width": 4,
+      "query": {
+        "source": "exceptions",
+        "measure": "count",
+        "group_by": "type"
+      }
+    },
+    {
+      "title": "Operations by p99",
+      "view": "table",
+      "width": 12,
+      "query": {
+        "source": "traces",
+        "measure": "p99",
+        "group_by": "operation"
+      }
+    }
+  ]
+}

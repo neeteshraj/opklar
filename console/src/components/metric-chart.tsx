@@ -93,6 +93,9 @@ export function MetricView({
   if (m.result.error) return <ErrorBox error={m.result.error} />
   if (view === 'table') return <SeriesTable m={m} />
   if (view === 'stat') return <Stat m={m} height={height} />
+  if (view === 'pie') return <Donut m={m} height={height} />
+  if (view === 'toplist') return <TopList m={m} height={height} />
+  if (view === 'bar') return <TimeSeries times={m.times} series={m.series} height={height} bars format={(v) => m.format(v)} />
   const series = threshold === undefined ? m.series : [...m.series, { label: 'threshold', color: 'var(--error)', dashed: true, values: m.times.map(() => threshold), labels: {} }]
   return <TimeSeries times={m.times} series={series} height={height} format={(v) => m.format(v)} />
 }
@@ -129,6 +132,75 @@ function Stat({ m, height }: { m: Metric; height: number }) {
       ))}
       <li className="text-[11px] text-faint">{rows.length > 5 ? `and ${rows.length - 5} more · ` : ''}{caption}</li>
     </ul>
+  )
+}
+
+// One figure per series for the share and ranking views: the total over the range for counts, else the mean.
+const figures = (m: Metric) => {
+  const rows = summarise(m).map((r) => ({ label: r.label, color: r.color, value: (m.headline === 'total' ? r.total : r.avg) ?? 0 }))
+  return rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value)
+}
+
+/** Each group's share of the whole, as a ring: the largest six, the rest together as "other". */
+function Donut({ m, height }: { m: Metric; height: number }) {
+  const all = figures(m)
+  const top = all.slice(0, 6)
+  const other = all.slice(6).reduce((n, r) => n + r.value, 0)
+  const slices = other > 0 ? [...top, { label: 'other', color: 'var(--faint)', value: other }] : top
+  const total = slices.reduce((n, r) => n + r.value, 0)
+  if (total === 0) return <Empty title="Nothing to share out" />
+  const size = Math.min(height, 168)
+  const r = 15.915 // A circle of circumference 100, so each slice's length is its percentage.
+  let start = 0
+  return (
+    <div className="flex items-center gap-5 py-1" style={{ minHeight: size }}>
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 42 42" className="size-full -rotate-90" role="img" aria-label="Share of each group">
+          <circle cx="21" cy="21" r={r} fill="none" stroke="var(--secondary)" strokeWidth="5" />
+          {slices.map((s) => {
+            const pct = (s.value / total) * 100
+            const el = <circle key={s.label} cx="21" cy="21" r={r} fill="none" stroke={s.color} strokeWidth="5" strokeDasharray={`${Math.max(0, pct - 0.6)} ${100 - Math.max(0, pct - 0.6)}`} strokeDashoffset={-start} />
+            start += pct
+            return el
+          })}
+        </svg>
+        <div className="absolute inset-0 grid place-items-center content-center text-center">
+          <span className="num text-[17px] font-medium">{m.format(total)}</span>
+          <span className="text-[10.5px] text-faint">{m.headline === 'total' ? 'total' : 'combined'}</span>
+        </div>
+      </div>
+      <ul className="grid min-w-0 flex-1 gap-1.5 text-[12px]">
+        {slices.map((s) => (
+          <li key={s.label} className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-[2px]" style={{ background: s.color }} />
+            <span className="num min-w-0 flex-1 truncate text-muted-foreground" title={s.label}>{s.label}</span>
+            <span className="num text-faint">{Math.round((s.value / total) * 100)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Groups ranked by their figure, as bars against the largest. */
+function TopList({ m, height }: { m: Metric; height: number }) {
+  const rows = figures(m).slice(0, 10)
+  const max = rows[0]?.value ?? 1
+  return (
+    <ol className="grid content-start gap-2 py-1" style={{ minHeight: Math.min(height, 140) }}>
+      {rows.map((r, i) => (
+        <li key={r.label} className="grid gap-1">
+          <div className="flex items-baseline gap-2 text-[12px]">
+            <span className="num w-4 shrink-0 text-faint">{i + 1}</span>
+            <span className="num min-w-0 flex-1 truncate text-muted-foreground" title={r.label}>{r.label}</span>
+            <span className="num font-medium">{m.format(r.value)}</span>
+          </div>
+          <div className="ml-6 h-1.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full" style={{ width: `${(r.value / max) * 100}%`, background: r.color }} />
+          </div>
+        </li>
+      ))}
+    </ol>
   )
 }
 

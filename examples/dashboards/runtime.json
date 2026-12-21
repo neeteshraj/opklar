@@ -1,0 +1,60 @@
+{
+  "title": "Runtime",
+  "description": "Memory, CPU and database connection pools, from the OpenTelemetry runtime and client metrics.",
+  "variables": [],
+  "panels": [
+    {
+      "title": "Memory",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "process.memory.usage",
+        "agg": "max",
+        "group_by": [
+          "service"
+        ]
+      }
+    },
+    {
+      "title": "CPU",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "process.cpu.utilization",
+        "agg": "avg",
+        "group_by": [
+          "service"
+        ]
+      }
+    },
+    {
+      "title": "Request duration p95, by route",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "http.server.request.duration",
+        "agg": "p95",
+        "group_by": [
+          "http.route"
+        ]
+      }
+    },
+    {
+      "title": "Database pool connections",
+      "view": "line",
+      "width": 6,
+      "query": {
+        "source": "metrics",
+        "metric": "db.client.connection.count",
+        "agg": "max",
+        "group_by": [
+          "service",
+          "db.client.connection.state"
+        ]
+      }
+    }
+  ]
+}

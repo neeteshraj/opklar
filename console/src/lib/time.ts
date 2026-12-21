@@ -26,7 +26,7 @@ export const presetsUpTo = (max: Preset = '30d') => (Object.keys(PRESETS) as Pre
  * Resolves the URL's range to absolute times, rounded to the second so repeated renders share a cache key.
  * A range longer than the page's `max` (a link from a page that allows more) shrinks to it rather than fail.
  */
-export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset = '30d') {
+export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset = '30d', liveNow?: number) {
   const longest = PRESETS[max].ms
   if (s.from && s.to && !Number.isNaN(Date.parse(s.from)) && !Number.isNaN(Date.parse(s.to))) {
     const to = Date.parse(s.to)
@@ -34,8 +34,8 @@ export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset
   }
   const wanted = s.range ?? fallback
   const preset = PRESETS[wanted].ms > longest ? max : wanted
-  // Rounded down to 10s: a stable window for caching, fresh enough for live data.
-  const to = Math.floor(Date.now() / 10_000) * 10_000 + 10_000
+  // Rounded to 10s: a stable window for caching. In live mode the window ends at the latest tick instead.
+  const to = liveNow !== undefined ? Math.ceil(liveNow / 1000) * 1000 : Math.floor(Date.now() / 10_000) * 10_000 + 10_000
   return { from: to - PRESETS[preset].ms, to, label: PRESETS[preset].label, preset }
 }
 

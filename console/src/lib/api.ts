@@ -233,10 +233,11 @@ export type ExceptionPanelQuery = {
   group_by?: 'service' | 'type' | 'group'
 }
 export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery
-export type PanelView = 'line' | 'stat' | 'table'
+export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }
-export type Dashboard = { id: string; title: string; description: string; panels: DashboardPanel[]; updated_at: string }
+export type DashboardVariable = { name: string; label: string; key: string }
+export type Dashboard = { id: string; title: string; description: string; panels: DashboardPanel[]; variables?: DashboardVariable[]; updated_at: string }
 export type DashboardSummary = Omit<Dashboard, 'panels'> & { panels: number }
 
 type Reduce = 'avg' | 'max' | 'min' | 'last' | 'sum'
