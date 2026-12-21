@@ -247,7 +247,7 @@ export function DashboardPage() {
         range={range}
         canEdit={canEdit}
         onService={(v) => navigate({ to: '/dashboards/$id', params: { id }, search: (s) => ({ ...s, service: v }), replace: true })}
-        onValue={(name, v) => navigate({ to: '/dashboards/$id', params: { id }, search: (s) => ({ ...s, vars: Object.fromEntries(Object.entries({ ...(s.vars ?? {}), [name]: v }).filter(([, x]) => x)) as Record<string, string> }), replace: true })}
+        onValue={(name, v) => navigate({ to: '/dashboards/$id', params: { id }, search: ((s: { vars?: Record<string, string> }) => ({ ...s, vars: Object.fromEntries(Object.entries({ ...(s.vars ?? {}), [name]: v }).filter(([, x]) => x)) as Record<string, string> })) as never, replace: true })}
         onVariables={(variables) => save({ ...d, variables })}
       />
 
