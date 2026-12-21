@@ -349,7 +349,8 @@ function Histogram({ data, from, to }: { data?: LogHistogram; from: number; to: 
       byTime.set(t, { ...(byTime.get(t) ?? {}), [b.level]: b.count })
     }
     const out: { t: number; counts: Record<string, number>; total: number }[] = []
-    for (let t = Math.floor(from / step) * step; t < to; t += step) {
+    // From the first whole bucket: one the range starts part-way into holds only part of its time and reads low.
+    for (let t = Math.ceil(from / step) * step; t < to; t += step) {
       const counts = byTime.get(t) ?? {}
       out.push({ t, counts, total: Object.values(counts).reduce((a, b) => a + b, 0) })
     }
@@ -367,8 +368,9 @@ function Histogram({ data, from, to }: { data?: LogHistogram; from: number; to: 
         {columns.map((c) => (
           <div
             key={c.t}
-            title={`${new Date(c.t).toLocaleString()} — ${c.total} logs${Object.entries(c.counts).map(([l, n]) => `\n${l}: ${n}`).join('')}`}
-            className="flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[2px] hover:opacity-80"
+            title={`${new Date(c.t).toLocaleString()} — ${c.total} logs${c.t + step > to ? ' so far (still filling)' : ''}${Object.entries(c.counts).map(([l, n]) => `\n${l}: ${n}`).join('')}`}
+            // The bucket still filling is drawn faint: what it holds so far, not a drop.
+            className={cn('flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[2px] hover:opacity-80', c.t + step > to && 'opacity-45')}
             style={{ height: `${(c.total / max) * 100}%` }}
           >
             {LEVELS.slice().reverse().map((l) =>

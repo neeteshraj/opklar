@@ -236,7 +236,7 @@ function AccountMenu({ account }: { account: Account }) {
   )
 }
 
-/** Oriel's mark (public/icon.svg, drawn from docs/brand/oriel-logo.png). */
+/** Oriel's mark (public/icon.svg; its source is docs/brand/oriel-mark.svg). */
 export function Logo({ className }: { className?: string }) {
   return <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" aria-hidden className={cn('size-5 shrink-0', className)} />
 }

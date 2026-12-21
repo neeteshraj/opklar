@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/oriel-banner.jpg" alt="Oriel" width="600"></p>
+<p align="center"><img src="docs/brand/oriel-banner.png" alt="Oriel" width="600"></p>
 
 # Oriel
 
