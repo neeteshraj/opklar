@@ -412,6 +412,8 @@ function draftFrom(s: { query?: PanelQuery; name?: string; deploy?: boolean; met
 function startCondition(q: PanelQuery, window_minutes = 5): AlertCondition {
   // One group: whenever it happens. Otherwise: whenever a new kind of exception appears.
   if (q.source === 'exceptions') return q.fingerprint ? { ...THRESHOLD, window_minutes, reduce: 'sum', threshold: 0 } : { type: 'new', window_minutes }
+  // A function's share: a quarter of the whole, held for ten minutes, is a start most services want to hear about.
+  if (q.source === 'profiles' && q.function && q.measure !== 'value') return { ...THRESHOLD, window_minutes: 10, reduce: 'avg', threshold: 0.25 }
   return { ...THRESHOLD, window_minutes, reduce: q.source === 'logs' && q.measure === 'count' ? 'sum' : 'avg' }
 }
 
@@ -479,7 +481,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{id ? 'Edit alert rule' : 'New alert rule'}</DialogTitle>
-          <DialogDescription>On a metric, requests and latency from traces, a count of logs, or exceptions. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
+          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals or profiles. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name">

@@ -648,6 +648,10 @@ service:
         <p>
           On Systems, Deployments, each deploy of a profiled service has <strong>Compare profiles</strong>: its first half hour against the half hour before, to see which code a release made slower.
         </p>
+        <H2 id="alerts">Alerts and dashboards</H2>
+        <p>
+          Profiles are a source for alert rules and dashboard panels, like metrics and traces: a function&apos;s share of a service&apos;s CPU or memory over time, with what it calls or on its own, or the amount itself (CPU time in ms). <strong>Alert</strong> beside a function in the table starts a rule that fires when its share stays above a quarter for ten minutes; change the threshold, or use an anomaly condition to learn what is normal for it.
+        </p>
         <H2 id="traces">From a trace to its profile</H2>
         <p>
           With the Pyroscope OpenTelemetry integration (span profiles), samples carry the id of the span they ran under. A trace that has them shows <strong>Profile</strong> on its page, opening the flame graph of just that request.
