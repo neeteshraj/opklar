@@ -3,8 +3,6 @@
 // One checkout request drawn four ways (the Oriel mark, a waterfall, a flame graph, a service map),
 // morphing as you scroll. Everything is computed in the browser; nothing is fetched or sent.
 import { useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
-import { GITHUB } from './chrome'
 
 type Span = { id: number; service: string; name: string; parent: number; start: number; dur: number; failed: boolean; depth: number; lane: number }
 type RGB = number[]
@@ -153,7 +151,6 @@ export function Scene() {
   const stageRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [panel, setPanel] = useState(0)
-  const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
     const stage = stageRef.current!
@@ -310,7 +307,6 @@ export function Scene() {
       })
 
       setPanel(p < PANEL_AT[0] ? 0 : p < PANEL_AT[1] ? 1 : p < PANEL_AT[2] ? 2 : 3)
-      setScrolled(p > 0.02)
     }
 
     let running = false
@@ -337,7 +333,7 @@ export function Scene() {
     }
   }, [])
 
-  const on = (i: number) => `panel${i === 0 ? ' hero' : ''}${panel === i ? ' on' : ''}`
+  const on = (i: number) => `panel${panel === i ? ' on' : ''}`
   return (
     <section className="stage" ref={stageRef} aria-label="Oriel at a glance">
       <div className="pin">
@@ -346,19 +342,14 @@ export function Scene() {
         <div className="copy">
           <div className="wrap">
             <div className={on(0)}>
-              <h1>
-                See what your software <em>actually</em> does.
-              </h1>
-              <p className="lede">Oriel is open-source observability that runs on your own servers. Traces, logs, metrics, exceptions, alerts and product analytics, in one place, stored in your ClickHouse.</p>
-              <div className="ctas">
-                <Link className="btn primary" href="/self-host">Self-host in five minutes</Link>
-                <a className="btn" href={GITHUB} rel="noopener">Read the source</a>
-              </div>
-              <div className="facts mono">
-                <span>MIT licensed</span>
-                <span>Never phones home</span>
-                <span>OpenTelemetry native</span>
-              </div>
+              <div className="eyebrow"><span className="n">00</span> One request</div>
+              <h2>The mark is a trace.</h2>
+              <p>Oriel&apos;s logo is drawn in spans: the bars of a request as it moved through your services. Scroll, and the same 25 spans show you what Oriel shows you.</p>
+              <ul>
+                <li>One checkout, nine services</li>
+                <li>Four ways to read it</li>
+                <li>Nothing here is a screenshot</li>
+              </ul>
             </div>
             <div className={on(1)}>
               <div className="eyebrow"><span className="n">01</span> Traces</div>
@@ -395,7 +386,6 @@ export function Scene() {
         <div className="progress" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => <i key={i} className={panel === i ? 'on' : undefined} />)}
         </div>
-        <div className="scroll-hint" style={{ opacity: scrolled ? 0 : 1 }}>Scroll</div>
       </div>
     </section>
   )

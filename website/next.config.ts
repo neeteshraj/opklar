@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { NextConfig } from 'next'
 
 // The site loads nothing from other origins and runs no third-party code; the headers say so.
@@ -15,6 +16,8 @@ const csp = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // This folder is the app, whatever lockfiles sit above it.
+  turbopack: { root: path.resolve('.') },
   async headers() {
     return [
       {

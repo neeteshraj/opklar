@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { GITHUB } from '@/components/chrome'
+import { ProductShot } from '@/components/product'
 import { Scene } from '@/components/scene'
 import { Site } from '@/components/site'
 
@@ -11,7 +12,29 @@ const PAGES = [
 
 export default function Home() {
   return (
-    <Site scene={<Scene />}>
+    <Site
+      scene={
+        <>
+          <section className="hero2">
+            <div className="wrap intro">
+              <a className="tagline" href={GITHUB} rel="noopener"><b>MIT</b>Open source, self-hosted, all of it</a>
+              <h1>See what your software <em>actually</em> does.</h1>
+              <p className="lede">Traces, logs, metrics, exceptions, alerts, LLM calls and product analytics in one console, running on your own servers and stored in your own ClickHouse.</p>
+              <div className="ctas">
+                <Link className="btn primary" href="/self-host">Self-host in five minutes</Link>
+                <a className="btn" href={GITHUB} rel="noopener">Read the source</a>
+              </div>
+              <div className="facts"><span>Never phones home</span><span>OpenTelemetry native</span><span>No account with us</span></div>
+            </div>
+            <div className="wrap stage-shot">
+              <ProductShot />
+            </div>
+            <p className="caption">An illustration of the console. Figures are invented, and move in your browser.</p>
+          </section>
+          <Scene />
+        </>
+      }
+    >
         <section className="block" id="proof">
           <div className="wrap">
             <div className="head reveal">
