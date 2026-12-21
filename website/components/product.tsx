@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 const W = 1200
-const H = 760
+const H = 808
 /** Phones see it at this width, cropped, rather than shrunk past reading. */
 const MIN_WIDTH = 760
 
@@ -138,6 +138,18 @@ export function ProductShot() {
   return (
     <div className="shot-wrap" ref={box} style={{ height: H * scale, overflow: cropped ? 'hidden' : undefined }} aria-label="Oriel's Overview page: requests, error rate, p95 latency, exceptions and error logs, the services table and what needs attention" role="img">
       <div className="shot cs" style={{ width: W, height: H, transform: `scale(${scale}) perspective(2400px) rotateX(${tilt * 14}deg) translateY(${tilt * 24}px)` }}>
+        <div className="shot-bar">
+          <span className="dots"><i /><i /><i /></span>
+          <span className="url">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 016 0v2h.5A1.5 1.5 0 0113 8.5v5A1.5 1.5 0 0111.5 15h-7A1.5 1.5 0 013 13.5v-5A1.5 1.5 0 014.5 7H5zm1.5 0h3V5a1.5 1.5 0 00-3 0v2z" fill="currentColor" /></svg>
+            oriel.your-company.internal<span>/console/overview</span>
+          </span>
+          <span className="tools" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M8 3v7M5 7.5L8 10.5 11 7.5M3.5 13h9" /></svg>
+            <svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" /></svg>
+            <svg viewBox="0 0 16 16"><path d="M5.5 5.5h7v7h-7zM3.5 10.5v-7h7" /></svg>
+          </span>
+        </div>
         <header className="cs-top">
           <span className="cs-brand"><img src="/icon.svg" alt="" width={16} height={16} />Oriel</span>
           <span className="cs-sep" />
