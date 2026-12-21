@@ -137,8 +137,8 @@ export function PersonPage() {
       >
         <TimeRangePicker fallback="7d" max="30d" />
       </PageBar>
+      {!missing && error && <div className="px-4 pt-4"><ErrorBox error={error} /></div>}
       <div className="grid gap-3 p-4 xl:grid-cols-[300px_minmax(0,1fr)] xl:items-start">
-        {!missing && <ErrorBox error={error} />}
         {isLoading ? (
           <Loading rows={10} />
         ) : !data ? (

@@ -1,26 +1,35 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Panel, Segmented } from '@/components/kit'
+import { Bug, LayoutDashboard, LayoutGrid, Network, ScrollText, Search, Server, Ship, Waypoints } from '@/components/icons'
 import { PageBar } from '@/components/shell'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { type DashboardSummary, useApi } from '@/lib/api'
 import { formatTime } from '@/lib/display'
 import { usePreferences, useSavePreferences } from '@/lib/preferences'
 import { PRESETS, type Preset } from '@/lib/time'
+import { cn } from '@/lib/utils'
 
 const PAGES = [
-  ['/overview', 'Overview'],
-  ['/services', 'Services'],
-  ['/traces', 'Traces'],
-  ['/logs', 'Logs'],
-  ['/exceptions', 'Exceptions'],
-  ['/dashboards', 'Dashboards'],
-  ['/service-map', 'Service map'],
-  ['/infrastructure', 'Infrastructure'],
+  ['/overview', 'Overview', LayoutGrid],
+  ['/services', 'Services', Server],
+  ['/traces', 'Traces', Waypoints],
+  ['/logs', 'Logs', ScrollText],
+  ['/exceptions', 'Exceptions', Bug],
+  ['/dashboards', 'Dashboards', LayoutDashboard],
+  ['/service-map', 'Service map', Network],
+  ['/infrastructure', 'Infrastructure', Ship],
 ] as const
 
 const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES = Intl.supportedValuesOf('timeZone')
+/** The time in a zone now, and its offset, as people read them: 17:05 GMT+5:45. */
+function zoneNow(zone: string, hour12: boolean) {
+  try {
+    return new Intl.DateTimeFormat(undefined, { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12, timeZoneName: 'shortOffset' }).format(Date.now())
+  } catch {
+    return ''
+  }
+}
 
 /** One person's settings for the console, saved to their account as they change. */
 export function PreferencesPage() {
@@ -32,81 +41,245 @@ export function PreferencesPage() {
       () => toast.success('Saved', { id: 'preferences', duration: 1200 }),
       (e: Error) => toast.error(e.message),
     )
-  const select = 'h-7 rounded-md border bg-panel px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  const hour12 = p.clock === '12h'
 
   return (
     <>
       <PageBar title="Preferences" />
-      <div className="mx-auto grid w-full max-w-3xl gap-3 p-4">
-        <p className="text-[12.5px] text-muted-foreground">Yours alone, and the same in every browser you sign in from. Changes are saved as you make them.</p>
+      <div className="mx-auto grid w-full max-w-5xl gap-10 px-6 py-8">
+        <header className="flex flex-wrap items-end justify-between gap-6">
+          <div className="grid gap-2">
+            <h1 className="text-[26px] font-semibold tracking-tight">Make the console yours</h1>
+            <p className="max-w-xl text-[13.5px] text-muted-foreground">Yours alone, and the same in every browser you sign in from. Every change is saved the moment you make it.</p>
+          </div>
+          <LiveClock zone={p.timezone ?? browserZone} hour12={hour12} />
+        </header>
 
-        <Panel title="Appearance" bodyClassName="divide-y">
-          <Row label="Theme">
-            <Segmented label="Theme" value={p.theme ?? 'system'} onChange={(v) => set({ theme: v })} options={[{ value: 'system', label: 'System' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
-          </Row>
-          <Row label="Density" hint="Compact fits more table and log rows on the screen.">
-            <Segmented label="Density" value={p.density ?? 'comfortable'} onChange={(v) => set({ density: v })} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
-          </Row>
-        </Panel>
-
-        <Panel title="Time" bodyClassName="divide-y">
-          <Row label="Time zone" hint={`Every time and chart axis is shown in it. Now: ${formatTime(Date.now(), { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}.`}>
-            <select aria-label="Time zone" className={select} value={p.timezone ?? ''} onChange={(e) => set({ timezone: e.target.value || null })}>
-              <option value="">This browser's ({browserZone})</option>
-              <option value="UTC">UTC</option>
-              {/* A zone saved in another browser may go by an older name here (Asia/Kathmandu, Asia/Katmandu). */}
-              {p.timezone && p.timezone !== 'UTC' && !ZONES.includes(p.timezone) && <option value={p.timezone}>{p.timezone.replaceAll('_', ' ')}</option>}
-              {ZONES.filter((z) => z !== 'UTC').map((z) => (
-                <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>
+        <Section title="Appearance" text="How the console looks: its colours, and how much it fits on a screen.">
+          <Choice label="Theme">
+            <div className="grid grid-cols-3 gap-3">
+              {(['system', 'light', 'dark'] as const).map((t) => (
+                <Tile key={t} on={(p.theme ?? 'system') === t} onClick={() => set({ theme: t })} label={t === 'system' ? 'Match the system' : t === 'light' ? 'Light' : 'Dark'}>
+                  <ThemePreview theme={t} />
+                </Tile>
               ))}
-            </select>
-          </Row>
-          <Row label="Clock">
-            <Segmented label="Clock" value={p.clock ?? '24h'} onChange={(v) => set({ clock: v })} options={[{ value: '24h', label: '24-hour' }, { value: '12h', label: '12-hour' }]} />
-          </Row>
-          <Row label="Default time range" hint="What a page shows when its link names no range. Pages that can show less keep to their limit.">
-            <select aria-label="Default time range" className={select} value={p.range ?? ''} onChange={(e) => set({ range: (e.target.value as Preset) || null })}>
-              <option value="">Each page's own</option>
+            </div>
+          </Choice>
+          <Choice label="Density" hint="Compact fits more table and log rows on the screen.">
+            <div className="grid grid-cols-2 gap-3">
+              {(['comfortable', 'compact'] as const).map((d) => (
+                <Tile key={d} on={(p.density ?? 'comfortable') === d} onClick={() => set({ density: d })} label={d === 'comfortable' ? 'Comfortable' : 'Compact'}>
+                  <div className={cn('grid w-full px-4 py-2', d === 'compact' ? 'gap-1' : 'gap-2.5')}>
+                    {[70, 52, 84, 60, 76].map((w, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <i className="size-1.5 shrink-0 rounded-full bg-ok/70" />
+                        <i className="h-1.5 rounded-full bg-muted-foreground/30" style={{ width: `${w}%` }} />
+                      </div>
+                    ))}
+                  </div>
+                </Tile>
+              ))}
+            </div>
+          </Choice>
+        </Section>
+
+        <Section title="Time" text="Every time, table and chart axis follows these.">
+          <Choice label="Time zone" hint={`Shown everywhere: ${zoneNow(p.timezone ?? browserZone, hour12)} now.`}>
+            <ZonePicker value={p.timezone ?? null} hour12={hour12} onChange={(timezone) => set({ timezone })} />
+          </Choice>
+          <Choice label="Clock">
+            <div className="grid grid-cols-2 gap-3">
+              {(['24h', '12h'] as const).map((c) => (
+                <Tile key={c} on={(p.clock ?? '24h') === c} onClick={() => set({ clock: c })} label={c === '24h' ? '24-hour' : '12-hour'}>
+                  <span className="num text-[26px] font-medium tracking-tight">
+                    {c === '24h' ? '17:05' : '5:05'}
+                    {c === '12h' && <span className="ml-1 text-[13px] text-muted-foreground">PM</span>}
+                  </span>
+                </Tile>
+              ))}
+            </div>
+          </Choice>
+          <Choice label="Default time range" hint="What a page shows when its link names no range. Pages that can show less keep to their limit.">
+            <div className="flex flex-wrap gap-1.5">
+              <Chip on={!p.range} onClick={() => set({ range: null })}>Each page’s own</Chip>
               {(Object.keys(PRESETS) as Preset[]).map((k) => (
-                <option key={k} value={k}>{PRESETS[k].label}</option>
+                <Chip key={k} on={p.range === k} onClick={() => set({ range: k })}>{PRESETS[k].label.replace('Last ', '')}</Chip>
               ))}
-            </select>
-          </Row>
-        </Panel>
+            </div>
+          </Choice>
+        </Section>
 
-        <Panel title="Pages" bodyClassName="divide-y">
-          <Row label="Start page" hint="Where the console opens.">
-            <select aria-label="Start page" className={select} value={p.home ?? ''} onChange={(e) => set({ home: e.target.value || null })}>
-              <option value="">Overview</option>
-              {PAGES.slice(1).map(([path, label]) => (
-                <option key={path} value={path}>{label}</option>
-              ))}
-              {dashboards.length > 0 && (
-                <optgroup label="Dashboards">
+        <Section title="Pages" text="Where the console opens, and how logs read.">
+          <Choice label="Start page" hint="Where the console opens after you sign in.">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PAGES.map(([path, label, Icon], i) => {
+                const on = i === 0 ? !p.home || p.home === path : p.home === path
+                return (
+                  <button key={path} type="button" aria-pressed={on} onClick={() => set({ home: i === 0 ? null : path })} className={cn('flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40', on && 'border-primary bg-primary/5 ring-1 ring-primary')}>
+                    <Icon className={cn('size-4', on ? 'text-primary' : 'text-faint')} />
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+            {dashboards.length > 0 && (
+              <div className="mt-1 grid gap-1.5">
+                <span className="text-[11.5px] text-muted-foreground">Or one of your dashboards</span>
+                <div className="flex flex-wrap gap-1.5">
                   {dashboards.map((d) => (
-                    <option key={d.id} value={`/dashboards/${d.id}`}>{d.title}</option>
+                    <Chip key={d.id} on={p.home === `/dashboards/${d.id}`} onClick={() => set({ home: `/dashboards/${d.id}` })}>
+                      <LayoutDashboard className="size-3" /> {d.title}
+                    </Chip>
                   ))}
-                </optgroup>
-              )}
-            </select>
-          </Row>
-          <Row label="Wrap long log lines" hint="Show each log line in full instead of cutting it at the edge.">
-            <Checkbox aria-label="Wrap long log lines" checked={!!p.wrap_logs} onCheckedChange={(v) => set({ wrap_logs: v === true })} />
-          </Row>
-        </Panel>
+                </div>
+              </div>
+            )}
+          </Choice>
+          <Choice label="Long log lines" hint="Show each line in full, or cut it at the edge of the table.">
+            <div className="grid gap-3">
+              <div className="flex items-center gap-3 text-[13px]">
+                <Switch on={!!p.wrap_logs} onChange={(v) => set({ wrap_logs: v })} label="Wrap long log lines" />
+                {p.wrap_logs ? 'Wrapped, in full' : 'Cut at the edge'}
+              </div>
+              <div className="num rounded-lg border bg-card px-3 py-2.5 text-[11.5px] leading-relaxed">
+                <span className="text-faint">10:42:07 </span>
+                <span className="text-error">ERROR </span>
+                <span className={cn('text-muted-foreground', p.wrap_logs ? 'break-words' : 'block truncate')}>payments · card declined for order o-9930: issuer returned insufficient_funds after 2 retries; customer u_42 notified by email, order held</span>
+              </div>
+            </div>
+          </Choice>
+        </Section>
       </div>
     </>
   )
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** A settings group: its name and purpose on the left, its choices on the right. */
+function Section({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-3">
-      <div className="min-w-0">
-        <div className="text-[13px]">{label}</div>
-        {hint && <div className="text-[12px] text-muted-foreground">{hint}</div>}
+    <section className="grid gap-6 border-t pt-8 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
+      <div className="grid content-start gap-1.5">
+        <h2 className="text-[15px] font-semibold">{title}</h2>
+        <p className="text-[12.5px] text-muted-foreground">{text}</p>
+      </div>
+      <div className="grid gap-7">{children}</div>
+    </section>
+  )
+}
+
+function Choice({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-3">
+      <div className="grid gap-0.5">
+        <span className="text-[13px] font-medium">{label}</span>
+        {hint && <span className="text-[12px] text-muted-foreground">{hint}</span>}
       </div>
       {children}
+    </div>
+  )
+}
+
+/** A choice shown as a picture with a caption; the chosen one is ringed. */
+function Tile({ on, onClick, label, children }: { on: boolean; onClick: () => void; label: string; children: ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className="group grid gap-2 text-left">
+      <span className={cn('grid h-24 place-items-center overflow-hidden rounded-lg border bg-card transition-all group-hover:border-primary/40', on && 'border-primary ring-2 ring-primary/30')}>{children}</span>
+      <span className={cn('flex items-center gap-2 text-[12.5px]', on ? 'text-foreground' : 'text-muted-foreground')}>
+        <i className={cn('grid size-3.5 place-items-center rounded-full border', on && 'border-primary bg-primary')}>{on && <i className="size-1.5 rounded-full bg-white" />}</i>
+        {label}
+      </span>
+    </button>
+  )
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors', on ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:border-primary/40 hover:text-foreground')}>
+      {children}
+    </button>
+  )
+}
+
+function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-primary' : 'bg-muted-foreground/30')}>
+      <i className={cn('absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform', on && 'translate-x-4')} />
+    </button>
+  )
+}
+
+/** A small picture of the console in a theme; "system" shows both, split. */
+function ThemePreview({ theme }: { theme: 'system' | 'light' | 'dark' }) {
+  const page = (dark: boolean) => (
+    <div className={cn('flex h-full w-full flex-col gap-1.5 p-2.5', dark ? 'bg-[#0c0d10]' : 'bg-[#f6f5f1]')}>
+      <div className="flex items-center gap-1">
+        <i className="size-2 rounded-sm bg-[#7262ff]" />
+        <i className={cn('h-1.5 w-8 rounded-full', dark ? 'bg-white/20' : 'bg-black/15')} />
+      </div>
+      <div className="grid flex-1 grid-cols-3 gap-1">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className={cn('rounded-[3px] border p-1', dark ? 'border-white/10 bg-[#121318]' : 'border-black/10 bg-white')}>
+            <i className={cn('block h-1 w-3/4 rounded-full', dark ? 'bg-white/25' : 'bg-black/20')} />
+            <i className="mt-1 block h-2 w-1/2 rounded-sm bg-[#7262ff]/60" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+  if (theme !== 'system') return page(theme === 'dark')
+  return (
+    <div className="relative h-full w-full">
+      {page(false)}
+      <div className="absolute inset-0" style={{ clipPath: 'polygon(55% 0, 100% 0, 100% 100%, 45% 100%)' }}>{page(true)}</div>
+    </div>
+  )
+}
+
+/** Search every time zone; each shows the time there now. */
+function ZonePicker({ value, hour12, onChange }: { value: string | null; hour12: boolean; onChange: (zone: string | null) => void }) {
+  const [q, setQ] = useState('')
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase().replaceAll(' ', '_')
+    const all = ['UTC', ...ZONES.filter((z) => z !== 'UTC')]
+    return (needle ? all.filter((z) => z.toLowerCase().includes(needle)) : all).slice(0, 60)
+  }, [q])
+  const row = (zone: string | null, label: string, sub: string) => {
+    const on = value === zone
+    return (
+      <button key={zone ?? 'browser'} type="button" aria-pressed={on} onClick={() => onChange(zone)} className={cn('flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-secondary', on && 'bg-primary/10 text-primary')}>
+        <span className="truncate">{label}</span>
+        <span className={cn('num shrink-0 text-[11.5px]', on ? 'text-primary' : 'text-faint')}>{sub}</span>
+      </button>
+    )
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <label className="relative block border-b">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-faint" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a city or zone" aria-label="Find a time zone" className="h-10 rounded-none border-0 bg-transparent pl-8 text-[13px] shadow-none focus-visible:ring-0" />
+      </label>
+      <div className="grid max-h-56 gap-0.5 overflow-y-auto p-1.5">
+        {!q && row(null, `This browser’s zone (${browserZone.replaceAll('_', ' ')})`, zoneNow(browserZone, hour12))}
+        {/* A zone saved in another browser may go by an older name here (Asia/Kathmandu, Asia/Katmandu). */}
+        {!q && value && !ZONES.includes(value) && value !== 'UTC' && row(value, value.replaceAll('_', ' '), zoneNow(value, hour12))}
+        {shown.map((z) => row(z, z.replaceAll('_', ' ').replaceAll('/', ' / '), zoneNow(z, hour12)))}
+        {!shown.length && <p className="px-2.5 py-3 text-[12.5px] text-muted-foreground">No zone matches “{q}”.</p>}
+      </div>
+    </div>
+  )
+}
+
+/** The time now, as the console will show it. */
+function LiveClock({ zone, hour12 }: { zone: string; hour12: boolean }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <div className="grid gap-1 rounded-xl border bg-card px-5 py-3 text-right">
+      <span className="num text-[28px] leading-none font-medium tracking-tight">{formatTime(now, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+      <span className="text-[11.5px] text-muted-foreground">{zone.replaceAll('_', ' ')} · {hour12 ? '12-hour' : '24-hour'} clock</span>
     </div>
   )
 }
