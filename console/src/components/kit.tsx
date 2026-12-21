@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowDown, ArrowUp, Check, Copy, Inbox, Plus, X } from '@/components/icons'
-import { type ReactNode, useMemo, useState } from 'react'
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -19,18 +19,35 @@ export function Panel({ title, actions, children, className, bodyClassName }: { 
 }
 
 /** A compact figure for a header strip: label above, monospace value below. */
+// Set by a StatStrip whose figures are still loading: its Stats show placeholders, never a misleading 0.
+const StatsLoading = createContext(false)
+
 export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: 'error' | 'warn' | 'ok'; hint?: ReactNode }) {
+  const loading = useContext(StatsLoading)
   return (
     <div className="min-w-0 px-4 py-2.5">
       <div className="truncate text-[11.5px] text-muted-foreground">{label}</div>
-      <div className={cn('num mt-0.5 truncate text-[17px] font-medium', tone === 'error' && 'text-error', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
-      {hint && <div className="mt-0.5 truncate text-[11px] text-faint">{hint}</div>}
+      {loading ? (
+        <div className="grid gap-1.5 pt-1.5 pb-0.5" aria-busy aria-label={`${label}: loading`}>
+          <div className="placeholder h-4 w-20 rounded-md" />
+          <div className="placeholder h-2 w-14 rounded-full" />
+        </div>
+      ) : (
+        <>
+          <div className={cn('num mt-0.5 truncate text-[17px] font-medium', tone === 'error' && 'text-error', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+          {hint && <div className="mt-0.5 truncate text-[11px] text-faint">{hint}</div>}
+        </>
+      )}
     </div>
   )
 }
 
-export function StatStrip({ children }: { children: ReactNode }) {
-  return <div className="grid grid-flow-col divide-x rounded-md border bg-card [grid-auto-columns:minmax(0,1fr)]">{children}</div>
+export function StatStrip({ children, loading = false }: { children: ReactNode; loading?: boolean }) {
+  return (
+    <StatsLoading.Provider value={loading}>
+      <div className="grid grid-flow-col divide-x rounded-md border bg-card [grid-auto-columns:minmax(0,1fr)]">{children}</div>
+    </StatsLoading.Provider>
+  )
 }
 
 export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
@@ -62,9 +79,9 @@ export function Loading({ rows = 6 }: { rows?: number }) {
     <div className="flex flex-col p-2" aria-busy aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex h-8 items-center gap-4 px-2" style={{ opacity: 1 - i * (0.6 / rows) }}>
-          <div className="shimmer h-2.5 rounded-full" style={{ width: `${WIDTHS[i % WIDTHS.length]! * 0.45}%` }} />
-          <div className="ml-auto shimmer h-2.5 w-14 rounded-full" />
-          <div className="shimmer h-2.5 w-10 rounded-full" />
+          <div className="placeholder h-2.5 rounded-full" style={{ width: `${WIDTHS[i % WIDTHS.length]! * 0.45}%` }} />
+          <div className="ml-auto placeholder h-2.5 w-14 rounded-full" />
+          <div className="placeholder h-2.5 w-10 rounded-full" />
         </div>
       ))}
     </div>
@@ -83,10 +100,10 @@ export function ChartSkeleton({ height = 180 }: { height?: number }) {
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="absolute inset-x-1 top-6 bottom-5 h-[calc(100%-44px)] w-[calc(100%-8px)]" aria-hidden>
         <path d="M0 30 C 10 28, 15 18, 25 22 S 40 12, 50 20 S 65 26, 75 14 S 90 18, 100 10" fill="none" stroke="var(--muted)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="shimmer absolute inset-x-1 top-6 bottom-5 rounded-md opacity-40" />
+      <div className="placeholder absolute inset-x-1 top-6 bottom-5 rounded-md opacity-40" />
       <div className="absolute inset-x-1 bottom-0 flex justify-between">
         {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} className="shimmer h-2 w-9 rounded-full" />
+          <div key={i} className="placeholder h-2 w-9 rounded-full" />
         ))}
       </div>
     </div>

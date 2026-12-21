@@ -214,22 +214,23 @@
 }
 
 /*
-  Loading placeholders: a soft highlight sweeping across, the same speed everywhere, so a page that is
+  Loading placeholders (.placeholder; shadcn's .shimmer is a different thing, for text): a soft highlight sweeping across, the same speed everywhere, so a page that is
   filling in reads as one surface rather than many blinking boxes. Still, for those who ask for less motion.
 */
-.shimmer {
-  background-color: var(--muted);
-  background-image: linear-gradient(100deg, transparent 20%, color-mix(in oklab, var(--foreground) 7%, transparent) 50%, transparent 80%);
+.placeholder {
+  /* Tints of the text colour, so placeholders show on any surface in either theme. */
+  background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+  background-image: linear-gradient(100deg, transparent 20%, color-mix(in oklab, var(--foreground) 9%, transparent) 50%, transparent 80%);
   background-size: 200% 100%;
   background-repeat: no-repeat;
-  animation: shimmer 1.6s ease-in-out infinite;
+  animation: placeholder-sweep 1.6s ease-in-out infinite;
   /* Every placeholder on the page sweeps in step, as if one light passes over them all. */
   background-attachment: fixed;
 }
-@keyframes shimmer {
+@keyframes placeholder-sweep {
   from { background-position: 150% 0; }
   to { background-position: -50% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shimmer { animation: none; background-image: none; }
+  .placeholder { animation: none; background-image: none; }
 }

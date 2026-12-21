@@ -63,7 +63,7 @@ export function ServicePage() {
       </PageBar>
       <div className="flex flex-col gap-3 p-4">
         <ErrorBox error={detail.error} />
-        <StatStrip>
+        <StatStrip loading={detail.isLoading}>
           <Stat label="Throughput" value={rate(totalCalls / ((range.to - range.from) / 1000))} hint={`${compact(totalCalls)} requests`} />
           <Stat label="Error rate" value={percent(totalCalls ? totalErrors / totalCalls : 0)} tone={totalCalls && totalErrors / totalCalls >= 0.05 ? 'error' : undefined} hint={`${compact(totalErrors)} errors`} />
           <Stat label="p50" value={duration(last('p50_ms'))} hint="average over the range" />

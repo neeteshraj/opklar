@@ -117,7 +117,7 @@ export function TracesPage() {
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
           <ErrorBox error={result.error} />
-          <StatStrip>
+          <StatStrip loading={result.isLoading}>
             <Stat label={search.all ? 'Spans' : 'Traces'} value={compact(result.data?.total)} />
             <Stat label="Errors" value={compact(result.data?.errors)} tone={result.data?.errors ? 'error' : undefined} hint={result.data?.total ? percent(result.data.errors / result.data.total) : undefined} />
             <Stat label="p50" value={duration(result.data?.p50_ms)} />

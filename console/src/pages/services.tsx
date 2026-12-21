@@ -36,14 +36,14 @@ export function ServicesPage() {
       </PageBar>
       <div className="flex flex-col gap-3 p-4">
         <ErrorBox error={error} />
-        <StatStrip>
+        <StatStrip loading={isLoading}>
           <Stat label="Services" value={all.length} />
           <Stat label="Requests" value={compact(calls)} hint={rate(calls / ((range.to - range.from) / 1000))} />
           <Stat label="Error rate" value={percent(calls ? errors / calls : 0)} tone={calls && errors / calls >= 0.05 ? 'error' : calls && errors / calls >= 0.01 ? 'warn' : undefined} hint={`${compact(errors)} failed`} />
           <Stat label="Slowest p99" value={slowest ? duration(slowest.p99_ms) : '–'} hint={slowest?.service} />
         </StatStrip>
         <Panel
-          title={`${rows.length} service${rows.length === 1 ? '' : 's'}`}
+          title={isLoading ? 'Services' : `${rows.length} service${rows.length === 1 ? '' : 's'}`}
           actions={
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />

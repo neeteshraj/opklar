@@ -53,7 +53,7 @@ export function ExternalApisPage() {
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={error} />
-        <StatStrip>
+        <StatStrip loading={isLoading}>
           <Stat label={show === 'internal' ? 'Services called' : 'APIs called'} value={rows.length} />
           <Stat label="Calls" value={compact(calls)} hint={`${perMinute(rows.reduce((n, h) => n + h.per_minute, 0))}`} />
           <Stat label="Failed" value={percent(calls ? errors / calls : 0)} tone={errors / Math.max(1, calls) >= 0.05 ? 'error' : errors ? 'warn' : undefined} hint={`${compact(errors)} calls`} />
