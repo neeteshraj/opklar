@@ -2,6 +2,7 @@ import { log } from '../../../shared/runtime.ts'
 import { BaseService } from '../../lib/core.ts'
 import { fail } from '../../lib/http.ts'
 import { RETENTION_DEFAULTS, type Retention, setRetentionCache } from '../../lib/retention.ts'
+import { SECURITY_DEFAULTS, type Security, setSecurityCache } from '../../lib/security.ts'
 import { Service } from '../../../shared/di.ts'
 import { ServerRepository, TABLES, ttlFor } from './repository.ts'
 
@@ -38,9 +39,36 @@ export class ServerService extends BaseService<ServerRepository> {
     return this.view(userId)
   }
 
-  /** Keeps this replica's copy of the retention current, for the window limits. Returns a stop function. */
+  /** Whether this user owns the server: its first account. */
+  async isOwner(userId: string | undefined) {
+    return !!userId && userId === (await this.repo.owner())
+  }
+
+  async security(): Promise<Security> {
+    return { ...SECURITY_DEFAULTS, ...(await this.repo.security()) }
+  }
+
+  async viewSecurity(userId: string | undefined) {
+    const [settings, owner] = await Promise.all([this.security(), this.repo.owner()])
+    return { ...settings, can_edit: !!userId && userId === owner }
+  }
+
+  /** Audit and sign-out settings: the owner's alone, like retention, since they cover every project. */
+  async updateSecurity(userId: string | undefined, next: Security) {
+    if (!userId || userId !== (await this.repo.owner())) throw fail(403, "only this server's owner (its first account) can change security settings")
+    await this.repo.saveSecurity(next)
+    setSecurityCache(next)
+    log.info(next, 'security settings changed')
+    return this.viewSecurity(userId)
+  }
+
+  /** Keeps this replica's copy of retention and security settings current. Returns a stop function. */
   startRefresh(seconds = 60) {
-    const load = () => this.current().then((s) => setRetentionCache(s.retention), (err: Error) => log.warn({ err: err.message }, 'could not read retention'))
+    const load = () =>
+      Promise.all([
+        this.current().then((s) => setRetentionCache(s.retention)),
+        this.security().then(setSecurityCache),
+      ]).catch((err: Error) => log.warn({ err: err.message }, 'could not read server settings'))
     void load()
     const timer = setInterval(load, seconds * 1000)
     timer.unref()

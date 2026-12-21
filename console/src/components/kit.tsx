@@ -329,3 +329,11 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     </Button>
   )
 }
+
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-60', on ? 'bg-primary' : 'bg-muted-foreground/30')}>
+      <i className={cn('absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform', on && 'translate-x-4')} />
+    </button>
+  )
+}

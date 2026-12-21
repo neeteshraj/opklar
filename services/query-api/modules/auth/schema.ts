@@ -48,6 +48,7 @@ export const SCOPES = {
   'members:manage': 'Invite and remove members, and change their roles',
   'roles:manage': 'Create roles and change what they allow',
   'project:manage': 'Rename the project',
+  'audit:read': 'Read the audit trail: who did what in the project, and when',
 } as const
 export type Scope = keyof typeof SCOPES
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[]

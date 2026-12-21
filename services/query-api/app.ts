@@ -2,14 +2,17 @@
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, LogController } from 'fastify'
 import type { Redis } from 'ioredis'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { sep } from 'node:path'
 import { log } from '../shared/runtime.ts'
-import type { Db } from './lib/clickhouse.ts'
+import { chTime, type Db } from './lib/clickhouse.ts'
 import { fail } from './lib/http.ts'
+import { Auditor, audited } from './lib/audit.ts'
 import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
+import { AuditController } from './modules/audit/controller.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -62,6 +65,7 @@ const CONTROLLERS = [
   LlmController,
   ExternalController,
   InfraController,
+  AuditController,
 ]
 
 declare module 'fastify' {
@@ -70,6 +74,10 @@ declare module 'fastify' {
     project: string
     /** The signed-in user's id, when the request came with a session rather than an API key. */
     user: string
+    /** The signed-in user's address, for the audit trail. */
+    userEmail: string
+    /** The API key's id (as Settings lists it), when the request came with one. */
+    keyId: string
   }
 }
 
@@ -119,6 +127,8 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   })
   app.decorateRequest('project', '')
   app.decorateRequest('user', '')
+  app.decorateRequest('userEmail', '')
+  app.decorateRequest('keyId', '')
   // Every answer: never sniffed, never framed, never cached when it carries account data.
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
@@ -134,6 +144,33 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
 
   await serveConsole(app, config.consoleDir)
   if (config.corsOrigin) allowOrigin(app, config.corsOrigin)
+
+  // The audit trail: every change, sign-in and refusal (and reads, when the server records them).
+  const auditor = new Auditor(clickhouse)
+  app.addHook('onResponse', async (req, reply) => {
+    // Requests for no route at all (scanners, typos) are noise, not actions.
+    const route = req.routeOptions.url
+    if (!route || !audited(req.method, route)) return
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : {}
+    const status = reply.statusCode
+    const params = (req.params ?? {}) as Record<string, string>
+    auditor.record({
+      project_id: req.project || params.project || '',
+      at: chTime(Date.now()),
+      actor_kind: req.user ? 'user' : req.keyId ? 'api_key' : 'anonymous',
+      actor_id: req.user || req.keyId || '',
+      // Who tried, for sign-in and sign-up: the address they gave (never the password).
+      actor_email: req.userEmail || (typeof body.email === 'string' ? body.email.slice(0, 254) : ''),
+      action: `${req.method} ${route}`,
+      target: Object.keys(params).length ? JSON.stringify(params) : '',
+      fields: Object.keys(body).slice(0, 30),
+      status,
+      outcome: status < 400 ? 'ok' : status === 401 || status === 403 ? 'denied' : 'failed',
+      ip: req.ip,
+      user_agent: (req.headers['user-agent'] ?? '').slice(0, 300),
+    })
+  })
+  app.addHook('onClose', async () => auditor.close())
 
   const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth)
   const auth = container.get(AuthService)
@@ -156,6 +193,8 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
         })
         if (!project) throw fail(401, 'missing or unknown x-api-key')
         req.project = project
+        // The key's id, as Settings lists it: who acted, for the audit trail.
+        req.keyId = createHash('sha256').update(key).digest('hex').slice(0, 12)
         return
       }
       const identity = await auth.identify(sessionToken(req, auth.cookieName))
@@ -163,6 +202,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       // A cookie rides along on any request to this host: changes must come from the console itself (CSRF).
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
       req.user = identity.user.id
+      req.userEmail = identity.user.email
       const wanted = req.headers['x-oriel-project']?.toString()
       if (wanted) {
         await auth.assertMember(wanted, identity.user.id)

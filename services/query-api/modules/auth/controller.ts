@@ -33,6 +33,7 @@ export class AuthController extends BaseController<AuthService> {
   @Post('/signin')
   async signin(req: FastifyRequest, reply: FastifyReply) {
     const { token, user } = await this.service.signin(this.parse(signinBody, req.body), req.ip, req.headers['user-agent'] ?? '')
+    actedAs(req, user)
     reply.header('set-cookie', this.service.cookie(token))
     return { user, projects: await this.service.projects(user.id) }
   }
@@ -40,7 +41,10 @@ export class AuthController extends BaseController<AuthService> {
   @Post('/signout', { status: 204 })
   async signout(req: FastifyRequest, reply: FastifyReply) {
     const identity = await this.service.identify(sessionToken(req, this.service.cookieName))
-    if (identity) await this.service.signout(identity)
+    if (identity) {
+      actedAs(req, identity.user)
+      await this.service.signout(identity)
+    }
     reply.header('set-cookie', this.service.cookie(null))
   }
 
@@ -139,6 +143,7 @@ export class AuthController extends BaseController<AuthService> {
   private async signedIn(req: FastifyRequest): Promise<Identity> {
     const identity = await this.service.identify(sessionToken(req, this.service.cookieName))
     if (!identity) throw fail(401, 'not signed in')
+    actedAs(req, identity.user)
     return identity
   }
 }
@@ -243,4 +248,10 @@ export class ProjectController extends BaseController<AuthService> {
     if (!req.user) throw fail(403, 'API keys cannot manage projects or keys; sign in to the console')
     return req.user
   }
+}
+
+/** Who the audit trail names for this request: these routes sit outside the API's own sign-in check. */
+function actedAs(req: FastifyRequest, user: { id: string; email: string }) {
+  req.user = user.id
+  req.userEmail = user.email
 }

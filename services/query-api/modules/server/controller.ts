@@ -15,6 +15,14 @@ const retentionBody = z
     message: 'must be shorter than every retention, or data is deleted before it moves',
   })
 
+const securityBody = z.strictObject({
+  audit_reads: z.boolean(),
+  // At least 15 minutes: a browser's last use is noted to the nearest five.
+  idle_minutes: z.number().int().min(15).max(1440).nullable(),
+  // At most a week, the longest a sign-in cookie lives.
+  session_hours: z.number().int().min(1).max(168),
+})
+
 /** Server-wide settings: how long each kind of data is kept, and when it moves to object storage. */
 @Controller('/v1/server', ServerService)
 export class ServerController extends BaseController<ServerService> {
@@ -27,5 +35,15 @@ export class ServerController extends BaseController<ServerService> {
   @Put('/retention', { scope: false })
   update(req: FastifyRequest) {
     return this.service.update(req.user || undefined, this.parse(retentionBody, req.body))
+  }
+
+  @Get('/security')
+  security(req: FastifyRequest) {
+    return this.service.viewSecurity(req.user || undefined)
+  }
+
+  @Put('/security', { scope: false })
+  updateSecurity(req: FastifyRequest) {
+    return this.service.updateSecurity(req.user || undefined, this.parse(securityBody, req.body))
   }
 }

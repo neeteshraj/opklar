@@ -131,7 +131,7 @@ export function RetentionSettings() {
   )
 }
 
-function Step({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+export function Step({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={cn('inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:cursor-default', on ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground enabled:hover:border-primary/40 enabled:hover:text-foreground')}>
       {children}

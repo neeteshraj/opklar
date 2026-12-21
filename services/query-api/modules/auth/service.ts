@@ -5,6 +5,7 @@
 // Sign-in: one answer and about one duration for a wrong password, an unknown email and a locked account,
 // so nobody can learn which addresses have accounts; failures per address and attempts per IP are limited.
 // API keys: 24 random bytes, shown once; only their SHA-256 is stored, as with every other key.
+import { expired } from '../../lib/security.ts'
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../../shared/validation.ts'
@@ -143,6 +144,11 @@ export class AuthService {
     if (!token || token.length > 100) return null
     const digest = sha256(token)
     const session = await this.repo.session(digest)
+    // Automatic logoff: a sign-in unused past the server's idle limit, or older than its lifetime, is over.
+    if (session && expired(session)) {
+      await this.repo.deleteSession(digest, session.user)
+      return null
+    }
     const user = session ? await this.repo.user(session.user) : null
     // When it was last used, to the nearest five minutes: enough to tell devices apart, without a write per request.
     if (session && user && Date.now() - Date.parse(session.last_seen ?? session.created_at) > 5 * 60_000) void this.repo.touchSession(digest, new Date().toISOString()).catch(() => {})
@@ -173,6 +179,7 @@ export class AuthService {
   async sessions(identity: Identity) {
     const all = await this.repo.sessions(identity.user.id)
     return all
+      .filter((s) => !expired(s))
       .map((s) => ({ id: s.digest.slice(0, 16), created_at: s.created_at, last_seen: s.last_seen ?? s.created_at, user_agent: s.user_agent ?? '', current: s.digest === identity.digest }))
       .sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen.localeCompare(a.last_seen))
   }

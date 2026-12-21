@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis'
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import type { Retention } from '../../lib/retention.ts'
+import type { Security } from '../../lib/security.ts'
 import { Repository } from '../../../shared/di.ts'
 
 /** The tables each kind of data lives in, and the column its age is read from. */
@@ -40,6 +41,14 @@ export class ServerRepository extends BaseRepository {
   }
   saveSettings(s: { retention: Retention; cold_after: number | null }) {
     return this.redis.set('server:retention', JSON.stringify(s))
+  }
+
+  async security(): Promise<Partial<Security>> {
+    const raw = await this.redis.get('server:security')
+    return raw ? JSON.parse(raw) : {}
+  }
+  saveSecurity(s: Security) {
+    return this.redis.set('server:security', JSON.stringify(s))
   }
 
   /** The first account on the server: recorded at sign-up, or found once for servers older than that. */

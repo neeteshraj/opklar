@@ -392,3 +392,28 @@ ALTER TABLE oriel.logs ADD COLUMN IF NOT EXISTS enduser_id String MATERIALIZED c
 ALTER TABLE oriel.logs ADD INDEX IF NOT EXISTS enduser_bloom enduser_id TYPE bloom_filter(0.01) GRANULARITY 1;
 ALTER TABLE oriel.raw_events ADD INDEX IF NOT EXISTS user_bloom user_id TYPE bloom_filter(0.01) GRANULARITY 1;
 ALTER TABLE oriel.raw_events ADD INDEX IF NOT EXISTS anonymous_bloom anonymous_id TYPE bloom_filter(0.01) GRANULARITY 1;
+
+-- ---------- The audit trail: who did what, when, from where, and whether it was allowed ----------
+
+-- Every change, sign-in and refusal (and reads of data, when the server records them). Bodies are never kept,
+-- only the names of the fields a change set. Oriel has no way to change or delete entries; they age out after
+-- about 13 months, longer than the year HIPAA and SOC 2 reviews look back over.
+CREATE TABLE IF NOT EXISTS oriel.audit_log
+(
+    project_id  LowCardinality(String),
+    at          DateTime64(3, 'UTC'),
+    actor_kind  LowCardinality(String),
+    actor_id    String,
+    actor_email String,
+    action      LowCardinality(String),
+    target      String,
+    fields      Array(LowCardinality(String)),
+    status      UInt16,
+    outcome     LowCardinality(String),
+    ip          String,
+    user_agent  String CODEC(ZSTD)
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(at)
+ORDER BY (project_id, at)
+TTL toDateTime(at) + INTERVAL 400 DAY;

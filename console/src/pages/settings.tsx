@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces, Server } from '@/components/icons'
+import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces, Server, ScrollText } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip, Loading } from '@/components/kit'
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { SourceMaps } from '@/components/source-maps'
 import { Avatar } from '@/components/avatar'
 import { RetentionSettings } from '@/components/retention'
+import { AuditLog, SecuritySettings } from '@/components/audit'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
@@ -26,7 +27,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'retention' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'audit' | 'retention' | 'security' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -37,11 +38,15 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
       { id: 'members', label: 'Members', icon: Users },
       { id: 'roles', label: 'Roles and access', icon: ShieldCheck },
       { id: 'sourcemaps', label: 'Source maps', icon: Braces },
+      { id: 'audit', label: 'Audit log', icon: ScrollText },
     ],
   },
   {
     group: 'This server',
-    items: [{ id: 'retention', label: 'Data retention', icon: Server }],
+    items: [
+      { id: 'retention', label: 'Data retention', icon: Server },
+      { id: 'security', label: 'Security', icon: ShieldCheck },
+    ],
   },
   {
     group: 'You',
@@ -58,6 +63,8 @@ const HEADINGS: Record<Section, [string, string]> = {
   members: ['Members', 'Everyone here reads everything in the project; their role says what else they may change.'],
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
   sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
+  audit: ['Audit log', 'Who changed what, who signed in, and what was refused: the record HIPAA and SOC 2 reviews ask for.'],
+  security: ['Security', 'What the audit trail records, and when sign-ins end on their own. These apply to every project on this server.'],
   retention: ['Data retention', 'How long this server keeps each kind of data, for every project on it, and when older data moves to object storage.'],
   account: ['Account', 'You, as you sign in, wherever you are signed in.'],
   projects: ['Your projects', 'Each project keeps its own data, keys, dashboards, alerts and team.'],
@@ -128,7 +135,9 @@ export function SettingsPage() {
           {section === 'members' && project && !self && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
           {section === 'roles' && project && !self && <Roles projectId={project.id} editable={canRoles} />}
           {section === 'sourcemaps' && <SourceMaps />}
+          {section === 'audit' && <AuditSection />}
           {section === 'retention' && <RetentionSettings />}
+          {section === 'security' && <SecuritySettings />}
           {section === 'account' && <AccountSection />}
           {section === 'projects' && <Projects />}
         </section>
@@ -882,3 +891,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 
 
+
+/** The trail of this project; the server's owner can also switch to sign-ins and server settings. */
+function AuditSection() {
+  const owner = useApi<{ can_edit: boolean }>('/v1/server/security').data?.can_edit ?? false
+  return <AuditLog owner={owner} />
+}
