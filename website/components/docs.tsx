@@ -529,6 +529,33 @@ docker run -d --restart unless-stopped --name oriel-probe \\
     ),
   },
   {
+    slug: 'deployments',
+    group: 'Using Oriel',
+    title: 'Deployments',
+    lead: 'Every deploy, and whether it made things better or worse: its first half hour against the half hour before.',
+    body: (
+      <>
+        <p>
+          Systems, Deployments lists each deploy with its error rate and p95 latency before and after, judged <strong>worse</strong> (errors at least 1.5× and a point higher, or p95 at least 25% and 50 ms slower), <strong>better</strong>, <strong>no change</strong>, <strong>too little traffic</strong> to say, or <strong>watching</strong> during its first half hour.
+        </p>
+        <H2 id="detected">Found on their own</H2>
+        <p>
+          A deploy is found when a service reports a new <code>service.version</code> in its traces: set it as a resource attribute, as every OpenTelemetry SDK allows.
+        </p>
+        <Code lang="env">{`OTEL_RESOURCE_ATTRIBUTES=service.version=2026.12.21-3f9c2a1`}</Code>
+        <H2 id="ci">Told by CI</H2>
+        <p>Report a deploy from your pipeline, with a query key, to add its commit, a link and the environment, and to place it at the moment it shipped:</p>
+        <Code lang="sh">{`
+curl -X POST ${CONSOLE}/v1/deployments \
+  -H "x-api-key: $ORIEL_QUERY_KEY" -H 'content-type: application/json' \
+  -d '{"service":"checkout","version":"'$VERSION'","commit_sha":"'$GIT_SHA'",
+       "environment":"production","url":"https://github.com/acme/shop/commit/'$GIT_SHA'"}'
+`}</Code>
+        <p>A service&apos;s Versions tab compares the releases it is running side by side, for canaries.</p>
+      </>
+    ),
+  },
+  {
     slug: 'session-replay',
     group: 'Using Oriel',
     title: 'Session replay',

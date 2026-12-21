@@ -19,6 +19,7 @@ import { PublicStatusController, StatusPageController } from './modules/status/c
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
 import { VitalsController } from './modules/vitals/controller.ts'
+import { DeploymentController } from './modules/deployments/controller.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -76,6 +77,7 @@ const CONTROLLERS = [
   StatusPageController,
   ReplayController,
   VitalsController,
+  DeploymentController,
 ]
 
 declare module 'fastify' {

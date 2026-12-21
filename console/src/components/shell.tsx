@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Activity, Bot, Users, UserRound, Globe, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Play, Repeat2, Rows3, ScrollText, Server, SlidersHorizontal, Sun, Target, Waypoints, Zap } from '@/components/icons'
+import { Activity, Bot, Users, UserRound, Globe, GitBranch, Ship, Gauge, BellRing, Bug, Check, ChevronsUpDown, FolderKanban, Settings, Filter, Inbox, LayoutDashboard, LayoutGrid, LineChart, LogOut, type LucideIcon, Monitor, Moon, Network, Play, Repeat2, Rows3, ScrollText, Server, SlidersHorizontal, Sun, Target, Waypoints, Zap } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette, PaletteButton } from '@/components/palette'
 import { toast } from 'sonner'
@@ -40,6 +40,7 @@ const AREAS: Area[] = [
       { to: '/service-map', label: 'Service map', icon: Network },
       { to: '/infrastructure', label: 'Infrastructure', icon: Ship },
       { to: '/external', label: 'External APIs', icon: Globe },
+      { to: '/deployments', label: 'Deployments', icon: GitBranch },
     ],
   },
   {

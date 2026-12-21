@@ -516,3 +516,21 @@ ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_target Array(Stri
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_text Array(String);
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_url Array(String);
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_at Array(DateTime64(3, 'UTC'));
+
+-- Deployments reported by CI: a service's version, when, and where it came from. Deploys are also found from the
+-- versions spans report; a reported one adds its commit, link and environment.
+CREATE TABLE IF NOT EXISTS oriel.deployments
+(
+    project_id  LowCardinality(String),
+    service     LowCardinality(String),
+    version     String,
+    at          DateTime64(3, 'UTC'),
+    environment LowCardinality(String),
+    commit_sha  String,
+    url         String,
+    description String,
+    reported_at DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(reported_at)
+ORDER BY (project_id, service, version)
+TTL toDateTime(at) + INTERVAL 400 DAY;
