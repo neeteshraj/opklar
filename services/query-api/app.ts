@@ -64,7 +64,7 @@ export type AppConfig = {
   /** The built console (console/dist); not served when missing. */
   consoleDir: string
   /** Fastify's trustProxy: which forwarded headers to believe for the client's address and scheme. */
-  trustProxy: boolean | number | string
+  trustProxy: boolean | string
   /** Local console development only: an origin allowed to call this API from the browser. */
   corsOrigin?: string
   /** How often alert rules are evaluated. */

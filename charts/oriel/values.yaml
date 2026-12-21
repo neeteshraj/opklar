@@ -58,8 +58,9 @@ queryApi:
   # Where people send telemetry, shown in the console's setup instructions.
   ingestUrl: ""
   grpcUrl: ""
-  # Behind an ingress or load balancer: "true", a hop count, or its addresses (Fastify's trustProxy).
-  trustProxy: "1"
+  # Which proxies to believe for the client's address and scheme (https, needed for sign-in): "true", or
+  # addresses and ranges (Fastify's trustProxy). The default trusts an in-cluster ingress on private addresses.
+  trustProxy: "loopback,linklocal,uniquelocal"
   # The sender of alert emails.
   alertEmailFrom: "Oriel alerts <alerts@example.com>"
   resources:

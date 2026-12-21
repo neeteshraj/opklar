@@ -15,8 +15,9 @@ const app = await createApp({
   authenticate: createAuthenticator(redis, 'query'),
   config: {
     consoleDir: process.env.CONSOLE_DIR ?? fromRoot('console/dist'),
-    // Behind a load balancer: true, a hop count, or its addresses, so client IPs and the scheme are right.
-    trustProxy: process.env.TRUST_PROXY === 'true' ? true : /^\d+$/.test(process.env.TRUST_PROXY ?? '') ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY || false,
+    // Behind a load balancer: true, or its addresses, so client IPs and the scheme are right. Fastify ignores a
+    // hop count (it cannot check the peer), so a number here would quietly trust nothing.
+    trustProxy: process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY || false,
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
     notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },
