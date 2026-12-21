@@ -49,7 +49,7 @@ function notice(n: PublicNotice, open: boolean) {
   const window = n.kind === 'maintenance' && n.starts_at && n.ends_at ? `<p class="window">${esc(when(n.starts_at))} to ${esc(when(n.ends_at))}</p>` : ''
   const affects = n.components.length ? `<p class="affects">Affects ${n.components.map(esc).join(', ')}</p>` : ''
   const tone = n.kind === 'maintenance' ? 'maint' : n.status === 'resolved' ? 'done' : n.impact === 'major' ? 'bad' : 'some'
-  const tag = n.kind === 'maintenance' ? n.status : (LABEL[n.status] ?? n.status)
+  const tag = n.kind === 'maintenance' ? n.status.charAt(0).toUpperCase() + n.status.slice(1) : (LABEL[n.status] ?? n.status)
   return `<details class="notice ${tone}"${open ? ' open' : ''}><summary><span class="tag">${esc(tag)}</span><strong>${esc(n.title)}</strong></summary>${window}${affects}<ol>${updates}</ol></details>`
 }
 
