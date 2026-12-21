@@ -67,13 +67,15 @@ export function toLogRows(projectId: string, request: ExportLogsRequest, now = B
   const rows: LogRow[] = []
   for (const rl of request.resourceLogs ?? []) {
     const resource = flatten(rl.resource?.attributes)
-    const service = resource['service.name'] || 'unknown_service'
+    const named = resource['service.name']
     for (const sl of rl.scopeLogs ?? []) {
       for (const r of sl.logRecords ?? []) {
         const observed = BigInt(r.observedTimeUnixNano || 0) || now
         const time = BigInt(r.timeUnixNano || 0) || observed
         const severity = numberOf(r.severityNumber)
         const attributes = flatten(r.attributes)
+        // The collector's k8s_events receiver names no service: its records are the cluster's own.
+        const service = named || (attributes['k8s.event.reason'] ? 'kubernetes' : 'unknown_service')
         const row = {
           project_id: projectId,
           timestamp: nanoTime(time),

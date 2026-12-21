@@ -41,3 +41,10 @@ test('every record becomes a row: trace context kept, bodies made text, content 
   assert.equal(resent[0]!.id, error!.id)
   assert.notEqual(resent[1]!.id, info!.id)
 })
+
+test('records with no service.name: Kubernetes events go under kubernetes, anything else under unknown_service', () => {
+  const record = (attributes: { key: string; value: { stringValue: string } }[]) => ({ resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: 'x' }, attributes }] }] }] })
+  const [event] = toLogRows('p', record([{ key: 'k8s.event.reason', value: { stringValue: 'BackOff' } }]))
+  const [plain] = toLogRows('p', record([]))
+  assert.deepEqual([event!.service, plain!.service], ['kubernetes', 'unknown_service'])
+})
