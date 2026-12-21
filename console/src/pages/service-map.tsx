@@ -12,6 +12,7 @@ import { type MapNode, type NodeKind, type Protocol, type ServiceMap, type Servi
 import { compact, duration, percent, rate } from '@/lib/format'
 import { useProjectId } from '@/lib/session'
 import { iso } from '@/lib/time'
+import { dotsFor, type Zone, zoneOf } from '@/lib/health'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -306,6 +307,13 @@ function Legend({ kinds, protocols }: { kinds: NodeKind[]; protocols: Protocol[]
         </span>
       ))}
       {protocols.length > 0 && <span className="text-foreground/20">|</span>}
+      {(['ok', 'warn', 'bad'] as const).map((z) => (
+        <span key={z} className="inline-flex items-center gap-1.5">
+          <span className="h-[3px] w-3 rounded-full" style={{ background: ZONE_COLOR[z] }} />
+          {ZONE_LABEL[z]}
+        </span>
+      ))}
+      <span className="text-foreground/20">|</span>
       {kinds.map((k) => {
         const { icon: Icon, color, label } = KINDS[k]
         return (
@@ -336,8 +344,9 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   const { icon: Icon, color, label } = KINDS[n.kind]
   // Services by their own entry spans; what sends none by the calls made to it.
   const stats = s ? { perSecond: s.rate_per_second, errorRate: s.error_rate, p95: s.p95_ms } : inbound ? { perSecond: inbound.calls / Math.max(1, data.seconds), errorRate: inbound.calls ? inbound.errors / inbound.calls : 0, p95: inbound.p95_ms } : null
-  const bad = stats && stats.errorRate >= 0.05
-  const warn = stats && stats.errorRate >= 0.01
+  const health = stats ? zoneOf(n.kind, stats) : null
+  const bad = health?.zone === 'bad'
+  const warn = health?.zone === 'warn'
   const clickable = n.kind !== 'queue'
   const where: ReactNode[] = []
   if (n.k8s?.namespaces.length) where.push(<span key="ns">ns {n.k8s.namespaces.join(', ')}</span>)
@@ -351,11 +360,11 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   return (
     <div
       className={cn(
-        'flex h-[78px] w-[236px] items-center gap-3 rounded-md border bg-card px-3 shadow-none',
+        'relative flex h-[78px] w-[236px] items-center gap-3 overflow-hidden rounded-md border bg-card px-3 shadow-none',
         clickable && 'cursor-pointer hover:border-primary/60',
         bad ? 'border-error/60' : warn ? 'border-warn/50' : n.kind === 'external' ? 'border-dashed' : '',
       )}
-      title={`${label}${n.tech ? `: ${n.tech}` : ''}${n.k8s?.nodes.length ? `\nKubernetes node${n.k8s.nodes.length > 1 ? 's' : ''}: ${n.k8s.nodes.join(', ')}` : ''}${n.k8s?.cluster ? `\nCluster: ${n.k8s.cluster}` : ''}`}
+      title={`${label}${n.tech ? `: ${n.tech}` : ''}${health ? `\n${ZONE_LABEL[health.zone]}${health.reasons.length ? `: ${health.reasons.join('; ')}` : ''}` : ''}${n.k8s?.nodes.length ? `\nKubernetes node${n.k8s.nodes.length > 1 ? 's' : ''}: ${n.k8s.nodes.join(', ')}` : ''}${n.k8s?.cluster ? `\nCluster: ${n.k8s.cluster}` : ''}`}
     >
       <Handle type="target" position={Position.Left} className="!size-1.5 !border-0 !bg-faint" />
       <span className="relative grid size-8 shrink-0 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${color} 14%, transparent)` }}>
@@ -377,26 +386,40 @@ function Card({ data }: NodeProps<Node<CardData>>) {
         {stats ? (
           <div className="num mt-1 flex gap-2.5 text-[11px] text-muted-foreground">
             <span>{rate(stats.perSecond)}</span>
-            <span className={bad ? 'text-error' : warn ? 'text-warn' : ''}>{percent(stats.errorRate)}</span>
-            <span>p95 {duration(stats.p95)}</span>
+            <span className={stats.errorRate >= 0.05 ? 'text-error' : stats.errorRate >= 0.01 ? 'text-warn' : ''}>{percent(stats.errorRate)}</span>
+            <span className={health?.reasons.some((r) => r.startsWith('p95')) ? (bad ? 'text-error' : 'text-warn') : ''}>p95 {duration(stats.p95)}</span>
           </div>
         ) : (
           <div className="mt-1 text-[11px] text-faint">no requests in</div>
         )}
       </div>
       <Handle type="source" position={Position.Right} className="!size-1.5 !border-0 !bg-faint" />
+      {health && <ZoneGauge zone={health.zone} />}
+    </div>
+  )
+}
+
+const ZONE_LABEL = { ok: 'Healthy', warn: 'Strained', bad: 'Failing' } as const
+const ZONE_COLOR = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--error)' } as const
+
+/** Green, yellow and red along the card's foot, the zone it is in lit. */
+function ZoneGauge({ zone }: { zone: Zone }) {
+  return (
+    <div className="absolute inset-x-0 bottom-0 grid h-[3px] grid-cols-3 gap-px" aria-label={ZONE_LABEL[zone]} role="img">
+      {(['ok', 'warn', 'bad'] as const).map((z) => (
+        <span key={z} style={{ background: ZONE_COLOR[z], opacity: z === zone ? 1 : 0.14 }} />
+      ))}
     </div>
   )
 }
 
 /**
- * Dots travelling the edge from caller to callee: which way requests go, and roughly how many (one dot for a
- * trickle, up to four for a busy call). Hidden for people who ask for reduced motion.
+ * Dots travelling the edge from caller to callee: which way requests go, and how many. Busier calls carry
+ * more dots, moving faster (see dotsFor). Hidden for people who ask for reduced motion.
  */
 function FlowDots({ path, perSecond, color }: { path: string; perSecond: number; color: string }) {
   if (perSecond <= 0) return null
-  const dots = Math.min(4, 1 + Math.floor(Math.log10(1 + perSecond * 10)))
-  const seconds = 2.4
+  const { dots, seconds } = dotsFor(perSecond)
   return (
     <g className="flow-dots" aria-hidden="true">
       {Array.from({ length: dots }, (_, i) => (

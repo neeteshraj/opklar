@@ -16,5 +16,6 @@ export default defineConfig({
       '/v1': { target: api, changeOrigin: true, configure: (proxy) => proxy.on('proxyReq', (req) => req.setHeader('origin', new URL(api).origin)) },
     },
   },
-  build: { outDir: 'dist', sourcemap: true, chunkSizeWarningLimit: 1200 },
+  // Fonts stay files: the query API's Content-Security-Policy allows fonts from 'self', not data: URIs.
+  build: { outDir: 'dist', sourcemap: true, chunkSizeWarningLimit: 1200, assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined) },
 })

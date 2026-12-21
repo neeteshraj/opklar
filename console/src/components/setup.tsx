@@ -31,7 +31,7 @@ export function Secret({ label, value }: { label: string; value: string }) {
 /** Commands or config to paste, with a copy button. */
 export function CodeBlock({ code }: { code: string }) {
   return (
-    <div className="relative rounded-md border bg-background">
+    <div className="relative min-w-0 rounded-md border bg-background">
       <pre className="num overflow-x-auto p-3 pr-10 text-[12px] leading-[1.6]">{code}</pre>
       <div className="absolute top-2 right-2">
         <CopyButton value={code} label="snippet" />
