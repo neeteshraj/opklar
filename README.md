@@ -125,6 +125,19 @@ make replay-dlq -- --since=1h --error=SchemaError --dry-run
 make replay-dlq -- --since=1h --error=SchemaError
 ```
 
+## On a server, with Docker Compose
+
+The repository's own `docker-compose.yml` builds from source for development. To run Oriel for real on one machine, take the two files in [deploy/](deploy) instead: they pull the published image, keep every secret in `.env` and run nothing extra.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/.env.example
+# fill in .env: the three secrets (openssl rand -hex 24) and ORIEL_PUBLIC_URL
+docker compose up -d --wait
+```
+
+Open `ORIEL_PUBLIC_URL/console` and sign up: the first account owns the server, and everyone after is invited. Apps send to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC) with their project's ingest key in `x-api-key`. Put a TLS proxy (Caddy, nginx, a cloud load balancer) in front of port 8081 and keep `COOKIE_SECURE=true`. For a plain-HTTP trial on localhost, set it to `false`. Pin `ORIEL_VERSION` to a release, and upgrade by changing it and running `docker compose up -d` again. The setup step migrates the schema on start.
+
 ## Kubernetes
 
 The Helm chart in [charts/oriel](charts/oriel) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.

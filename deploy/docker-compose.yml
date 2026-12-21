@@ -1,0 +1,125 @@
+name: oriel
+
+# Oriel on one machine, from the published image: copy this file and .env.example (as .env) to a server,
+# fill in .env, then `docker compose up -d`. Telemetry goes to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC),
+# with a project's ingest key in x-api-key; the console is on port 8081 at /console. Put a TLS proxy in
+# front of 8081 for anything beyond a trial (see the README).
+# For a cluster, use the Helm chart instead (charts/oriel).
+
+x-oriel: &oriel
+  image: ghcr.io/neeteshraj/oriel:${ORIEL_VERSION:-latest}
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 20s
+  depends_on:
+    setup: { condition: service_completed_successfully }
+
+# Oriel watches itself: its services send their own traces and metrics, sampled, into the "oriel-self"
+# project, which the first account to sign up can open.
+x-self: &self
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://ingestion-api:8080
+  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=${ORIEL_SELF_KEY:?set ORIEL_SELF_KEY in .env}
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_LOGS_EXPORTER: none
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: "0.05"
+
+x-stores: &stores
+  KAFKA_BROKERS: redpanda:9092
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379
+  CLICKHOUSE_URL: http://oriel:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}@clickhouse:8123/oriel
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda start
+      - --overprovisioned
+      - --smp=1
+      - --memory=${REDPANDA_MEMORY:-1G}
+      - --kafka-addr=0.0.0.0:9092
+      - --advertise-kafka-addr=redpanda:9092
+    volumes: [redpanda:/var/lib/redpanda/data]
+    healthcheck: { test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"], interval: 5s, timeout: 10s, retries: 30 }
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.11
+    environment:
+      CLICKHOUSE_USER: oriel
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    volumes: [clickhouse:/var/lib/clickhouse]
+    ulimits: { nofile: 262144 }
+    healthcheck: { test: ["CMD-SHELL", "clickhouse-client --user oriel --password \"$$CLICKHOUSE_PASSWORD\" -q 'SELECT 1'"], interval: 5s, timeout: 5s, retries: 30 }
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # volatile-ttl: under memory pressure short-lived keys go first; accounts, sessions and API keys never.
+    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD}" --maxmemory ${REDIS_MEMORY:-1gb} --maxmemory-policy volatile-ttl
+    volumes: [redis:/data]
+    healthcheck: { test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping"], interval: 5s, retries: 10 }
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+    restart: unless-stopped
+
+  # Creates the topics and tables, and the self-monitoring key; runs to completion on every start.
+  setup:
+    <<: *oriel
+    command: node dist/services/setup/main.js
+    restart: on-failure
+    environment:
+      <<: *stores
+      API_KEYS: ingest:${ORIEL_SELF_KEY}:oriel-self
+    depends_on:
+      redpanda: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  ingestion-api:
+    <<: *oriel
+    command: node dist/services/ingestion-api/main.js
+    environment:
+      <<: [*self, *stores]
+      OTEL_SERVICE_NAME: ingestion-api
+    ports: ["${ORIEL_INGEST_PORT:-8080}:8080", "${ORIEL_GRPC_PORT:-50051}:50051"]
+    healthcheck: &health
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      retries: 6
+      start_period: 10s
+
+  stream-worker:
+    <<: *oriel
+    command: node dist/services/stream-worker/main.js
+    environment:
+      <<: [*self, *stores]
+      OTEL_SERVICE_NAME: stream-worker
+
+  query-api:
+    <<: *oriel
+    command: node dist/services/query-api/main.js
+    environment:
+      <<: [*self, *stores]
+      OTEL_SERVICE_NAME: query-api
+      # The address people open the console at; links in emails and invitations point here.
+      ORIEL_PUBLIC_URL: ${ORIEL_PUBLIC_URL:?set ORIEL_PUBLIC_URL in .env}
+      # Where the console tells people to send telemetry.
+      ORIEL_INGEST_URL: ${ORIEL_INGEST_URL:-http://localhost:8080}
+      ORIEL_GRPC_URL: ${ORIEL_GRPC_URL:-localhost:50051}
+      # first: only the first person may sign up, and invites everyone else. open, or closed.
+      SIGNUP: ${SIGNUP:-first}
+      # Session cookies are Secure (HTTPS only) unless this is false, for a plain-HTTP trial.
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
+      SELF_PROJECT: oriel-self
+      SMTP_URL: ${SMTP_URL:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-Oriel alerts <alerts@example.com>}
+    ports: ["${ORIEL_PORT:-8081}:8081"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+volumes:
+  redpanda:
+  clickhouse:
+  redis:
