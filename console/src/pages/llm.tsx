@@ -32,16 +32,18 @@ export function LlmPage() {
   // Tokens over time, one stacked series per model, on the response's own buckets.
   const chart = useMemo(() => {
     if (!data?.series.length) return null
-    const times = [...new Set(data.series.map((p) => p.t))].sort((a, b) => a - b)
+    // Every bucket in the range, so a quiet hour shows as a gap rather than squeezing the axis.
+    const times: number[] = []
+    for (let x = Math.floor(range.from / 1000 / data.step) * data.step; x < range.to / 1000; x += data.step) times.push(x)
     const index = new Map(times.map((x, i) => [x, i]))
     const models = [...new Set(data.series.map((p) => p.model))]
     const series = models.map((m, i) => {
-      const values: (number | null)[] = times.map(() => null)
-      for (const p of data.series) if (p.model === m) values[index.get(p.t)!] = p.tokens
+      const values: (number | null)[] = times.map(() => 0)
+      for (const p of data.series) if (p.model === m) { const i = index.get(p.t); if (i !== undefined) values[i] = p.tokens }
       return { label: m, color: seriesColor(i), values }
     })
     return { times, series }
-  }, [data])
+  }, [data, range.from, range.to])
 
   const maxCalls = Math.max(1, ...(data?.models ?? []).map((m) => m.calls))
 
