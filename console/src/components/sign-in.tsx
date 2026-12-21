@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeOff, Loader2 } from '@/components/icons'
-import { useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Logo } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -68,14 +68,19 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
 
   const choosing = signup || mode === 'reset'
   return (
-    <main className="grid min-h-svh bg-background lg:grid-cols-[minmax(420px,5fr)_7fr]">
-      <section className="flex flex-col px-6 py-6 sm:px-12">
-        <div className="flex items-center gap-2.5">
+    <main className="grid min-h-svh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(420px,480px)]">
+      <Scene />
+      <section className="flex flex-col border-l bg-card px-6 py-6 sm:px-10">
+        <div className="flex items-center gap-2.5 lg:hidden">
           <Logo className="size-7" />
           <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
         </div>
-        <div className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center py-12">
-          <h1 className="text-[26px] font-semibold tracking-[-0.03em]">{TITLE[mode]}</h1>
+        <div className="mx-auto flex w-full max-w-[360px] flex-1 flex-col justify-center py-12">
+          <p className="num mb-6 inline-flex w-fit items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground">
+            <span className="size-1.5 rounded-full bg-ok" />
+            {location.host}
+          </p>
+          <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em]">{TITLE[mode]}</h1>
           <p className="mt-2 text-[13.5px] text-muted-foreground">{LEAD[mode]}</p>
           {notice && (
             <p role="status" className="mt-5 rounded-lg border border-ok/40 bg-ok/5 px-3 py-2.5 text-[12.5px]">
@@ -87,15 +92,15 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
               You have been invited to a project. Create an account, or sign in, with the address the invitation was sent to.
             </p>
           )}
-          <form className="mt-7 grid gap-4" onSubmit={submit}>
+          <form className="mt-8 grid gap-4" onSubmit={submit}>
             {signup && (
               <Field id="name" label="Your name">
-                <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-10 rounded-lg" />
+                <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-10 rounded-lg bg-background" />
               </Field>
             )}
             {mode !== 'reset' && (
               <Field id="email" label="Email">
-                <Input id="email" type="email" autoComplete="email" required maxLength={254} autoFocus value={form.email} onChange={set('email')} className="h-10 rounded-lg" placeholder="you@company.com" />
+                <Input id="email" type="email" autoComplete="email" required maxLength={254} autoFocus value={form.email} onChange={set('email')} className="h-10 rounded-lg bg-background" placeholder="you@company.com" />
               </Field>
             )}
             {mode !== 'forgot' && (
@@ -123,7 +128,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
                     onChange={set('password')}
                     aria-invalid={!!error}
                     aria-describedby={[error ? 'auth-error' : '', choosing ? 'password-length' : ''].filter(Boolean).join(' ') || undefined}
-                    className="h-10 rounded-lg pr-10"
+                    className="h-10 rounded-lg bg-background pr-10"
                   />
                   <button
                     type="button"
@@ -143,7 +148,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
                 {error}
               </p>
             )}
-            <Button type="submit" className="mt-1 h-10 w-full rounded-lg text-[13.5px]" disabled={busy}>
+            <Button type="submit" className="mt-2 h-10 w-full rounded-lg text-[13.5px]" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />}
               {SUBMIT[mode]}
             </Button>
@@ -163,10 +168,10 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
               </button>
             </p>
           )}
+          {!config.data?.signup && mode === 'signin' && <p className="mt-6 text-center text-[12px] text-faint">New here? Ask someone on your team for an invitation.</p>}
         </div>
-        <p className="text-[11.5px] text-faint">Self-hosted: your telemetry stays on servers you run.</p>
+        <p className="text-[11.5px] text-faint">Self-hosted. Your telemetry stays on servers you run.</p>
       </section>
-      <Showcase />
     </main>
   )
 }
@@ -186,78 +191,199 @@ function LengthMeter({ length }: { length: number }) {
   )
 }
 
-// A request through a small shop, as Oriel draws it: the mark's bars, grown into a trace.
+// ---------- the scene beside the form: Oriel's own pieces, moving as they do with real data ----------
+
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function Scene() {
+  return (
+    <aside aria-hidden className="relative hidden min-w-0 flex-col overflow-hidden px-12 py-8 lg:flex xl:px-16">
+      <div className="flex items-center gap-2.5">
+        <Logo className="size-7" />
+        <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
+      </div>
+      <div className="mt-[8vh] max-w-[640px]">
+        <h2 className="text-[clamp(40px,4.4vw,60px)] leading-[1.02] font-semibold tracking-[-0.045em]">
+          Every request,
+          <br />
+          <span className="text-muted-foreground">end to end.</span>
+        </h2>
+        <p className="mt-5 max-w-[480px] text-[15px] leading-relaxed text-muted-foreground">
+          Traces, logs, metrics and exceptions from everything you run, joined so one click takes you from a slow page to the query behind it.
+        </p>
+      </div>
+      <div className="mt-10 grid max-w-[880px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4">
+        <Card title="Service map" meta="last 15 minutes">
+          <MiniMap />
+        </Card>
+        <Card title="Live tail" meta={<span className="flex items-center gap-1.5"><span className="size-1.5 animate-pulse rounded-full bg-ok motion-reduce:animate-none" />streaming</span>}>
+          <LiveTail />
+        </Card>
+        <Card title="POST /checkout" meta="248 ms · 6 services">
+          <Waterfall />
+        </Card>
+        <Card title="checkout" meta="last hour">
+          <Figures />
+        </Card>
+      </div>
+      <p className="num mt-auto pt-10 text-[11px] text-faint">OpenTelemetry in · ClickHouse underneath · MIT licensed</p>
+    </aside>
+  )
+}
+
+function Card({ title, meta, children }: { title: string; meta: ReactNode; children: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-lg border bg-card">
+      <div className="flex h-8 items-center justify-between border-b px-3 text-[11.5px]">
+        <span className="font-medium">{title}</span>
+        <span className="text-faint">{meta}</span>
+      </div>
+      <div className="p-3">{children}</div>
+    </div>
+  )
+}
+
+// A small shop's map: positions in a 300×170 box, and what calls what, with how busy each call is.
+const NODES = [
+  { id: 'gateway', x: 20, y: 85, zone: 'ok' },
+  { id: 'checkout', x: 115, y: 45, zone: 'ok' },
+  { id: 'catalog', x: 115, y: 130, zone: 'ok' },
+  { id: 'payments', x: 215, y: 20, zone: 'warn' },
+  { id: 'postgres', x: 215, y: 85, zone: 'ok' },
+  { id: 'redis', x: 215, y: 150, zone: 'ok' },
+] as const
+const EDGES = [
+  ['gateway', 'checkout', 5],
+  ['gateway', 'catalog', 4],
+  ['checkout', 'payments', 2],
+  ['checkout', 'postgres', 3],
+  ['catalog', 'postgres', 2],
+  ['catalog', 'redis', 6],
+] as const
+const ZONE = { ok: 'var(--ok)', warn: 'var(--warn)' } as const
+
+function MiniMap() {
+  const at = (id: string) => NODES.find((n) => n.id === id)!
+  return (
+    <svg viewBox="0 0 300 170" className="h-[170px] w-full">
+      {EDGES.map(([from, to, busy]) => {
+        const a = at(from)
+        const b = at(to)
+        const path = `M${a.x + 56} ${a.y} C ${a.x + 80} ${a.y}, ${b.x - 24} ${b.y}, ${b.x} ${b.y}`
+        return (
+          <g key={`${from}-${to}`}>
+            <path d={path} fill="none" stroke="var(--border)" strokeWidth="1.2" />
+            <g className="flow-dots">
+              {Array.from({ length: busy }, (_, i) => (
+                <circle key={i} r="1.8" fill="var(--s1)">
+                  <animateMotion dur={`${3.2 - busy * 0.3}s`} repeatCount="indefinite" path={path} begin={`${-(i * (3.2 - busy * 0.3)) / busy}s`} />
+                </circle>
+              ))}
+            </g>
+          </g>
+        )
+      })}
+      {NODES.map((n) => (
+        <g key={n.id} transform={`translate(${n.x} ${n.y - 11})`}>
+          <rect width="56" height="22" rx="5" fill="var(--card)" stroke="var(--border)" />
+          <rect x="0" y="20" width="56" height="2" rx="1" fill={ZONE[n.zone]} />
+          <text x="28" y="14.5" textAnchor="middle" fontSize="8.5" fill="var(--foreground)" fontFamily="var(--font-mono)">{n.id}</text>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+const LINES: [string, string, string][] = [
+  ['info', 'checkout', 'order 81f2 placed, 3 items, $142.10'],
+  ['info', 'gateway', 'POST /api/checkout 201 in 248ms'],
+  ['warn', 'payments', 'provider slow: 812ms to authorise'],
+  ['info', 'catalog', 'cache hit products:featured'],
+  ['error', 'payments', 'card declined: insufficient_funds'],
+  ['info', 'checkout', 'order 81f3 placed, 1 item, $18.00'],
+  ['info', 'catalog', 'GET /products 200 in 22ms'],
+  ['debug', 'redis', 'GET cart:7f3 hit 0.4ms'],
+]
+const TONE: Record<string, string> = { info: 'text-[var(--s2)]', warn: 'text-warn', error: 'text-error', debug: 'text-faint' }
+
+function LiveTail() {
+  const [n, setN] = useState(5)
+  useEffect(() => {
+    if (reduced()) return
+    const t = setInterval(() => setN((x) => x + 1), 1600)
+    return () => clearInterval(t)
+  }, [])
+  const shown = Array.from({ length: 6 }, (_, i) => n - 5 + i)
+  return (
+    <ul className="num grid h-[170px] content-end gap-1.5 overflow-hidden text-[10.5px]">
+      {shown.map((k) => {
+        const [level, service, text] = LINES[k % LINES.length]!
+        const t = new Date(Date.UTC(2026, 0, 1, 14, 3, 0) + k * 1600)
+        return (
+          <li key={k} className="sign-in-line flex min-w-0 gap-2">
+            <span className="shrink-0 text-faint">{t.toISOString().slice(14, 23)}</span>
+            <span className={cn('w-9 shrink-0 uppercase', TONE[level])}>{level}</span>
+            <span className="shrink-0 text-muted-foreground">{service}</span>
+            <span className="truncate">{text}</span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 const SPANS: { service: string; name: string; start: number; width: number; color: string; depth: number }[] = [
-  { service: 'ingress-nginx', name: 'GET /checkout', start: 0, width: 100, color: 'var(--s1)', depth: 0 },
-  { service: 'checkout', name: 'POST /orders', start: 3, width: 86, color: 'var(--s2)', depth: 1 },
-  { service: 'redis', name: 'GET cart:7f3', start: 6, width: 5, color: 'var(--s6)', depth: 2 },
-  { service: 'inventory', name: 'Reserve · gRPC', start: 13, width: 24, color: 'var(--s7)', depth: 2 },
-  { service: 'postgres', name: 'UPDATE stock', start: 22, width: 12, color: 'var(--s3)', depth: 3 },
-  { service: 'payment', name: 'Charge', start: 40, width: 38, color: 'var(--s4)', depth: 2 },
-  { service: 'orders', name: 'publish orders.placed', start: 80, width: 6, color: 'var(--s5)', depth: 2 },
+  { service: 'gateway', name: 'POST /checkout', start: 0, width: 100, color: 'var(--s1)', depth: 0 },
+  { service: 'checkout', name: 'place order', start: 3, width: 86, color: 'var(--s2)', depth: 1 },
+  { service: 'redis', name: '', start: 6, width: 4, color: 'var(--s6)', depth: 2 },
+  { service: 'inventory', name: 'Reserve', start: 13, width: 24, color: 'var(--s7)', depth: 2 },
+  { service: 'postgres', name: '', start: 22, width: 12, color: 'var(--s3)', depth: 3 },
+  { service: 'payments', name: 'Charge', start: 40, width: 38, color: 'var(--s4)', depth: 2 },
 ]
 
-const POINTS = [
-  ['Every signal, joined', 'Traces, logs, metrics and exceptions, one click from each other.'],
-  ['OpenTelemetry from end to end', 'Any language, any collector, no agent of ours to install.'],
-  ['Yours to run', 'ClickHouse underneath, on your own servers, with nothing sent anywhere else.'],
-] as const
-
-function Showcase() {
+function Waterfall() {
   return (
-    <aside aria-hidden className="relative hidden overflow-hidden border-l bg-chrome lg:flex lg:flex-col lg:justify-center lg:px-14">
-      <div className="relative mx-auto w-full max-w-[620px]">
-        <div className="rounded-lg border bg-card p-5">
-          <div className="mb-4 flex items-center gap-2 text-[12px]">
-            <span className="size-2 rounded-full bg-ok" />
-            <span className="font-medium">POST /checkout</span>
-            <span className="num ml-auto text-faint">248 ms · 7 spans · 6 services</span>
-          </div>
-          <div className="num mb-2 grid grid-cols-[150px_1fr] text-[10px] text-faint">
-            <span />
-            <span className="flex justify-between">
-              <span>0</span>
-              <span>62</span>
-              <span>124</span>
-              <span>186</span>
-              <span>248 ms</span>
+    <ol className="grid gap-1.5">
+      {SPANS.map((s, i) => (
+        <li key={s.service + i} className="grid grid-cols-[76px_1fr] items-center">
+          <span className="truncate text-[10.5px] text-muted-foreground" style={{ paddingLeft: s.depth * 6 }}>{s.service}</span>
+          <span className="relative h-[15px]">
+            <span
+              className="sign-in-span absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] px-1.5 text-[9.5px] whitespace-nowrap text-white/95"
+              style={{ left: `${s.start}%`, width: `${s.width}%`, background: s.color, animationDelay: `${200 + i * 120}ms` }}
+            >
+              {s.width > 20 && s.name}
             </span>
-          </div>
-          <ol className="grid gap-1.5">
-            {SPANS.map((s, i) => (
-              <li key={s.name} className="grid grid-cols-[150px_1fr] items-center">
-                <span className="truncate text-[11.5px]" style={{ paddingLeft: s.depth * 10 }}>
-                  <span className="text-muted-foreground">{s.service}</span>
-                </span>
-                <span className="relative h-5">
-                  <span
-                    className="sign-in-span absolute inset-y-0 flex items-center overflow-hidden rounded-[5px] px-2 text-[10.5px] whitespace-nowrap text-white/95"
-                    style={{ left: `${s.start}%`, width: `${s.width}%`, background: s.color, animationDelay: `${150 + i * 110}ms` }}
-                  >
-                    {s.width > 18 && s.name}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-4 flex items-center gap-2 border-t pt-3 text-[11.5px] text-muted-foreground">
-            <span className="rounded-full bg-accent px-2 py-0.5 text-accent-foreground">critical path</span>
-            payment.Charge took 38% of the request
-          </div>
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+const FIGURES = [
+  { label: 'requests', value: '1.42k/s', change: '+8%', points: '0,20 10,18 20,19 30,14 40,15 50,11 60,12 70,9 80,10 90,6 100,7', color: 'var(--s1)' },
+  { label: 'p95', value: '184 ms', change: '−12%', points: '0,8 10,10 20,7 30,12 40,9 50,13 60,11 70,15 80,14 90,16 100,15', color: 'var(--s3)' },
+  { label: 'errors', value: '0.21%', change: '−0.4 pt', points: '0,12 10,14 20,10 30,16 40,15 50,18 60,17 70,19 80,18 90,20 100,19', color: 'var(--s4)' },
+  { label: 'apdex', value: '0.97', change: '+0.02', points: '0,9 10,8 20,9 30,7 40,6 50,7 60,5 70,6 80,4 90,5 100,4', color: 'var(--s5)' },
+]
+
+function Figures() {
+  return (
+    <div className="grid gap-2.5">
+      {FIGURES.map((f, i) => (
+        <div key={f.label} className="grid grid-cols-[56px_auto_1fr] items-center gap-3">
+          <span className="text-[10.5px] text-muted-foreground">{f.label}</span>
+          <span className="num text-[13px] font-medium whitespace-nowrap">
+            {f.value}
+            <span className="ml-1 text-[9.5px] font-normal text-ok">{f.change}</span>
+          </span>
+          <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="sign-in-draw h-6 w-full" style={{ animationDelay: `${400 + i * 150}ms` }}>
+            <polyline points={f.points} fill="none" stroke={f.color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          </svg>
         </div>
-        <ul className="mt-10 grid gap-5">
-          {POINTS.map(([title, text]) => (
-            <li key={title} className="flex gap-3">
-              <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-primary" />
-              <span>
-                <span className="block text-[14px] font-medium">{title}</span>
-                <span className="text-[13px] text-muted-foreground">{text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </aside>
+      ))}
+    </div>
   )
 }
 

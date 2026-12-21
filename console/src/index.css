@@ -234,3 +234,14 @@
 @media (prefers-reduced-motion: reduce) {
   .placeholder { animation: none; background-image: none; }
 }
+
+/* Sign-in scene: log lines arrive from below; sparklines draw themselves once. */
+@keyframes line-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.sign-in-line:last-child { animation: line-in 400ms ease-out both; }
+.sign-in-draw { animation: span-in 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .sign-in-line:last-child, .sign-in-draw { animation: none; }
+}
