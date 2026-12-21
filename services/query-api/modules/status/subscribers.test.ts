@@ -80,8 +80,16 @@ const waitFor = async (n: number) => {
   for (let i = 0; i < 100 && inbox.length < n; i++) await new Promise((ok) => setTimeout(ok, 30))
   assert.equal(inbox.length, n)
 }
-/** A message as a reader sees it: folded headers unfolded, quoted-printable soft breaks and escapes undone. */
-const readable = (raw: string) => raw.replace(/\r\n[ \t]+/g, ' ').replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+/**
+ * A message as a reader sees it: headers unfolded, and the body's quoted-printable soft breaks and escapes
+ * undone. The two apart: undoing quoted-printable in a folded header can eat an "=" where the fold fell.
+ */
+const readable = (raw: string) => {
+  const split = raw.indexOf('\r\n\r\n')
+  const headers = raw.slice(0, split).replace(/\r\n[ \t]+/g, ' ')
+  const body = raw.slice(split).replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  return headers + body
+}
 
 before(async () => {
   await new Promise<void>((ok) => smtp.listen(0, '127.0.0.1', ok))
