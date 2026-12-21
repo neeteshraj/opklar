@@ -103,7 +103,8 @@ export function MetricView({
   threshold,
 }: { query: AnyQuery; range: { from: number; to: number }; view?: PanelView; height?: number; empty?: string; threshold?: number }) {
   const m = useMetric(query, range)
-  const markers = useDeployMarkers(range, query.source === 'traces' ? query.service : undefined, query.source === 'traces')
+  const traces = 'source' in query && query.source === 'traces' ? query : null
+  const markers = useDeployMarkers(range, traces?.service, !!traces)
   if (m.result.isLoading) return view === 'table' ? <Loading rows={4} /> : <ChartSkeleton height={height} />
   if (m.missing || (m.result.data && m.series.length === 0))
     return <Empty icon={<LineChart className="size-5" />} title={`No ${queryLabel(query)} data`}>{empty ?? 'Nothing reported in this time range.'}</Empty>
