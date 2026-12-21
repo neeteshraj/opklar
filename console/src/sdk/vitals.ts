@@ -20,9 +20,11 @@ export function startVitals(o: { key: string; endpoint: string; anonymousId: str
   const send = (leaving: boolean) => {
     if (!queue.length) return
     const events = queue.splice(0)
-    const body = JSON.stringify({ batch_id: crypto.randomUUID(), events })
+    const body = JSON.stringify({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events })
     void fetch(`${o.endpoint}/v1/events/batch`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': o.key }, body, keepalive: leaving && body.length < 60_000 }).catch(() => {})
   }
+  // The layout the page loaded in: a value reported as the page is left belongs to that, not to a later resize.
+  const device = deviceOf(innerWidth)
   const report = (m: Metric) => {
     queue.push({
       event_id: crypto.randomUUID(),
@@ -36,7 +38,7 @@ export function startVitals(o: { key: string; endpoint: string; anonymousId: str
         rating: m.rating,
         page: pageOf(location.pathname),
         host: location.host,
-        device: deviceOf(innerWidth),
+        device,
         navigation: m.navigationType,
       },
     })
