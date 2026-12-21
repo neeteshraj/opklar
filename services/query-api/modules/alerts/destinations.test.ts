@@ -59,3 +59,11 @@ test('channel settings are checked', () => {
   assert.ok(!channelSchema.safeParse({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: 'not a chat' }).success)
   assert.ok(channelSchema.safeParse({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: '@oriel_alerts' }).success)
 })
+
+test('channels shown without their secrets', async () => {
+  const { withoutSecrets } = await import('./destinations.ts')
+  assert.deepEqual(withoutSecrets({ type: 'pagerduty', routing_key: KEY, region: 'us' }), { type: 'pagerduty', routing_key: '••••5678', region: 'us' })
+  assert.deepEqual(withoutSecrets({ type: 'slack', url: 'https://hooks.slack.com/services/T0/B0/secret' }), { type: 'slack', url: 'https://hooks.slack.com/••••' })
+  assert.equal((withoutSecrets({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: '-100' }) as { bot_token: string }).bot_token, '••••0001')
+  assert.deepEqual(withoutSecrets({ type: 'email', to: ['a@b.co'] }), { type: 'email', to: ['a@b.co'] })
+})

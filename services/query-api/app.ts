@@ -1,6 +1,6 @@
 // The query API: the console's backend. Builds the Fastify app from its modules; main.ts starts it.
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyBaseLogger, type FastifyInstance, LogController } from 'fastify'
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest, LogController } from 'fastify'
 import type { Redis } from 'ioredis'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -79,6 +79,8 @@ declare module 'fastify' {
     userEmail: string
     /** The API key's id (as Settings lists it), when the request came with one. */
     keyId: string
+    /** Whether the caller may do what a scope allows in the project in use. API keys may (they act for the project). */
+    can: (scope: Scope) => Promise<boolean>
   }
 }
 
@@ -130,6 +132,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   app.decorateRequest('user', '')
   app.decorateRequest('userEmail', '')
   app.decorateRequest('keyId', '')
+  app.decorateRequest('can', null as unknown as FastifyRequest['can'])
   // Every answer: never sniffed, never framed, never cached when it carries account data.
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
@@ -198,6 +201,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
         req.project = project
         // The key's id, as Settings lists it: who acted, for the audit trail.
         req.keyId = createHash('sha256').update(key).digest('hex').slice(0, 12)
+        req.can = async () => true
         return
       }
       const identity = await auth.identify(sessionToken(req, auth.cookieName))
@@ -206,6 +210,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       if (!SAFE.has(req.method) && !auth.sameOrigin(req.headers.origin, `${req.protocol}://${req.headers.host}`)) throw fail(403, 'cross-site request refused')
       req.user = identity.user.id
       req.userEmail = identity.user.email
+      req.can = (scope) => auth.authorize(req.project, identity.user.id, scope).then(() => true, () => false)
       // Where the server requires two-factor sign-in, an account without it can only set it up (under /v1/auth).
       if (security().require_2fa && !identity.user.two_factor) throw fail(403, 'this server requires two-factor sign-in: turn it on under Settings, Account')
       const wanted = req.headers['x-oriel-project']?.toString()

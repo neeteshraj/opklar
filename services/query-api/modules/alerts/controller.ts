@@ -2,7 +2,8 @@ import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
-import { ruleSchema, silenceSchema } from './schema.ts'
+import { type Channel, ruleSchema, silenceSchema } from './schema.ts'
+import { withoutSecrets } from './destinations.ts'
 import { AlertService } from './service.ts'
 
 type ById = FastifyRequest<{ Params: { id: string } }>
@@ -12,7 +13,8 @@ const eventsQuery = z.object({ limit: z.coerce.number().int().catch(100).transfo
 export class AlertController extends BaseController<AlertService> {
   @Get()
   async list(req: FastifyRequest) {
-    return { email: this.service.email, rules: await this.service.list(req.project) }
+    const rules = await this.service.list(req.project)
+    return { email: this.service.email, rules: (await req.can('alerts:write')) ? rules : rules.map(hideChannels) }
   }
 
   @Get('/events')
@@ -21,8 +23,9 @@ export class AlertController extends BaseController<AlertService> {
   }
 
   @Get('/:id')
-  get(req: ById) {
-    return this.service.get(req.project, req.params.id)
+  async get(req: ById) {
+    const rule = await this.service.get(req.project, req.params.id)
+    return (await req.can('alerts:write')) ? rule : hideChannels(rule)
   }
 
   @Post('', { scope: 'alerts:write', status: 201 })
@@ -68,3 +71,6 @@ export class AlertController extends BaseController<AlertService> {
     return this.service.test(req.project, req.params.id)
   }
 }
+
+/** Channels' keys and webhook paths are for those who may change alerts; others see where they go. */
+export const hideChannels = <T extends { channels: Channel[] }>(r: T): T => ({ ...r, channels: r.channels.map(withoutSecrets) })

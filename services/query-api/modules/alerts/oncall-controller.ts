@@ -2,6 +2,7 @@ import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { routeSchema, scheduleSchema } from './oncall.ts'
+import { hideChannels } from './controller.ts'
 import { OncallService } from './oncall-service.ts'
 
 type ById = FastifyRequest<{ Params: { id: string } }>
@@ -10,8 +11,9 @@ type ById = FastifyRequest<{ Params: { id: string } }>
 @Controller('/v1/oncall', OncallService)
 export class OncallController extends BaseController<OncallService> {
   @Get()
-  overview(req: FastifyRequest) {
-    return this.service.overview(req.project)
+  async overview(req: FastifyRequest) {
+    const view = await this.service.overview(req.project)
+    return (await req.can('alerts:write')) ? view : { ...view, routes: view.routes.map(hideChannels) }
   }
 
   @Post('/schedules', { scope: 'alerts:write', status: 201 })

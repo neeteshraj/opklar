@@ -121,3 +121,26 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
   }
 }
 
+
+/**
+ * A channel as shown to someone who may not change alerts: what it is and where it goes, without the key,
+ * token or webhook path that would let them send to it themselves.
+ */
+export function withoutSecrets(ch: Channel): Channel {
+  const tail = (s: string) => `••••${s.slice(-4)}`
+  switch (ch.type) {
+    case 'email':
+      return ch
+    case 'pagerduty':
+      return { ...ch, routing_key: tail(ch.routing_key) }
+    case 'opsgenie':
+      return { ...ch, api_key: tail(ch.api_key) }
+    case 'telegram':
+      return { ...ch, bot_token: tail(ch.bot_token) }
+    default: {
+      // A webhook's path is its password (Slack, Teams, Discord): keep the host only.
+      const host = URL.canParse(ch.url) ? new URL(ch.url).origin : ''
+      return { ...ch, url: `${host}/••••` }
+    }
+  }
+}
