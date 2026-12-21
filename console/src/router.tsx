@@ -139,9 +139,10 @@ const infraPod = createRoute({ getParentRoute: () => root, path: '/infrastructur
 const external = createRoute({ getParentRoute: () => root, path: '/external', component: page(() => import('@/pages/external'), 'ExternalApisPage'), validateSearch: timeSearch.extend({ show: z.enum(['internal', 'all']).optional().catch(undefined) }) })
 const externalApi = createRoute({ getParentRoute: () => root, path: '/external/$target', component: page(() => import('@/pages/external'), 'ExternalApiPage'), validateSearch: timeSearch })
 const usage = createRoute({ getParentRoute: () => root, path: '/usage', component: page(() => import('@/pages/usage'), 'UsagePage') })
+const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, deadLetters, usage, preferences, welcome, llm, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, liveRoute, pipelines, deadLetters, usage, preferences, welcome, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 

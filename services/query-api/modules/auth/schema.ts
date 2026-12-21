@@ -40,6 +40,7 @@ export const SCOPES = {
   'alerts:write': 'Create, change, silence and delete alert rules',
   'slos:write': 'Create, change and delete SLOs',
   'views:write': 'Save and delete shared views',
+  'pipelines:write': 'Create, change and delete log pipelines, which change or drop logs before they are stored',
   'services:configure': 'Set a service\'s Apdex threshold and key operations',
   'exceptions:triage': 'Resolve, ignore and reopen exceptions',
   'keys:manage': 'Create and revoke API keys',

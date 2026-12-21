@@ -2,19 +2,54 @@ import { Service } from '../../../shared/di.ts'
 import { issues, TOPICS } from '../../../shared/event.ts'
 import { exceptionsFromLogs } from '../../../shared/exception.ts'
 import { type LogRow, logSchema } from '../../../shared/log.ts'
+import { applyPipelines, type Pipeline } from '../../../shared/log-pipeline.ts'
+import { log } from '../../../shared/logger.ts'
 import { SignalProcessor, schemaError } from '../../lib/processor.ts'
-import { DeadLetterRepository, MessageQueue, TelemetryRepository } from '../../lib/repositories.ts'
+import { DeadLetterRepository, MessageQueue, PipelineRepository, TelemetryRepository } from '../../lib/repositories.ts'
 
-/** Log records, and the exceptions logged outside any span. */
-@Service(MessageQueue, DeadLetterRepository, TelemetryRepository)
+/** How long the worker uses its copy of the pipelines before reading them again. */
+const PIPELINES_TTL_MS = 30_000
+
+/** Log records, reshaped by their project's pipelines, and the exceptions logged outside any span. */
+@Service(MessageQueue, DeadLetterRepository, TelemetryRepository, PipelineRepository)
 export class LogProcessor extends SignalProcessor<LogRow, LogRow> {
   protected readonly signal = 'logs'
   protected readonly retryTopic = TOPICS.logsRetry
   private readonly tables: TelemetryRepository
+  private readonly pipelineStore: PipelineRepository
+  private pipelines = new Map<string, Pipeline[]>()
+  private loadedAt = 0
 
-  constructor(queue: MessageQueue, deadLetters: DeadLetterRepository, tables: TelemetryRepository) {
+  constructor(queue: MessageQueue, deadLetters: DeadLetterRepository, tables: TelemetryRepository, pipelines: PipelineRepository) {
     super(queue, deadLetters)
     this.tables = tables
+    this.pipelineStore = pipelines
+  }
+
+  /** Reads the pipelines when the copy is stale. A failed read keeps the last copy: storing logs never waits on it. */
+  private async current() {
+    if (Date.now() - this.loadedAt < PIPELINES_TTL_MS) return this.pipelines
+    this.loadedAt = Date.now()
+    try {
+      const next = new Map<string, Pipeline[]>()
+      for (const { project_id, pipeline } of await this.pipelineStore.all()) next.set(project_id, [...(next.get(project_id) ?? []), pipeline])
+      this.pipelines = next
+    } catch (err) {
+      log.warn({ err }, 'could not read log pipelines; using the last copy')
+    }
+    return this.pipelines
+  }
+
+  protected override async prepare(rows: LogRow[]) {
+    const pipelines = await this.current()
+    if (pipelines.size === 0) return rows
+    const byProject = new Map<string, LogRow[]>()
+    for (const r of rows) {
+      const list = byProject.get(r.project_id)
+      if (list) list.push(r)
+      else byProject.set(r.project_id, [r])
+    }
+    return [...byProject].flatMap(([project, list]) => (pipelines.has(project) ? applyPipelines(list, pipelines.get(project)!) : list))
   }
 
   protected parse(payload: unknown) {

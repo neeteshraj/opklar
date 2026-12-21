@@ -4,6 +4,7 @@ import type { KafkaJS } from '@confluentinc/kafka-javascript'
 import { metrics } from '@opentelemetry/api'
 import { Repository } from '../../shared/di.ts'
 import { DB, PRODUCER } from '../../shared/tokens.ts'
+import type { Pipeline } from '../../shared/log-pipeline.ts'
 import type { DeadLetterRow, Outgoing } from './processor.ts'
 
 const insertDuration = metrics.getMeter('oriel').createHistogram('oriel.worker.clickhouse_insert.duration', {
@@ -56,5 +57,21 @@ export class MessageQueue {
 
   produce(topic: string, messages: Outgoing[]) {
     return this.producer.send({ topic, messages })
+  }
+}
+
+/** Every project's log pipelines, as the console saved them. */
+@Repository(DB)
+export class PipelineRepository {
+  private readonly db: ClickHouseClient
+
+  constructor(db: ClickHouseClient) {
+    this.db = db
+  }
+
+  async all(): Promise<{ project_id: string; pipeline: Pipeline }[]> {
+    const result = await this.db.query({ query: 'SELECT project_id, id, spec FROM log_pipelines FINAL WHERE NOT deleted LIMIT 100000', format: 'JSONEachRow' })
+    const rows = await result.json<{ project_id: string; id: string; spec: string }>()
+    return rows.map((r) => ({ project_id: r.project_id, pipeline: { ...JSON.parse(r.spec), id: r.id } }))
   }
 }

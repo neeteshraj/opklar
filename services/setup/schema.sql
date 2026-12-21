@@ -276,6 +276,18 @@ CREATE TABLE IF NOT EXISTS oriel.slos
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
 
+-- Log pipelines: per project, rules the stream worker applies to logs before storing them (spec is JSON).
+CREATE TABLE IF NOT EXISTS oriel.log_pipelines
+(
+    project_id LowCardinality(String),
+    id         String,
+    spec       String,
+    updated_at DateTime64(3, 'UTC'),
+    deleted    Bool
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, id);
+
 -- Per service: the Apdex threshold (T, milliseconds) and the operations its owners marked as key.
 CREATE TABLE IF NOT EXISTS oriel.service_settings
 (

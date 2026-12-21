@@ -20,6 +20,7 @@ import { CatalogController } from './modules/catalog/controller.ts'
 import { DashboardController } from './modules/dashboards/controller.ts'
 import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
+import { PipelineController } from './modules/pipelines/controller.ts'
 import { SloController } from './modules/slos/controller.ts'
 import { ViewController } from './modules/views/controller.ts'
 import { InfraController } from './modules/infra/controller.ts'
@@ -45,6 +46,7 @@ const CONTROLLERS = [
   AlertController,
   ExceptionController,
   SloController,
+  PipelineController,
   ViewController,
   UsageController,
   AttributeController,

@@ -59,6 +59,7 @@ const AREAS: Area[] = [
     label: 'Pipeline',
     items: [
       { to: '/live', label: 'Event stream', icon: Activity },
+      { to: '/pipelines', label: 'Log pipelines', icon: Filter },
       { to: '/dead-letters', label: 'Dead letters', icon: Inbox },
       { to: '/usage', label: 'Usage', icon: Gauge },
     ],
