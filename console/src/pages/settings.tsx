@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users } from '@/components/icons'
+import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip } from '@/components/kit'
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { api, useApi } from '@/lib/api'
 import { ago, compact } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { SourceMaps } from '@/components/source-maps'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
@@ -23,7 +24,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -33,6 +34,7 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
       { id: 'keys', label: 'API keys', icon: KeyRound },
       { id: 'members', label: 'Members', icon: Users },
       { id: 'roles', label: 'Roles and access', icon: ShieldCheck },
+      { id: 'sourcemaps', label: 'Source maps', icon: Braces },
     ],
   },
   {
@@ -46,9 +48,10 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
 const HEADINGS: Record<Section, [string, string]> = {
   overview: ['Overview', 'This project at a glance: who is in it, how data gets in, and what arrived today.'],
   connect: ['Connect data', 'Where your services send telemetry, and how, in the language they are written in.'],
-  keys: ['API keys', 'Ingest keys send telemetry and can ship inside apps. Query keys read data and must stay private.'],
+  keys: ['API keys', 'Ingest keys send telemetry and can ship inside apps. Query keys use the whole API, changes included, so keep them private.'],
   members: ['Members', 'Everyone here reads everything in the project; their role says what else they may change.'],
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
+  sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
   account: ['Account', 'You, as you sign in, wherever you are signed in.'],
   projects: ['Your projects', 'Each project keeps its own data, keys, dashboards, alerts and team.'],
 }
@@ -117,6 +120,7 @@ export function SettingsPage() {
           {section === 'keys' && project && <Keys projectId={project.id} admin={canKeys && !self} />}
           {section === 'members' && project && !self && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
           {section === 'roles' && project && !self && <Roles projectId={project.id} editable={canRoles} />}
+          {section === 'sourcemaps' && <SourceMaps />}
           {section === 'account' && <AccountSection />}
           {section === 'projects' && <Projects />}
         </section>

@@ -40,6 +40,7 @@ export const SCOPES = {
   'alerts:write': 'Create, change, silence and delete alert rules',
   'slos:write': 'Create, change and delete SLOs',
   'views:write': 'Save and delete shared views',
+  'sourcemaps:write': 'Upload and delete source maps',
   'pipelines:write': 'Create, change and delete log pipelines, which change or drop logs before they are stored',
   'services:configure': 'Set a service\'s Apdex threshold and key operations',
   'exceptions:triage': 'Resolve, ignore and reopen exceptions',
@@ -55,7 +56,7 @@ export const ALL_SCOPES = Object.keys(SCOPES) as Scope[]
 export type RoleDef = { id: string; name: string; description: string; scopes: Scope[]; builtin?: boolean }
 export const BUILTIN_ROLES: RoleDef[] = [
   { id: 'viewer', name: 'Viewer', description: 'Sees everything; changes nothing', scopes: [], builtin: true },
-  { id: 'editor', name: 'Editor', description: 'Works with the data: dashboards, alerts, SLOs, views, exceptions and service settings', scopes: ['dashboards:write', 'alerts:write', 'slos:write', 'views:write', 'exceptions:triage', 'services:configure'], builtin: true },
+  { id: 'editor', name: 'Editor', description: 'Works with the data: dashboards, alerts, SLOs, views, exceptions and service settings', scopes: ['dashboards:write', 'alerts:write', 'slos:write', 'views:write', 'exceptions:triage', 'services:configure', 'sourcemaps:write'], builtin: true },
   { id: 'admin', name: 'Admin', description: 'Everything, including keys, members and roles', scopes: ALL_SCOPES, builtin: true },
 ]
 /** A role's id: a built-in name, or r_ and random hex for one a project made. */

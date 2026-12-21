@@ -71,7 +71,8 @@ export const Controller = (prefix: string, ...deps: Dependency[]) => Injectable(
  * SCOPES). `false`: a change anyone allowed in may make. Every change in a mount that requires scopes must
  * say one or the other, so a new route cannot forget it.
  */
-type RouteOptions = { status?: number; scope?: string | false }
+/** `bodyLimit`: the largest body the route takes, in bytes, when it must take more than the server's default. */
+type RouteOptions = { status?: number; scope?: string | false; bodyLimit?: number }
 type Route = { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; handler: string | symbol } & RouteOptions
 
 declare module 'fastify' {
@@ -113,6 +114,7 @@ export function mount(api: FastifyInstance, container: Container, controllers: C
         method: r.method,
         url,
         config: { scope: r.scope },
+        ...(r.bodyLimit ? { bodyLimit: r.bodyLimit } : {}),
         handler: status
           ? async (req: FastifyRequest, reply: FastifyReply) => {
               const result = await handler(req, reply)

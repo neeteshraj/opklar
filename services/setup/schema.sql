@@ -276,6 +276,21 @@ CREATE TABLE IF NOT EXISTS oriel.slos
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
 
+-- Source maps, per project, release (service.version) and script: what turns minified stack frames back into code.
+CREATE TABLE IF NOT EXISTS oriel.source_maps
+(
+    project_id  LowCardinality(String),
+    release     String,
+    file        String,
+    map         String CODEC(ZSTD(3)),
+    bytes       UInt64,
+    uploaded_at DateTime64(3, 'UTC'),
+    deleted     Bool
+)
+ENGINE = ReplacingMergeTree(uploaded_at)
+ORDER BY (project_id, release, file)
+TTL toDateTime(uploaded_at) + INTERVAL 365 DAY;
+
 -- Log pipelines: per project, rules the stream worker applies to logs before storing them (spec is JSON).
 CREATE TABLE IF NOT EXISTS oriel.log_pipelines
 (

@@ -49,7 +49,10 @@ export class LogProcessor extends SignalProcessor<LogRow, LogRow> {
       const list = pipelines.get(r.project_id)
       if (!list) return r
       let run = runners.get(r.project_id)
-      if (!run) runners.set(r.project_id, (run = pipelineRunner(list)))
+      if (!run) {
+        run = pipelineRunner(list)
+        runners.set(r.project_id, run)
+      }
       // A pipeline that fails on a record must not hold up the partition: store the record as it came.
       try {
         return run(structuredClone(r))

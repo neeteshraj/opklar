@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, Stat, StatStrip } from '@/components/kit'
 import { SavedViews } from '@/components/saved-views'
+import { StackTrace } from '@/components/stack-trace'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -269,7 +270,7 @@ export function ExceptionPage() {
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Panel title="Stack trace" actions={<span className="text-[11.5px] text-faint">latest, {ago(d.at)}</span>} bodyClassName="p-0">
-            <StackTrace text={d.stacktrace} type={d.type} message={d.message} />
+            <StackTrace text={d.stacktrace} type={d.type} message={d.message} release={d.resource?.['service.version'] ?? ''} />
           </Panel>
           <div className="grid content-start gap-3">
             {d.related.length > 1 && (
@@ -373,19 +374,3 @@ function Breakdown({ title, values, total }: { title: string; values: { value: s
 }
 
 /** The trace as recorded, with each frame on its own line; library and runtime frames are dimmed. */
-function StackTrace({ text, type, message }: { text: string; type: string; message: string }) {
-  if (!text) return <div className="p-3 text-[12.5px] text-faint">No stack trace was recorded. {type}: {message}</div>
-  const lines = text.split('\n')
-  return (
-    <pre className="num max-h-[480px] overflow-auto p-3 text-[12px] leading-[1.65]">
-      {lines.map((line, i) => {
-        const library = /node_modules|site-packages|node:internal|\/usr\/lib|java\.base|runtime\//.test(line)
-        return (
-          <div key={i} className={cn(i === 0 ? 'font-medium text-foreground' : library ? 'text-faint' : 'text-muted-foreground')}>
-            {line || ' '}
-          </div>
-        )
-      })}
-    </pre>
-  )
-}
