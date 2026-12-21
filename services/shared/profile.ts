@@ -3,6 +3,7 @@
 import protobuf from 'protobufjs'
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
+import { parseJfr } from './jfr.ts'
 import { type AnyValue, hexId, type KeyValue, value as attrValue } from './span.ts'
 
 /** The parts of pprof's profile.proto read here. */
@@ -34,6 +35,48 @@ const root = protobuf.Root.fromJSON({
   },
 })
 export const ProfileMessage = root.lookupType('Profile')
+
+// The Pyroscope Java agent's labels beside a JFR: each sample's context id names a set of label ids.
+const labelsRoot = protobuf.Root.fromJSON({
+  nested: {
+    Context: { fields: { labels: { keyType: 'int64', type: 'int64', id: 1 } } },
+    LabelsSnapshot: { fields: { contexts: { keyType: 'int64', type: 'Context', id: 1 }, strings: { keyType: 'int64', type: 'string', id: 2 } } },
+  },
+} as unknown as protobuf.INamespace)
+/** protobufjs (without long.js) gives int64 map keys as 8 bytes, little-endian, in a string. */
+const mapKey = (k: string) => (/^\d+$/.test(k) ? Number(k) : [...k].reduce((a, c, i) => a + c.charCodeAt(0) * 256 ** i, 0))
+export const LabelsSnapshot = labelsRoot.lookupType('LabelsSnapshot')
+
+/** Context id → span id, from a LabelsSnapshot. */
+function spansOfContexts(labels: Buffer | undefined) {
+  const out = new Map<number, string>()
+  if (!labels?.length) return out
+  const snap = LabelsSnapshot.toObject(LabelsSnapshot.decode(labels), { longs: String }) as { contexts?: Record<string, { labels?: Record<string, string> }>; strings?: Record<string, string> }
+  const strings = new Map(Object.entries(snap.strings ?? {}).map(([k, v]) => [mapKey(k), v]))
+  for (const [ctx, c] of Object.entries(snap.contexts ?? {})) {
+    for (const [k, v] of Object.entries(c.labels ?? {})) {
+      const span = strings.get(Number(v))
+      if (strings.get(mapKey(k)) === 'span_id' && span) out.set(mapKey(ctx), span)
+    }
+  }
+  return out
+}
+
+/** A JFR recording: one result per kind of sample (CPU, allocations, locks). */
+export function parseJfrProfiles(body: Buffer, labels?: Buffer): Parsed[] {
+  const raw = body[0] === 0x1f && body[1] === 0x8b ? gunzipSync(body, { maxOutputLength: MAX_UNPACKED }) : body
+  const spans = spansOfContexts(labels)
+  const byType = new Map<string, Parsed>()
+  for (const s of parseJfr(raw)) {
+    let p = byType.get(s.type)
+    if (!p) {
+      p = { type: s.type, unit: s.unit, stacks: new Map() }
+      byType.set(s.type, p)
+    }
+    add(p, s.stack, spans.get(s.contextId) ?? '', s.value)
+  }
+  return [...byType.values()].filter((p) => p.stacks.size)
+}
 
 /** One upload's limits: the heaviest stacks are kept, and each to its innermost frames. */
 export const MAX_STACKS = 5000
@@ -155,14 +198,20 @@ export type Upload = { name: string; from?: string; until?: string; format?: str
 export function toProfileRows(project: string, u: Upload): ProfileRow[] {
   const { app, labels } = parseName(u.name)
   const multipart = u.contentType.startsWith('multipart/form-data')
-  const data = multipart ? formField(u.body, u.contentType, 'profile') : u.body
-  if (!data?.length) throw new Error(multipart ? 'multipart upload without a profile field' : 'empty profile')
   const fmt = (u.format ?? '').toLowerCase()
-  if (fmt === 'jfr') throw new Error('format jfr is not supported: send pprof or folded')
-  const pprof = multipart || fmt === 'pprof' || (data[0] === 0x1f && data[1] === 0x8b)
+  const jfrField = multipart ? formField(u.body, u.contentType, 'jfr') : undefined
+  const data = multipart ? (jfrField ?? formField(u.body, u.contentType, 'profile')) : u.body
+  if (!data?.length) throw new Error(multipart ? 'multipart upload without a profile or jfr field' : 'empty profile')
+  const unpacked = data[0] === 0x1f && data[1] === 0x8b ? gunzipSync(data, { maxOutputLength: MAX_UNPACKED }) : data
+  const jfr = fmt === 'jfr' || !!jfrField || unpacked.toString('latin1', 0, 4) === 'FLR\0'
+  const pprof = !jfr && (multipart || fmt === 'pprof' || data !== unpacked)
   const suffix = TYPE_SUFFIX.exec(app)
   const service = labels.service_name || (suffix ? app.slice(0, suffix.index) : app)
-  const parsed = pprof ? parsePprof(data) : [parseFolded(data.toString('utf8'), suffix?.[1] ?? 'cpu')]
+  const parsed = jfr
+    ? parseJfrProfiles(unpacked, multipart ? formField(u.body, u.contentType, 'labels') : undefined)
+    : pprof
+      ? parsePprof(unpacked)
+      : [parseFolded(unpacked.toString('utf8'), suffix?.[1] ?? 'cpu')]
   const now = Date.now()
   const from = toMs(u.from) ?? now - 10_000
   const until = Math.max(from, toMs(u.until) ?? now)

@@ -74,6 +74,6 @@ test('multipart: the profile field', () => {
 test('names and refusals', () => {
   assert.deepEqual(parseName('my.app.cpu{env=staging,region=us-west-1}'), { app: 'my.app.cpu', labels: { env: 'staging', region: 'us-west-1' } })
   assert.throws(() => parseName('a{b'))
-  assert.throws(() => toProfileRows('p', { name: 'x', format: 'jfr', contentType: 'application/octet-stream', body: Buffer.from('x') }), /jfr/)
+  assert.throws(() => toProfileRows('p', { name: 'x', format: 'jfr', contentType: 'application/octet-stream', body: Buffer.from('x') }), /JFR/)
   assert.throws(() => toProfileRows('p', { name: 'x', contentType: 'text/plain', body: Buffer.alloc(0) }), /empty/)
 })

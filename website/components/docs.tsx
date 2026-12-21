@@ -618,7 +618,7 @@ pyroscope.Start(pyroscope.Config{
 })
 `}</Code>
         <p>
-          Profiles in pprof (raw, gzipped, or as the multipart field <code>profile</code>) and folded text (<code>a;b;c 12</code> per line) are read. JFR is not yet: set the Java agent to send pprof or collapsed stacks.
+          Profiles in pprof (raw, gzipped, or as the multipart field <code>profile</code>), JFR (the Java agent&apos;s default: raw, gzipped, or as the multipart field <code>jfr</code>), and folded text (<code>a;b;c 12</code> per line) are read. From JFR, CPU samples become <code>cpu</code>, allocation samples <code>alloc_objects</code> and <code>alloc_space</code>, and monitor waits and parks <code>lock_count</code> and <code>lock_duration</code>; with the agent&apos;s span profiles, each sample&apos;s labels link it to its span.
         </p>
         <H2 id="otel">OpenTelemetry profiles and the eBPF profiler</H2>
         <p>
