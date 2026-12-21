@@ -22,6 +22,22 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- define "oriel.env" -}}
 - name: KAFKA_BROKERS
   value: {{ required "kafka.brokers is required" .Values.kafka.brokers | quote }}
+{{- if .Values.kafka.tls }}
+- name: KAFKA_TLS
+  value: "true"
+{{- end }}
+{{- with .Values.kafka.caFile }}
+- name: KAFKA_CA_FILE
+  value: {{ . | quote }}
+{{- end }}
+{{- if .Values.kafka.sasl.mechanism }}
+- name: KAFKA_SASL_MECHANISM
+  value: {{ .Values.kafka.sasl.mechanism | quote }}
+- name: KAFKA_SASL_USERNAME
+  value: {{ required "kafka.sasl.username is required with a SASL mechanism" .Values.kafka.sasl.username | quote }}
+- name: KAFKA_SASL_PASSWORD
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: KAFKA_SASL_PASSWORD } }
+{{- end }}
 - name: CLICKHOUSE_URL
   valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: CLICKHOUSE_URL } }
 - name: REDIS_URL

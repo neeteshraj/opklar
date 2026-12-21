@@ -1,4 +1,4 @@
-import { env, kafkaLogger, log, onShutdown } from '../shared/runtime.ts'
+import { env, kafkaConnection, kafkaExtra, kafkaLogger, log, onShutdown } from '../shared/runtime.ts'
 import { createClient } from '@clickhouse/client'
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { Container } from '../shared/di.ts'
@@ -23,7 +23,7 @@ const clickhouse = createClient({
   },
 })
 
-const kafka = new KafkaJS.Kafka({ kafkaJS: { brokers: env('KAFKA_BROKERS').split(','), logger: kafkaLogger } })
+const kafka = new KafkaJS.Kafka({ ...kafkaExtra(), kafkaJS: { ...kafkaConnection(), logger: kafkaLogger } })
 const producer = kafka.producer({
   kafkaJS: { acks: -1, idempotent: true, compression: KafkaJS.CompressionTypes.LZ4 },
   'linger.ms': 5,

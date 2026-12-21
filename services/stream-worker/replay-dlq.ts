@@ -4,6 +4,7 @@
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { parseArgs } from 'node:util'
 import { TOPICS } from '../shared/event.ts'
+import { kafkaConnection, kafkaExtra } from '../shared/runtime.ts'
 
 const { values: args } = parseArgs({
   options: { since: { type: 'string', default: '24h' }, error: { type: 'string' }, 'dry-run': { type: 'boolean', default: false } },
@@ -12,8 +13,11 @@ const [, amount, unit] = /^(\d+)([smhd])$/.exec(args.since) ?? []
 if (!amount || !unit) throw new Error('--since must look like 30m, 1h or 7d')
 const since = Date.now() - Number(amount) * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[unit]!
 
+// Run from a laptop against the local stack unless told otherwise.
+process.env.KAFKA_BROKERS ??= 'localhost:19092'
 const kafka = new KafkaJS.Kafka({
-  kafkaJS: { brokers: (process.env.KAFKA_BROKERS ?? 'localhost:19092').split(','), logLevel: KafkaJS.logLevel.ERROR },
+  ...kafkaExtra(),
+  kafkaJS: { ...kafkaConnection(), logLevel: KafkaJS.logLevel.ERROR },
 })
 const admin = kafka.admin()
 await admin.connect()

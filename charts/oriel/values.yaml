@@ -9,9 +9,15 @@ kafka:
   brokers: "" # required, e.g. redpanda-0.redpanda:9092,redpanda-1.redpanda:9092
   partitions: 6 # for topics created by setup; stream-worker replicas beyond this sit idle
   replicationFactor: 3
+  tls: false # encrypt connections to the brokers
+  caFile: "" # a CA bundle mounted into the pods, for brokers with a private CA
+  sasl:
+    mechanism: "" # plain, scram-sha-256 or scram-sha-512; empty: no SASL
+    username: ""
+    password: "" # kept in the Secret (key KAFKA_SASL_PASSWORD)
 
 # Credentials go into a Secret. Set existingSecret to manage it yourself, with the keys
-# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS and SMTP_URL.
+# CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS, SMTP_URL and KAFKA_SASL_PASSWORD.
 existingSecret: ""
 clickhouse:
   url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/oriel

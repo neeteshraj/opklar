@@ -6,6 +6,7 @@ import { Redis } from 'ioredis'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { TOPICS } from '../shared/event.ts'
+import { kafkaConnection, kafkaExtra } from '../shared/runtime.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -15,7 +16,7 @@ const env = (name: string) => {
 const DAY = 86_400_000
 
 async function topics() {
-  const kafka = new KafkaJS.Kafka({ kafkaJS: { brokers: env('KAFKA_BROKERS').split(','), logLevel: KafkaJS.logLevel.ERROR } })
+  const kafka = new KafkaJS.Kafka({ ...kafkaExtra(), kafkaJS: { ...kafkaConnection(), logLevel: KafkaJS.logLevel.ERROR } })
   const admin = kafka.admin()
   await admin.connect()
   const partitions = Number(process.env.TOPIC_PARTITIONS ?? 6)

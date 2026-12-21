@@ -47,3 +47,20 @@ export function onShutdown(close: () => Promise<unknown>) {
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 }
+
+/**
+ * How every service connects to Kafka: the brokers, and TLS and SASL when the cluster needs them.
+ *   KAFKA_TLS=true                   encrypt connections (KAFKA_CA_FILE: a CA bundle, for a private CA)
+ *   KAFKA_SASL_MECHANISM             plain, scram-sha-256 or scram-sha-512, with KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD
+ */
+export function kafkaConnection() {
+  const mechanism = process.env.KAFKA_SASL_MECHANISM as 'plain' | 'scram-sha-256' | 'scram-sha-512' | undefined
+  if (mechanism && !['plain', 'scram-sha-256', 'scram-sha-512'].includes(mechanism)) throw new Error(`KAFKA_SASL_MECHANISM must be plain, scram-sha-256 or scram-sha-512, not ${mechanism}`)
+  return {
+    brokers: env('KAFKA_BROKERS').split(','),
+    ssl: process.env.KAFKA_TLS === 'true',
+    ...(mechanism && { sasl: { mechanism, username: env('KAFKA_SASL_USERNAME'), password: env('KAFKA_SASL_PASSWORD') } }),
+  }
+}
+/** librdkafka settings beside the KafkaJS ones: a CA bundle for TLS, when given. */
+export const kafkaExtra = () => (process.env.KAFKA_CA_FILE ? { 'ssl.ca.location': process.env.KAFKA_CA_FILE } : {})

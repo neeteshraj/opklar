@@ -1,4 +1,4 @@
-import { env, kafkaLogger, log, onShutdown } from '../shared/runtime.ts'
+import { env, kafkaConnection, kafkaExtra, kafkaLogger, log, onShutdown } from '../shared/runtime.ts'
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { Redis } from 'ioredis'
 import { Container } from '../shared/di.ts'
@@ -9,7 +9,7 @@ import { INGEST_CONFIG } from './lib/config.ts'
 const redis = new Redis(env('REDIS_URL'), { enableOfflineQueue: false, maxRetriesPerRequest: 0, commandTimeout: 250 })
 redis.on('error', (err) => log.warn({ err: err.message }, 'redis unavailable'))
 
-const producer = new KafkaJS.Kafka({ kafkaJS: { brokers: env('KAFKA_BROKERS').split(','), logger: kafkaLogger } }).producer({
+const producer = new KafkaJS.Kafka({ ...kafkaExtra(), kafkaJS: { ...kafkaConnection(), logger: kafkaLogger } }).producer({
   kafkaJS: { acks: -1, idempotent: true, compression: KafkaJS.CompressionTypes.LZ4 },
   // How long the producer waits to fill a batch: the floor under every acknowledgement's latency.
   'linger.ms': Number(process.env.KAFKA_LINGER_MS ?? 1),
