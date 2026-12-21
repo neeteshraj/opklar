@@ -332,6 +332,9 @@ function Setup() {
           />
         </div>
         <p className="mt-3">Add the OpenTelemetry span profiles integration to see each trace&apos;s own profile from its page.</p>
+        <p className="mt-2">
+          Or send OpenTelemetry profiles, such as the eBPF profiler&apos;s for a whole host with no code changes, from a Collector to <span className="num">{config.data?.ingest_url ?? 'http://localhost:8080'}/v1development/profiles</span> with the key in <span className="num">x-api-key</span>.
+        </p>
       </Empty>
     </Panel>
   )

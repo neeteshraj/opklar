@@ -49,7 +49,7 @@ const AREAS: Area[] = [
       },
       {
         title: 'Profiles',
-        text: 'Which functions your services spend their CPU and memory on, as flame graphs, from the Pyroscope SDKs you may already run.',
+        text: 'Which functions your services spend their CPU and memory on, as flame graphs, from the Pyroscope SDKs or OpenTelemetry profiles, eBPF included.',
         points: ['CPU time, allocations and memory in use', 'Go, Java, Python, Ruby, .NET, Node.js and Rust', 'Click to zoom, search to find a function', 'One trace’s own profile, from its page'],
         shot: <Shot.ProfilesShot />,
       },

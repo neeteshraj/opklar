@@ -596,7 +596,7 @@ curl -X POST ${CONSOLE}/v1/deployments \
     slug: 'profiling',
     group: 'Using Oriel',
     title: 'Continuous profiling',
-    lead: 'Which functions your services spend their CPU and memory on, as flame graphs, down to a single trace.',
+    lead: 'Which functions your services spend their CPU and memory on, as flame graphs, down to a single trace: from the Pyroscope SDKs or OpenTelemetry profiles.',
     body: (
       <>
         <p>
@@ -619,6 +619,27 @@ pyroscope.Start(pyroscope.Config{
 `}</Code>
         <p>
           Profiles in pprof (raw, gzipped, or as the multipart field <code>profile</code>) and folded text (<code>a;b;c 12</code> per line) are read. JFR is not yet: set the Java agent to send pprof or collapsed stacks.
+        </p>
+        <H2 id="otel">OpenTelemetry profiles and the eBPF profiler</H2>
+        <p>
+          Oriel also takes OpenTelemetry profiles (OTLP, still a development signal) at <code>/v1development/profiles</code> over HTTP and through the OTLP gRPC port, protobuf or JSON. The OpenTelemetry eBPF profiler profiles a whole host with no code changes: run it in a Collector and send its profiles pipeline here. Profiles pipelines need the Collector&apos;s feature gate:
+        </p>
+        <Code lang="yaml" file="collector.yaml">{`
+# run with: --feature-gates=service.profilesSupport
+exporters:
+  otlp_http/oriel:        # otlphttp in older Collectors
+    endpoint: ${INGEST}
+    headers:
+      x-api-key: \${env:ORIEL_INGEST_KEY}
+
+service:
+  pipelines:
+    profiles:
+      receivers: [otlp]   # or the eBPF profiler's receiver
+      exporters: [otlp_http/oriel]
+`}</Code>
+        <p>
+          Each sample is filed under its resource&apos;s <code>service.name</code>; a whole-host profiler sets none, so its samples are filed under the process they ran in (<code>process.executable.name</code>). Native frames the profiler could not name read as the library and address, such as <code>libc.so.6+0x2a1f0</code>. Samples linked to a span open from the trace like any other. The version read is development version 1; a client that sends a later one in <code>OTLP-Profiles-Development-Version</code> is refused.
         </p>
         <H2 id="compare">Comparing two periods</H2>
         <p>
