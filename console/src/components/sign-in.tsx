@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeOff, Loader2 } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
+import { NetBackground } from '@/components/net-background'
 import { Logo } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -68,14 +69,17 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
 
   const choosing = signup || mode === 'reset'
   return (
-    <main className="grid min-h-svh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(420px,480px)]">
+    <main className="relative min-h-svh overflow-hidden bg-background">
+      {/* The net fades out behind the headline, where it would cross the words. */}
+      <NetBackground className="absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_44%_34%_at_22%_24%,transparent_35%,black_100%)]" />
+      <div className="relative grid min-h-svh lg:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]">
       <Scene />
-      <section className="flex flex-col border-l bg-card px-6 py-6 sm:px-10">
-        <div className="flex items-center gap-2.5 lg:hidden">
+      <section className="flex flex-col items-center justify-center px-6 py-10">
+        <div className="mb-8 flex items-center gap-2.5 self-start lg:hidden">
           <Logo className="size-7" />
           <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
         </div>
-        <div className="mx-auto flex w-full max-w-[360px] flex-1 flex-col justify-center py-12">
+        <div className="flex w-full max-w-[400px] flex-col rounded-2xl border bg-card px-8 py-9 shadow-[0_40px_100px_-40px_rgba(0,0,0,0.55)]">
           <p className="num mb-6 inline-flex w-fit items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground">
             <span className="size-1.5 rounded-full bg-ok" />
             {location.host}
@@ -170,8 +174,9 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
           )}
           {!config.data?.signup && mode === 'signin' && <p className="mt-6 text-center text-[12px] text-faint">New here? Ask someone on your team for an invitation.</p>}
         </div>
-        <p className="text-[11.5px] text-faint">Self-hosted. Your telemetry stays on servers you run.</p>
+        <p className="mt-6 text-[11.5px] text-faint">Self-hosted. Your telemetry stays on servers you run.</p>
       </section>
+      </div>
     </main>
   )
 }
@@ -197,7 +202,8 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function Scene() {
   return (
-    <aside aria-hidden className="relative hidden min-w-0 flex-col overflow-hidden px-12 py-8 lg:flex xl:px-16">
+    // A picture of the product, not the product: nothing in it can be clicked, focused, selected or read out.
+    <aside aria-hidden inert className="pointer-events-none relative hidden min-w-0 flex-col overflow-hidden px-12 py-8 select-none lg:flex xl:px-16">
       <div className="flex items-center gap-2.5">
         <Logo className="size-7" />
         <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
@@ -212,7 +218,7 @@ function Scene() {
           Traces, logs, metrics and exceptions from everything you run, joined so one click takes you from a slow page to the query behind it.
         </p>
       </div>
-      <div className="mt-10 grid max-w-[880px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4">
+      <div className="mt-10 grid max-w-[880px] origin-left grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4 [transform:perspective(1800px)_rotateY(9deg)_rotateX(3deg)]">
         <Card title="Service map" meta="last 15 minutes">
           <MiniMap />
         </Card>
@@ -233,7 +239,7 @@ function Scene() {
 
 function Card({ title, meta, children }: { title: string; meta: ReactNode; children: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-lg border bg-card">
+    <div className="min-w-0 rounded-xl border bg-card/95 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.5)]">
       <div className="flex h-8 items-center justify-between border-b px-3 text-[11.5px]">
         <span className="font-medium">{title}</span>
         <span className="text-faint">{meta}</span>
