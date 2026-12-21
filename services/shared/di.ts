@@ -66,20 +66,32 @@ export const Controller = (prefix: string, ...deps: Dependency[]) => Injectable(
 
 // ---------- HTTP routes ----------
 
-type Route = { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; handler: string | symbol; status?: number }
+/**
+ * `scope`: the permission a signed-in person's role must grant to call the route (see the auth module's
+ * SCOPES). `false`: a change anyone allowed in may make. Every change in a mount that requires scopes must
+ * say one or the other, so a new route cannot forget it.
+ */
+type RouteOptions = { status?: number; scope?: string | false }
+type Route = { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; handler: string | symbol } & RouteOptions
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    scope?: string | false
+  }
+}
 const ROUTES = Symbol('routes')
 
 const route =
   (method: Route['method']) =>
-  (path = '', options: { status?: number } = {}) =>
+  (path = '', options: RouteOptions = {}) =>
   (_handler: unknown, context: ClassMethodDecoratorContext) =>
-    remember<Route>(context, ROUTES, { method, path, handler: context.name, status: options.status })
+    remember<Route>(context, ROUTES, { method, path, handler: context.name, ...options })
 export const Get = route('GET')
 /** `status`: the code to answer with instead of 200, such as 201 for a create. */
 export const Post = route('POST')
 export const Put = route('PUT')
 /** Answers 204 with no body unless `status` says otherwise. */
-export const Delete = (path = '', options: { status?: number } = {}) => route('DELETE')(path, { status: options.status ?? 204 })
+export const Delete = (path = '', options: RouteOptions = {}) => route('DELETE')(path, { ...options, status: options.status ?? 204 })
 
 type Handler = (req: FastifyRequest, reply: FastifyReply) => unknown
 
@@ -87,7 +99,7 @@ type Handler = (req: FastifyRequest, reply: FastifyReply) => unknown
  * Registers every route of the given controllers on `api`. A handler gets the request and the reply, and
  * returns the response body (or sends it itself). This runs once, at startup.
  */
-export function mount(api: FastifyInstance, container: Container, controllers: Class[]) {
+export function mount(api: FastifyInstance, container: Container, controllers: Class[], opts: { requireScopes?: boolean } = {}) {
   for (const cls of controllers) {
     const declaration = declarationOf(cls)
     if (declaration?.kind !== 'controller') throw new Error(`${cls.name} is not a @Controller`)
@@ -95,9 +107,12 @@ export function mount(api: FastifyInstance, container: Container, controllers: C
     for (const r of recall<Route>(cls, ROUTES)) {
       const handler = controller[r.handler]!.bind(controller)
       const status = r.status
+      const url = `${declaration.prefix}${r.path}`.replace(/\/+$/, '') || '/'
+      if (opts.requireScopes && r.method !== 'GET' && r.scope === undefined) throw new Error(`${r.method} ${url} must declare a scope (or scope: false)`)
       api.route({
         method: r.method,
-        url: `${declaration.prefix}${r.path}`.replace(/\/+$/, '') || '/',
+        url,
+        config: { scope: r.scope },
         handler: status
           ? async (req: FastifyRequest, reply: FastifyReply) => {
               const result = await handler(req, reply)

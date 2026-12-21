@@ -7,11 +7,12 @@ import { DataTable, Empty, Panel, Segmented } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api, useApi } from '@/lib/api'
 import { ago } from '@/lib/format'
-import { type FreshKey, type Role, setProject, takeFreshKeys, useAccount, useCurrentProject } from '@/lib/session'
+import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
 
 type KeyInfo = Omit<FreshKey, 'key'> & { created_by: string }
 type Config = { signup: boolean; ingest_url: string; grpc_url: string }
@@ -23,6 +24,9 @@ export function SettingsPage() {
   const search = useSearch({ from: '/settings' })
   welcomeKeys ??= search.welcome ? takeFreshKeys() : []
   const project = useCurrentProject()
+  const canKeys = useCan('keys:manage')
+  const canMembers = useCan('members:manage')
+  const canRoles = useCan('roles:manage')
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<Config>('/v1/auth/config') })
   const ingestKey = welcomeKeys.find((k) => k.scope === 'ingest')?.key
 
@@ -34,8 +38,9 @@ export function SettingsPage() {
         <Panel title="Connect your app" bodyClassName="grid gap-4 p-4">
           <Connect config={config.data} ingestKey={ingestKey} />
         </Panel>
-        {project && <Keys projectId={project.id} admin={project.role === 'admin' && project.kind !== 'self'} />}
-        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} admin={project.role === 'admin'} />}
+        {project && <Keys projectId={project.id} admin={canKeys && project.kind !== 'self'} />}
+        {project && project.kind !== 'self' && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
+        {project && project.kind !== 'self' && <Roles projectId={project.id} editable={canRoles} />}
         <Projects />
         <AccountSection />
       </div>
@@ -237,29 +242,124 @@ function Keys({ projectId, admin }: { projectId: string; admin: boolean }) {
 type Member = { id: string; email: string; name: string; role: Role }
 type Invite = { id: string; email: string; role: Role; created_at: string; expires_at: string }
 
-const ROLE_HELP: Record<Role, string> = {
-  viewer: 'Sees everything; changes nothing',
-  editor: 'Also changes dashboards, alerts, SLOs and saved views',
-  admin: 'Also manages keys, members and roles',
-}
+type RoleDef = { id: string; name: string; description: string; scopes: Scope[]; builtin?: boolean; members: number }
+type RolesInfo = { roles: RoleDef[]; scopes: { id: Scope; description: string }[] }
+const useRoles = (projectId: string) => useApi<RolesInfo>(`/v1/projects/${projectId}/roles`)
 
-function RoleSelect({ value, onChange, label }: { value: Role; onChange: (role: Role) => void; label: string }) {
+function RoleSelect({ roles, value, onChange, label }: { roles: RoleDef[]; value: Role; onChange: (role: Role) => void; label: string }) {
   return (
-    <Select value={value} onValueChange={(v) => onChange(v as Role)}>
-      <SelectTrigger className="h-7 w-[92px] rounded-md text-[12px] capitalize" aria-label={label}>
-        <SelectValue>{value}</SelectValue>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="h-7 w-[112px] rounded-md text-[12px]" aria-label={label}>
+        <SelectValue>{roles.find((r) => r.id === value)?.name ?? value}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
-        {(['viewer', 'editor', 'admin'] as const).map((r) => (
-          <SelectItem key={r} value={r} className="text-[12.5px]">
+        {roles.map((r) => (
+          <SelectItem key={r.id} value={r.id} className="text-[12.5px]">
             <span className="grid leading-tight">
-              <span className="capitalize">{r}</span>
-              <span className="text-[11px] text-faint">{ROLE_HELP[r]}</span>
+              <span>{r.name}</span>
+              {r.description && <span className="text-[11px] text-faint">{r.description}</span>}
             </span>
           </SelectItem>
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+/** Each role of the project against every scope: what it allows, changed in place by those who may. */
+function Roles({ projectId, editable }: { projectId: string; editable: boolean }) {
+  const info = useRoles(projectId)
+  const queryClient = useQueryClient()
+  const [name, setName] = useState('')
+  const [deleting, setDeleting] = useState<RoleDef | null>(null)
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/roles`] }), queryClient.invalidateQueries({ queryKey: ['account'] })])
+  const roles = info.data?.roles ?? []
+  const toggle = (role: RoleDef, scope: Scope, on: boolean) =>
+    api(`/v1/projects/${projectId}/roles/${role.id}`, {}, { method: 'PUT', body: { name: role.name, description: role.description, scopes: on ? [...role.scopes, scope] : role.scopes.filter((s) => s !== scope) } }).then(refresh, (err: Error) => toast.error(err.message))
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await api(`/v1/projects/${projectId}/roles`, {}, { method: 'POST', body: { name: name.trim(), scopes: [] } }).then(
+      () => {
+        setName('')
+        toast.success('Role created: tick what it may do')
+      },
+      (err: Error) => toast.error(err.message),
+    )
+    refresh()
+  }
+  const remove = async (role: RoleDef) => {
+    await api(`/v1/projects/${projectId}/roles/${role.id}`, {}, { method: 'DELETE' }).catch((err: Error) => toast.error(err.message))
+    setDeleting(null)
+    refresh()
+  }
+  return (
+    <Panel title="Roles" bodyClassName="grid gap-3 p-4">
+      <p className="text-[12.5px] text-muted-foreground">
+        Every member reads everything in the project. A role says what else they may change. Admin always allows everything, so the project can never lock itself out.
+      </p>
+      <div className="scrollbar-thin overflow-x-auto rounded-md border">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b">
+              <th scope="col" className="px-3 py-2 text-left font-normal text-faint">Allows</th>
+              {roles.map((role) => (
+                <th key={role.id} scope="col" className="min-w-[96px] px-2 py-2 text-center align-bottom font-normal">
+                  <span className="group inline-flex items-center gap-1">
+                    <span className="font-medium text-foreground" title={role.description}>{role.name}</span>
+                    {editable && !role.builtin && (
+                      <button type="button" aria-label={`Delete the ${role.name} role`} className="rounded-[3px] p-0.5 text-faint hover:text-error" onClick={() => setDeleting(role)}>
+                        <Trash2 className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                  <span className="block text-[11px] text-faint">{role.members === 1 ? '1 member' : `${role.members} members`}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {(info.data?.scopes ?? []).map((scope) => (
+              <tr key={scope.id}>
+                <th scope="row" className="px-3 py-1.5 text-left font-normal">
+                  {scope.description}
+                  <span className="num ml-2 text-[11px] text-faint">{scope.id}</span>
+                </th>
+                {roles.map((role) => (
+                  <td key={role.id} className="px-2 py-1.5 text-center">
+                    <Checkbox
+                      checked={role.scopes.includes(scope.id)}
+                      disabled={!editable || role.id === 'admin'}
+                      onCheckedChange={(on) => toggle(role, scope.id, on === true)}
+                      aria-label={`${role.name}: ${scope.description}`}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editable && (
+        <form onSubmit={create} className="flex gap-2">
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="On-call, Analyst…" aria-label="New role name" className="h-8 max-w-xs text-[13px]" />
+          <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5 rounded-md text-[12px]" disabled={!name.trim()}>
+            <Plus className="size-3.5" /> New role
+          </Button>
+        </form>
+      )}
+      <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete the {deleting?.name} role?</DialogTitle>
+            <DialogDescription>Members must have another role first. Pending invitations for it join as viewers.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button variant="destructive" size="sm" onClick={() => deleting && remove(deleting)}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Panel>
   )
 }
 
@@ -271,9 +371,13 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
   const invites = useApi<{ invites: Invite[] }>(`/v1/projects/${projectId}/invites`)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('editor')
+  const roles = useRoles(projectId).data?.roles ?? []
+  const roleName = (id: Role) => roles.find((r) => r.id === id)?.name ?? id
   const [link, setLink] = useState<{ email: string; url: string; emailed: boolean } | null>(null)
   const [removing, setRemoving] = useState<Member | null>(null)
   const refresh = () => {
+    // Member counts per role change too.
+    queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/roles`] })
     queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/members`] })
     queryClient.invalidateQueries({ queryKey: [`/v1/projects/${projectId}/invites`] })
   }
@@ -308,8 +412,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
   return (
     <Panel title="Members" bodyClassName="grid gap-3 p-4">
       <p className="text-[12.5px] text-muted-foreground">
-        Everyone here sees {projectName}'s data. <span className="text-foreground">Editors</span> also change its dashboards, alerts, SLOs and saved views;{' '}
-        <span className="text-foreground">admins</span> also manage its keys, members and roles.
+        Everyone here sees {projectName}'s data; what else each person may do comes from their role, below.
       </p>
       <ul className="divide-y rounded-md border text-[12.5px]">
         {(members.data?.members ?? []).map((m) => (
@@ -320,7 +423,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
               {m.id === me?.id && <span className="ml-1.5 text-faint">(you)</span>}
               <span className="block truncate text-muted-foreground">{m.email}</span>
             </span>
-            {admin ? <RoleSelect value={m.role} onChange={(r) => changeRole(m, r)} label={`Role of ${m.name}`} /> : <span className="text-[12px] text-muted-foreground capitalize">{m.role}</span>}
+            {admin ? <RoleSelect roles={roles} value={m.role} onChange={(r) => changeRole(m, r)} label={`Role of ${m.name}`} /> : <span className="text-[12px] text-muted-foreground">{roleName(m.role)}</span>}
             {(admin || m.id === me?.id) && (
               <Button variant="ghost" size="sm" className="h-7 rounded-md text-[12px] text-muted-foreground hover:text-error" onClick={() => setRemoving(m)}>
                 {m.id === me?.id ? 'Leave' : 'Remove'}
@@ -334,7 +437,7 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
             <span className="min-w-0 flex-1">
               <span className="text-muted-foreground">{i.email}</span>
               <span className="block text-faint">
-                invited as <span className="capitalize">{i.role}</span> {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}
+                invited as {roleName(i.role)} {ago(i.created_at)}, link works until {new Date(i.expires_at).toLocaleDateString()}
               </span>
             </span>
             {admin && (
@@ -353,13 +456,13 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
       {admin ? (
         <form onSubmit={invite} className="flex gap-2">
           <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" aria-label="Email to invite" className="h-8 max-w-sm text-[13px]" />
-          <RoleSelect value={role} onChange={setRole} label="Role for the invitation" />
+          <RoleSelect roles={roles} value={role} onChange={setRole} label="Role for the invitation" />
           <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5 rounded-md text-[12px]" disabled={!email}>
             <Plus className="size-3.5" /> Invite
           </Button>
         </form>
       ) : (
-        <p className="text-[12px] text-faint">Only admins can invite people or change roles.</p>
+        <p className="text-[12px] text-faint">Your role does not allow inviting people or changing roles.</p>
       )}
       <Dialog open={!!link} onOpenChange={(open) => !open && setLink(null)}>
         <DialogContent className="sm:max-w-lg">
@@ -436,6 +539,7 @@ function NewKey({ projectId, onClose, onCreated }: { projectId: string; onClose:
 function Projects() {
   const account = useAccount()
   const current = useCurrentProject()
+  const canRename = useCan('project:manage')
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [newName, setNewName] = useState('')
@@ -446,6 +550,7 @@ function Projects() {
         A project keeps its data, dashboards, alerts and keys apart from every other. Use one per product or environment. You are in <strong className="text-foreground">{current?.name}</strong>.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
+        {canRename && current?.kind !== 'self' && (
         <Row label="Rename this project">
           <form
             className="flex gap-2"
@@ -461,6 +566,7 @@ function Projects() {
             <Button type="submit" size="sm" variant="outline" className="h-8" disabled={!name.trim()}>Save</Button>
           </form>
         </Row>
+        )}
         <Row label="New project">
           <form
             className="flex gap-2"

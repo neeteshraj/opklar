@@ -18,17 +18,17 @@ export class SloController extends BaseController<SloService> {
     return this.service.get(req.project, req.params.id)
   }
 
-  @Post('', { status: 201 })
+  @Post('', { scope: 'slos:write', status: 201 })
   create(req: FastifyRequest) {
     return this.service.create(req.project, this.parse(sloSchema, req.body))
   }
 
-  @Put('/:id')
+  @Put('/:id', { scope: 'slos:write' })
   update(req: ById) {
     return this.service.update(req.project, req.params.id, this.parse(sloSchema, req.body))
   }
 
-  @Delete('/:id')
+  @Delete('/:id', { scope: 'slos:write' })
   remove(req: ById) {
     return this.service.remove(req.project, req.params.id)
   }

@@ -4,11 +4,12 @@
 // project:{id} (hash), user:{id}:projects / project:{id}:members (sets), apikeys:{scope} (sha256(key) ->
 // project, read by every service), apikey:{sha256(key)} (hash: name, scope, project...), project:{id}:keys,
 // invite:{sha256(token)} (hash, with TTL), project:{id}:invites (set of digests), reset:/verify:{sha256(token)},
-// project:{id}:roles (user id -> viewer | editor | admin; absent: admin, as every member was before roles).
+// project:{id}:roles (user id -> role id; absent: admin, as every member was before roles),
+// project:{id}:roledefs (role id -> JSON role: custom ones, and changes to the built-in viewer and editor).
 import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
-import type { Invite, KeyInfo, Project, Role, User } from './schema.ts'
+import type { Invite, KeyInfo, Project, Role, RoleDef, User } from './schema.ts'
 
 export type Session = { user: string; created_at: string }
 
@@ -86,6 +87,16 @@ export class AccountRepository {
   }
   setRole(projectId: string, userId: string, role: Role) {
     return this.redis.hset(`project:${projectId}:roles`, userId, role)
+  }
+  async roleDefs(projectId: string): Promise<Record<string, RoleDef>> {
+    const all = await this.redis.hgetall(`project:${projectId}:roledefs`)
+    return Object.fromEntries(Object.entries(all).map(([id, json]) => [id, JSON.parse(json) as RoleDef]))
+  }
+  saveRoleDef(projectId: string, def: RoleDef) {
+    return this.redis.hset(`project:${projectId}:roledefs`, def.id, JSON.stringify(def))
+  }
+  deleteRoleDef(projectId: string, id: string) {
+    return this.redis.hdel(`project:${projectId}:roledefs`, id)
   }
 
   async projectsOf(userId: string): Promise<Project[]> {

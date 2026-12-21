@@ -18,17 +18,17 @@ export class DashboardController extends BaseController<DashboardService> {
     return this.service.get(req.project, req.params.id)
   }
 
-  @Post('', { status: 201 })
+  @Post('', { scope: 'dashboards:write', status: 201 })
   create(req: FastifyRequest) {
     return this.service.create(req.project, this.parse(dashboardSchema, req.body))
   }
 
-  @Put('/:id')
+  @Put('/:id', { scope: 'dashboards:write' })
   update(req: ById) {
     return this.service.update(req.project, req.params.id, this.parse(dashboardSchema, req.body))
   }
 
-  @Delete('/:id')
+  @Delete('/:id', { scope: 'dashboards:write' })
   remove(req: ById) {
     return this.service.remove(req.project, req.params.id)
   }

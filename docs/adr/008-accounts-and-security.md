@@ -41,11 +41,12 @@ The console signed in with a query API key pasted into the browser, and keys cam
   - The secret travels in the link's fragment (`#invite=`), which browsers never send to a server. It stays out of access logs and Referer headers, and the console removes it from the address bar at once.
   - An unknown, used, expired or someone else's invitation gets the same 404.
   - Members can remove members or leave. Removal takes effect on the next request. The last member cannot leave.
-- **Roles:** each member of a project is a viewer, editor or admin.
-  - Viewers read everything. One check in the API's request hook refuses every change they send to the project's data, so a new route cannot forget it.
-  - Editors also change dashboards, alerts, SLOs, saved views and exception status. Admins also manage keys, members, invitations, roles and the project's name.
-  - Invitations carry the role (editor unless chosen). Anyone may leave a project; a project always keeps an admin, so the last one cannot leave or step down.
-  - Members from before roles existed count as admins, which is what they could do then.
+- **Roles and scopes:**
+  - A scope is one thing a person may change, such as `dashboards:write`, `alerts:write`, `keys:manage` or `members:manage`. The list lives in `modules/auth/schema.ts`. Every member reads everything in their project.
+  - A role is a named set of scopes, defined per project. Viewer (no scopes), editor (the data) and admin (everything) exist in every project. Projects can change what viewer and editor allow, and add roles of their own. Admin always allows everything, so a project can never lock itself out.
+  - Each route that changes something declares its scope in its decorator (`@Post('', { scope: 'dashboards:write' })`). One request hook checks it against the person's role in the project the route acts on. Startup fails if a change route declares neither a scope nor `scope: false`, so a new route cannot forget it.
+  - Invitations carry a role; one deleted before the invitation is used joins as viewer. Anyone may leave a project, and a project always keeps an admin. Members from before roles existed count as admins, which is what they could do then.
+  - The console reads the scopes from the account and hides what would be refused. That is only for looks: the API decides.
 - **Password reset:**
   - Offered only when the server can send email and has `ORIEL_PUBLIC_URL`. Links are built from that URL, never from a request's Host or Origin, so a forged request cannot make the email point elsewhere (reset poisoning).
   - Asking always gets the same 202, and the email goes out after the answer. Neither the reply nor its timing says whether an address has an account.

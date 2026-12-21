@@ -25,6 +25,7 @@ import {
   type PanelQuery,
   useApi,
 } from '@/lib/api'
+import { useCan } from '@/lib/session'
 import { ago, clock, metricFormat } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -96,15 +97,18 @@ export function AlertsPage() {
   const list = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 15_000 })
   const events = useApi<{ events: AlertEvent[] }>('/v1/alerts/events', { limit: 50 }, { refetchInterval: 15_000 })
   const names = new Map((list.data?.rules ?? []).map((r) => [r.id, r.name]))
-  const creating = search.create ? draftFrom(search) : null
+  const canEdit = useCan('alerts:write')
+  const creating = canEdit && search.create ? draftFrom(search) : null
   const close = () => navigate({ search: {}, replace: true })
 
   return (
     <>
       <PageBar title="Alerts">
-        <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => navigate({ search: { create: true } })}>
-          <Plus className="size-3.5" /> New alert rule
-        </Button>
+        {canEdit && (
+          <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => navigate({ search: { create: true } })}>
+            <Plus className="size-3.5" /> New alert rule
+          </Button>
+        )}
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
@@ -121,7 +125,7 @@ export function AlertsPage() {
                   <span className="flex flex-col items-center gap-3">
                     Alert on metrics, traces, logs or exceptions: a threshold, a value unusual for the hours before it, or a new or returning exception. Notifications go by email, Slack or webhook.
                     <span className="flex flex-wrap justify-center gap-2">
-                      {STARTERS.map((r) => (
+                      {canEdit && STARTERS.map((r) => (
                         <Button
                           key={r.name}
                           variant="outline"
@@ -176,6 +180,7 @@ export function AlertPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const range = useTimeRange('6h')
+  const canEdit = useCan('alerts:write')
   const path = `/v1/alerts/${id}`
   const rule = useApi<AlertRule & { events: AlertEvent[] }>(path, {}, { refetchInterval: 15_000 })
   const catalog = useApi<{ metrics: MetricInfo[] }>('/v1/metrics')
@@ -221,7 +226,7 @@ export function AlertPage() {
           </span>
         }
       >
-        {r.silenced_until ? (
+        {!canEdit ? null : r.silenced_until ? (
           <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => silence(null)} title="Notify again from now on">
             <BellOff className="size-3.5" /> Silenced until {clock(r.silenced_until)} · Unmute
           </Button>
@@ -250,9 +255,12 @@ export function AlertPage() {
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(true)}>
-          <Pencil className="size-3.5" /> Edit
-        </Button>
+        {canEdit && (
+          <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(true)}>
+            <Pencil className="size-3.5" /> Edit
+          </Button>
+        )}
+        {canEdit && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="icon" className="size-7 rounded-md" aria-label="Rule actions">
@@ -266,6 +274,7 @@ export function AlertPage() {
             <DropdownMenuItem variant="destructive" className="text-[12.5px]" onSelect={() => setDeleting(true)}><Trash2 /> Delete rule</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
         <TimeRangePicker fallback="6h" />
       </PageBar>
       <div className="grid gap-3 p-4">

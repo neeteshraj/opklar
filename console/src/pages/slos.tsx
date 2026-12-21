@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api, useApi } from '@/lib/api'
+import { useCan } from '@/lib/session'
 import { compact, duration } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -57,12 +58,15 @@ export function SlosPage() {
   const list = useApi<{ slos: Slo[]; latency_thresholds_ms: number[] }>('/v1/slos', {}, { refetchInterval: 60_000 })
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
+  const canEdit = useCan('slos:write')
   return (
     <>
       <PageBar title="SLOs">
-        <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setCreating(true)}>
-          <Plus className="size-3.5" /> New SLO
-        </Button>
+        {canEdit && (
+          <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setCreating(true)}>
+            <Plus className="size-3.5" /> New SLO
+          </Button>
+        )}
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
@@ -78,9 +82,11 @@ export function SlosPage() {
                 <Empty icon={<Target className="size-5" />} title="No SLOs yet">
                   <span className="flex flex-col items-center gap-3">
                     Promise what users can count on, such as 99.9% of checkouts succeeding, and see how much room is left.
-                    <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setCreating(true)}>
-                      <Plus className="size-3.5" /> New SLO
-                    </Button>
+                    {canEdit && (
+                      <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setCreating(true)}>
+                        <Plus className="size-3.5" /> New SLO
+                      </Button>
+                    )}
                   </span>
                 </Empty>
               }
@@ -121,6 +127,8 @@ export function SloPage() {
   const { id } = useParams({ from: '/slos/$id' })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const canEdit = useCan('slos:write')
+  const canAlert = useCan('alerts:write')
   const slo = useApi<SloDetail>(`/v1/slos/${id}`, {}, { refetchInterval: 60_000 })
   const [deleting, setDeleting] = useState(false)
   const s = slo.data
@@ -153,7 +161,7 @@ export function SloPage() {
         >
           <ServiceName name={s.service} />
         </Link>
-        {s.kind === 'availability' && (
+        {canAlert && s.kind === 'availability' && (
           <Button
             variant="outline"
             size="sm"
@@ -169,9 +177,11 @@ export function SloPage() {
             <BellRing className="size-3.5" /> Alert on fast burn
           </Button>
         )}
-        <Button variant="outline" size="icon" className="size-7 rounded-md" aria-label="Delete SLO" onClick={() => setDeleting(true)}>
-          <Trash2 className="size-3.5" />
-        </Button>
+        {canEdit && (
+          <Button variant="outline" size="icon" className="size-7 rounded-md" aria-label="Delete SLO" onClick={() => setDeleting(true)}>
+            <Trash2 className="size-3.5" />
+          </Button>
+        )}
       </PageBar>
       <div className="grid gap-3 p-4">
         <p className="text-[12.5px] text-muted-foreground">

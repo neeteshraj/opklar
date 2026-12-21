@@ -11,7 +11,7 @@ import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
-import { AUTH_CONFIG, type AuthConfig } from './modules/auth/schema.ts'
+import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
 import { NOTIFIER_CONFIG, type NotifierConfig } from './modules/alerts/notifier.ts'
 import { AlertService } from './modules/alerts/service.ts'
@@ -153,11 +153,13 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       } else {
         req.project = (await auth.projects(identity.user.id))[0]?.id ?? ''
       }
-      // Viewers read; every change to a project's data needs an editor or admin. Project management
-      // (/v1/projects: keys, members, leaving) checks its own roles.
-      if (!SAFE.has(req.method) && req.project && !req.routeOptions.url?.startsWith('/v1/projects') && (await auth.role(req.project, identity.user.id)) === 'viewer') throw fail(403, 'viewers cannot change anything in this project; ask an admin for editor access')
+      // Every change names the scope it needs (mount refuses one that does not); the person's role in the
+      // project it acts on must grant it. That project is the route's own (/v1/projects/:project/...), or the
+      // one in use.
+      const scope = req.routeOptions.config.scope
+      if (scope) await auth.authorize((req.params as { project?: string }).project ?? req.project, identity.user.id, scope as Scope)
     })
-    mount(api, container, CONTROLLERS)
+    mount(api, container, CONTROLLERS, { requireScopes: true })
   })
 
   const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)

@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
 import { fail } from '../../../shared/validation.ts'
-import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, roleBody, signinBody, signupBody, verifyBody } from './schema.ts'
+import { acceptBody, forgotBody, inviteBody, keyBody, passwordBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
 /** The session cookie's value from a request, if any. */
@@ -99,6 +99,7 @@ type ByProject = FastifyRequest<{ Params: { project: string } }>
 type ByKey = FastifyRequest<{ Params: { project: string; key: string } }>
 type ByMember = FastifyRequest<{ Params: { project: string; member: string } }>
 type ByInvite = FastifyRequest<{ Params: { project: string; invite: string } }>
+type ByRole = FastifyRequest<{ Params: { project: string; role: string } }>
 
 /** Projects and their API keys, for the signed-in user (an API key cannot manage keys). */
 @Controller('/v1/projects', AuthService)
@@ -108,12 +109,13 @@ export class ProjectController extends BaseController<AuthService> {
     return { projects: await this.service.projects(this.user(req)) }
   }
 
-  @Post('', { status: 201 })
+  // A new project of one's own: nothing in an existing project changes.
+  @Post('', { status: 201, scope: false })
   create(req: FastifyRequest) {
     return this.service.createProject(this.user(req), this.parse(projectBody, req.body).name)
   }
 
-  @Put('/:project', { status: 204 })
+  @Put('/:project', { status: 204, scope: 'project:manage' })
   rename(req: ByProject) {
     return this.service.renameProject(this.user(req), req.params.project, this.parse(projectBody, req.body).name)
   }
@@ -124,13 +126,13 @@ export class ProjectController extends BaseController<AuthService> {
   }
 
   /** The new key's secret is in this answer only. */
-  @Post('/:project/keys', { status: 201 })
+  @Post('/:project/keys', { status: 201, scope: 'keys:manage' })
   createKey(req: ByProject) {
     const { name, scope } = this.parse(keyBody, req.body)
     return this.service.createKey(req.params.project, this.user(req), name, scope)
   }
 
-  @Delete('/:project/keys/:key')
+  @Delete('/:project/keys/:key', { scope: 'keys:manage' })
   revokeKey(req: ByKey) {
     return this.service.revokeKey(this.user(req), req.params.project, req.params.key)
   }
@@ -140,12 +142,13 @@ export class ProjectController extends BaseController<AuthService> {
     return { members: await this.service.members(this.user(req), req.params.project) }
   }
 
-  @Delete('/:project/members/:member')
+  // Anyone may leave; removing someone else needs members:manage, which the service checks.
+  @Delete('/:project/members/:member', { scope: false })
   removeMember(req: ByMember) {
     return this.service.removeMember(this.user(req), req.params.project, req.params.member)
   }
 
-  @Put('/:project/members/:member', { status: 204 })
+  @Put('/:project/members/:member', { status: 204, scope: 'members:manage' })
   setRole(req: ByMember) {
     return this.service.setRole(this.user(req), req.params.project, req.params.member, this.parse(roleBody, req.body).role)
   }
@@ -156,15 +159,36 @@ export class ProjectController extends BaseController<AuthService> {
   }
 
   /** The invitation's secret is in this answer only. */
-  @Post('/:project/invites', { status: 201 })
+  @Post('/:project/invites', { status: 201, scope: 'members:manage' })
   invite(req: ByProject) {
     const { email, role } = this.parse(inviteBody, req.body)
     return this.service.invite(this.user(req), req.params.project, email, role)
   }
 
-  @Delete('/:project/invites/:invite')
+  @Delete('/:project/invites/:invite', { scope: 'members:manage' })
   revokeInvite(req: ByInvite) {
     return this.service.revokeInvite(this.user(req), req.params.project, req.params.invite)
+  }
+
+  /** The project's roles, what each allows, and every scope there is. */
+  @Get('/:project/roles')
+  roles(req: ByProject) {
+    return this.service.roles(this.user(req), req.params.project)
+  }
+
+  @Post('/:project/roles', { status: 201, scope: 'roles:manage' })
+  createRole(req: ByProject) {
+    return this.service.createRole(this.user(req), req.params.project, this.parse(roleDefBody, req.body))
+  }
+
+  @Put('/:project/roles/:role', { scope: 'roles:manage' })
+  updateRole(req: ByRole) {
+    return this.service.updateRole(this.user(req), req.params.project, req.params.role, this.parse(roleDefBody, req.body))
+  }
+
+  @Delete('/:project/roles/:role', { scope: 'roles:manage' })
+  deleteRole(req: ByRole) {
+    return this.service.deleteRole(this.user(req), req.params.project, req.params.role)
   }
 
   private user(req: FastifyRequest) {

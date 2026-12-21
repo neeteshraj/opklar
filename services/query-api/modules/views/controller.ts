@@ -11,12 +11,12 @@ export class ViewController extends BaseController<ViewService> {
     return { views: await this.service.list(req.project, this.parse(listQuery, req.query).page) }
   }
 
-  @Post('', { status: 201 })
+  @Post('', { scope: 'views:write', status: 201 })
   create(req: FastifyRequest) {
     return this.service.create(req.project, req.user ?? 'api key', this.parse(viewSchema, req.body))
   }
 
-  @Delete('/:id')
+  @Delete('/:id', { scope: 'views:write' })
   remove(req: FastifyRequest<{ Params: { id: string } }>) {
     return this.service.remove(req.project, req.params.id)
   }

@@ -359,6 +359,58 @@ test('roles: viewers only read, editors change data, admins manage the project, 
   assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 204)
 })
 
+test('custom roles: a project defines roles as sets of scopes, every route checks its scope, and admin cannot be weakened', async () => {
+  const owner = await signup('Roles')
+  await confirm(owner)
+  const project = owner.project.id
+  const base = `/v1/projects/${project}/roles`
+  const listed = (await call('GET', base, { cookie: owner.cookie })).body
+  assert.deepEqual(listed.roles.map((r: any) => r.id), ['viewer', 'editor', 'admin'])
+  assert.ok(listed.scopes.some((s: any) => s.id === 'dashboards:write'))
+
+  // A role that may build dashboards and nothing else.
+  assert.equal((await call('POST', base, { cookie: owner.cookie, body: { name: 'Analyst', scopes: ['made:up'] } })).status, 400)
+  const analyst = await call('POST', base, { cookie: owner.cookie, body: { name: 'Analyst', scopes: ['dashboards:write'] } })
+  assert.equal(analyst.status, 201)
+  assert.match(analyst.body.id, /^r_[0-9a-f]{8}$/)
+  assert.equal((await call('POST', base, { cookie: owner.cookie, body: { name: 'analyst', scopes: [] } })).status, 409)
+  assert.equal((await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email: `nobody-${run}@example.com`, role: 'r_00000000' } })).status, 400)
+
+  const email = `analyst-${run}@example.com`
+  const invited = (await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email, role: analyst.body.id } })).body
+  const joined = await call('POST', '/v1/auth/signup', { body: { name: 'Analyst', email, password: PASSWORD, invite: invited.invite } })
+  const member = { id: joined.body.user.id as string, cookie: cookieOf(joined) }
+  const as = { cookie: member.cookie, headers: { 'x-oriel-project': project } }
+  const me = (await call('GET', '/v1/auth/me', { cookie: member.cookie })).body.projects.find((p: any) => p.id === project)
+  assert.deepEqual([me.role, me.scopes], [analyst.body.id, ['dashboards:write']])
+  assert.equal((await call('POST', '/v1/dashboards', { ...as, body: { title: 'Mine', panels: [] } })).status, 201)
+  const rule = { name: 'r', query: { source: 'metrics', metric: 'process.cpu.utilization', agg: 'max' }, condition: { type: 'threshold', reduce: 'last', window_minutes: 5, op: 'above', threshold: 1 }, channels: [] }
+  const refused = await call('POST', '/v1/alerts', { ...as, body: rule })
+  assert.equal(refused.status, 403)
+  assert.match(refused.body.error, /alert rules/)
+  assert.equal((await call('POST', base, { cookie: member.cookie, body: { name: 'Mine', scopes: ['roles:manage'] } })).status, 403)
+
+  // Changing a role changes what its members may do, at once.
+  assert.equal((await call('PUT', `${base}/${analyst.body.id}`, { cookie: owner.cookie, body: { name: 'Analyst', scopes: ['dashboards:write', 'alerts:write'] } })).status, 200)
+  assert.equal((await call('POST', '/v1/alerts', { ...as, body: rule })).status, 201)
+  assert.equal((await call('PUT', `${base}/${analyst.body.id}`, { cookie: owner.cookie, body: { name: 'Analyst', scopes: [] } })).status, 200)
+  assert.equal((await call('POST', '/v1/dashboards', { ...as, body: { title: 'Again', panels: [] } })).status, 403)
+  // Built-in roles change what they allow, but admin cannot be weakened and built-ins cannot go.
+  assert.equal((await call('PUT', `${base}/admin`, { cookie: owner.cookie, body: { name: 'Admin', scopes: [] } })).status, 400)
+  assert.equal((await call('DELETE', `${base}/viewer`, { cookie: owner.cookie })).status, 400)
+  const viewerNow = (await call('PUT', `${base}/viewer`, { cookie: owner.cookie, body: { name: 'Renamed', description: 'Reads, and saves views', scopes: ['views:write'] } })).body
+  assert.deepEqual([viewerNow.name, viewerNow.scopes], ['Viewer', ['views:write']])
+  // A role in use cannot be deleted; once nobody has it, it can.
+  assert.equal((await call('DELETE', `${base}/${analyst.body.id}`, { cookie: owner.cookie })).status, 409)
+  assert.equal((await call('PUT', `/v1/projects/${project}/members/${member.id}`, { cookie: owner.cookie, body: { role: 'viewer' } })).status, 204)
+  assert.equal((await call('POST', '/v1/views', { ...as, body: { page: 'logs', name: 'mine', search: {} } })).status, 201)
+  assert.equal((await call('DELETE', `${base}/${analyst.body.id}`, { cookie: owner.cookie })).status, 204)
+  // An outsider sees none of it.
+  const outsider = await signup('Nosy')
+  assert.equal((await call('GET', base, { cookie: outsider.cookie })).status, 404)
+  assert.equal((await call('POST', base, { cookie: outsider.cookie, body: { name: 'x', scopes: [] } })).status, 404)
+})
+
 // Last: it uses up this address's sign-in attempts for a minute.
 test('invitations: for one address, used once, only by a member; a removed member loses access at once', async () => {
   const owner = await signup('Owner')

@@ -13,6 +13,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { api, type ExceptionDetail, type ExceptionGroup, type ExceptionStatus, useApi } from '@/lib/api'
 import { ago, clock, compact, percent } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -166,6 +167,8 @@ export function ExceptionPage() {
   const { fingerprint } = useParams({ from: '/exceptions/$fingerprint' })
   const search = useSearch({ from: '/exceptions/$fingerprint' })
   const queryClient = useQueryClient()
+  const canTriage = useCan('exceptions:triage')
+  const canAlert = useCan('alerts:write')
   const range = useTimeRange('24h')
   const path = `/v1/exceptions/${fingerprint}`
   const q = useApi<ExceptionDetail>(path, { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
@@ -202,11 +205,15 @@ export function ExceptionPage() {
           </span>
         }
       >
+        {canAlert && (
         <Button asChild variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]">
           <Link to="/alerts" search={{ create: true, name: `${d.type} in ${d.service}`, query: { source: 'exceptions', measure: 'count', fingerprint: d.fingerprint } }}>
             <BellRing className="size-3.5" /> Alert me
           </Link>
         </Button>
+        )}
+        {canTriage && (
+        <>
         {d.status === 'resolved' || d.status === 'ignored' ? (
           <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setStatus('unresolved')}>
             <RotateCcw className="size-3.5" /> Reopen
@@ -220,6 +227,8 @@ export function ExceptionPage() {
               <CheckCheck className="size-3.5" /> Resolve
             </Button>
           </>
+        )}
+        </>
         )}
         <TimeRangePicker fallback="24h" />
       </PageBar>

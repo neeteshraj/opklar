@@ -5,8 +5,11 @@ import { useSyncExternalStore } from 'react'
 import { ApiError, api } from './api'
 
 export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean }
-export type Role = 'viewer' | 'editor' | 'admin'
-export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role }
+/** What a role can allow beyond reading; the server defines them and checks them on every change. */
+export type Scope = 'dashboards:write' | 'alerts:write' | 'slos:write' | 'views:write' | 'exceptions:triage' | 'keys:manage' | 'members:manage' | 'roles:manage' | 'project:manage'
+/** A role's id: viewer, editor, admin, or one a project made. */
+export type Role = string
+export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 export type Account = { user: User; projects: Project[] }
 export type FreshKey = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; key: string }
 
@@ -82,3 +85,6 @@ sessionStorage.removeItem('oriel.verify')
 export const confirming: Promise<Error | null | undefined> = verify
   ? api('/v1/auth/verify', {}, { method: 'POST', body: { token: verify } }).then(() => null, (err: Error) => err)
   : Promise.resolve(undefined)
+
+/** Whether the account's role in the current project grants a scope. The API checks it too; this only hides what would be refused. */
+export const useCan = (scope: Scope) => useCurrentProject()?.scopes?.includes(scope) ?? false

@@ -31,11 +31,41 @@ const name = z.string().trim().min(1).max(100)
 // An invitation's secret, from the link someone was sent.
 const invite = z.string().regex(/^[A-Za-z0-9_-]{40,64}$/, 'not an invitation')
 export const signupBody = z.strictObject({ name, email, password, project: name.optional(), invite: invite.optional() })
-export const ROLES = ['viewer', 'editor', 'admin'] as const
-export type Role = (typeof ROLES)[number]
-const role = z.enum(ROLES)
+/**
+ * What a role can allow, beyond reading (every member reads everything in a project). Routes name the scope
+ * they need; roles are named sets of these, defined per project.
+ */
+export const SCOPES = {
+  'dashboards:write': 'Create, change and delete dashboards',
+  'alerts:write': 'Create, change, silence and delete alert rules',
+  'slos:write': 'Create, change and delete SLOs',
+  'views:write': 'Save and delete shared views',
+  'exceptions:triage': 'Resolve, ignore and reopen exceptions',
+  'keys:manage': 'Create and revoke API keys',
+  'members:manage': 'Invite and remove members, and change their roles',
+  'roles:manage': 'Create roles and change what they allow',
+  'project:manage': 'Rename the project',
+} as const
+export type Scope = keyof typeof SCOPES
+export const ALL_SCOPES = Object.keys(SCOPES) as Scope[]
+
+/** A role: a named set of scopes. Built-in ones exist in every project; admin always has every scope. */
+export type RoleDef = { id: string; name: string; description: string; scopes: Scope[]; builtin?: boolean }
+export const BUILTIN_ROLES: RoleDef[] = [
+  { id: 'viewer', name: 'Viewer', description: 'Sees everything; changes nothing', scopes: [], builtin: true },
+  { id: 'editor', name: 'Editor', description: 'Works with the data: dashboards, alerts, SLOs, views and exceptions', scopes: ['dashboards:write', 'alerts:write', 'slos:write', 'views:write', 'exceptions:triage'], builtin: true },
+  { id: 'admin', name: 'Admin', description: 'Everything, including keys, members and roles', scopes: ALL_SCOPES, builtin: true },
+]
+/** A role's id: a built-in name, or r_ and random hex for one a project made. */
+export type Role = string
+const role = z.string().regex(/^[a-z0-9_]{1,40}$/, 'not a role')
 export const inviteBody = z.strictObject({ email, role: role.default('editor') })
 export const roleBody = z.strictObject({ role })
+export const roleDefBody = z.strictObject({
+  name,
+  description: z.string().trim().max(200).default(''),
+  scopes: z.array(z.enum(ALL_SCOPES as [Scope, ...Scope[]])).max(ALL_SCOPES.length),
+})
 export const acceptBody = z.strictObject({ invite })
 export const forgotBody = z.strictObject({ email })
 const emailed = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'not a link this server sent')
@@ -49,7 +79,7 @@ export const projectBody = z.strictObject({ name })
 /** verified: the address is confirmed, or this server cannot send email so nothing can be confirmed. */
 export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean }
 /** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
-export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role }
+export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 /** An invitation to join a project, for one email address. */
 export type Invite = { project: string; email: string; invited_by: string; created_at: string; role?: Role }
 export type KeyInfo = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; created_by: string }

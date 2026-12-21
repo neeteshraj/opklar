@@ -17,12 +17,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { api, type Dashboard, type DashboardPanel, type DashboardSummary, type PanelQuery, type PanelView, type PanelWidth, queryKeyOf, useApi } from '@/lib/api'
+import { useCan } from '@/lib/session'
 import { ago } from '@/lib/format'
 
 export function DashboardsPage() {
   const list = useApi<{ dashboards: DashboardSummary[] }>('/v1/dashboards')
   const navigate = useNavigate()
   const search = useSearch({ from: '/dashboards' })
+  const canEdit = useCan('dashboards:write')
   const create = async (from?: (typeof TEMPLATES)[number]) => {
     const body = from ? { title: from.title, description: from.description, panels: from.panels.map((p) => ({ ...p, id: panelId() })) } : { title: 'Untitled dashboard', panels: [] }
     const d = await api<Dashboard>('/v1/dashboards', {}, { method: 'POST', body })
@@ -31,12 +33,15 @@ export function DashboardsPage() {
   return (
     <>
       <PageBar title="Dashboards">
-        <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => create().catch((e: Error) => toast.error(e.message))}>
-          <Plus className="size-3.5" /> New dashboard
-        </Button>
+        {canEdit && (
+          <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => create().catch((e: Error) => toast.error(e.message))}>
+            <Plus className="size-3.5" /> New dashboard
+          </Button>
+        )}
       </PageBar>
       <div className="grid gap-3 p-4">
         <ErrorBox error={list.error} />
+        {canEdit && (
         <section aria-label="Templates" className="grid gap-3 sm:grid-cols-3">
           {TEMPLATES.map((t) => (
             <button
@@ -54,6 +59,7 @@ export function DashboardsPage() {
             </button>
           ))}
         </section>
+        )}
         <Panel bodyClassName="p-1">
           {list.isLoading ? (
             <Loading />
@@ -65,7 +71,7 @@ export function DashboardsPage() {
               initialSort={{ key: 'title', desc: false }}
               empty={
                 <Empty icon={<LayoutDashboard className="size-5" />} title="No dashboards yet">
-                  Start from a template above, create an empty one, or use Add to dashboard on any chart.
+                  {canEdit ? 'Start from a template above, create an empty one, or use Add to dashboard on any chart.' : 'Editors and admins of this project can create them.'}
                 </Empty>
               }
               columns={[
@@ -88,6 +94,8 @@ export function DashboardPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const range = useTimeRange()
+  const canEdit = useCan('dashboards:write')
+  const canAlert = useCan('alerts:write')
   const path = `/v1/dashboards/${id}`
   const services = useApi<{ services: { service: string }[] }>('/v1/services', { from: iso(range.from), to: iso(range.to) }, { staleTime: 60_000 })
   const dash = useApi<Dashboard>(path)
@@ -132,7 +140,9 @@ export function DashboardPage() {
           </Link>
         }
         title={
-          renaming ? (
+          !canEdit ? (
+            d.title
+          ) : renaming ? (
             <TitleInput value={d.title} onDone={(title) => { setRenaming(false); if (title && title !== d.title) save({ ...d, title }) }} />
           ) : (
             <button type="button" className="rounded-[3px] px-1 hover:bg-secondary" title="Rename" onClick={() => setRenaming(true)}>
@@ -154,9 +164,12 @@ export function DashboardPage() {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(newPanel())}>
-          <Plus className="size-3.5" /> Add panel
-        </Button>
+        {canEdit && (
+          <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(newPanel())}>
+            <Plus className="size-3.5" /> Add panel
+          </Button>
+        )}
+        {canEdit && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="icon" className="size-7 rounded-md" aria-label="Dashboard actions">
@@ -169,6 +182,7 @@ export function DashboardPage() {
             <DropdownMenuItem variant="destructive" className="text-[12.5px]" onSelect={() => setDeleting(true)}><Trash2 /> Delete dashboard</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
         <TimeRangePicker />
       </PageBar>
 
@@ -178,7 +192,7 @@ export function DashboardPage() {
             <Empty icon={<LayoutDashboard className="size-5" />} title="This dashboard is empty">
               <span className="flex flex-col items-center gap-3">
                 Add a panel for any metric: a line chart, a single number or a table.
-                <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(newPanel())}><Plus className="size-3.5" /> Add panel</Button>
+                {canEdit && <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setEditing(newPanel())}><Plus className="size-3.5" /> Add panel</Button>}
               </span>
             </Empty>
           </Panel>
@@ -196,10 +210,10 @@ export function DashboardPage() {
                   bodyClassName="p-3"
                   title={<span className="truncate">{p.title || queryLabel(p.query)}</span>}
                   actions={
-                    <PanelMenu
+                    canEdit && <PanelMenu
                       onEdit={() => setEditing(p)}
                       onDuplicate={() => setPanels([...panels.slice(0, i + 1), { ...p, id: panelId() }, ...panels.slice(i + 1)])}
-                      onAlert={() => navigate({ to: '/alerts', search: { create: true, query: p.query, name: p.title || undefined } })}
+                      onAlert={canAlert ? () => navigate({ to: '/alerts', search: { create: true, query: p.query, name: p.title || undefined } }) : undefined}
                       onMove={i > 0 || i < panels.length - 1 ? (by) => move(i, by) : undefined}
                       first={i === 0}
                       last={i === panels.length - 1}
@@ -271,7 +285,7 @@ function PanelMenu({
   first,
   last,
   onRemove,
-}: { onEdit: () => void; onDuplicate: () => void; onAlert: () => void; onMove?: (by: number) => void; first: boolean; last: boolean; onRemove: () => void }) {
+}: { onEdit: () => void; onDuplicate: () => void; onAlert?: () => void; onMove?: (by: number) => void; first: boolean; last: boolean; onRemove: () => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -282,7 +296,7 @@ function PanelMenu({
       <DropdownMenuContent align="end" className="w-40">
         <DropdownMenuItem className="text-[12.5px]" onSelect={onEdit}><Pencil /> Edit</DropdownMenuItem>
         <DropdownMenuItem className="text-[12.5px]" onSelect={onDuplicate}><Copy /> Duplicate</DropdownMenuItem>
-        <DropdownMenuItem className="text-[12.5px]" onSelect={onAlert}><BellRing /> Create alert</DropdownMenuItem>
+        {onAlert && <DropdownMenuItem className="text-[12.5px]" onSelect={onAlert}><BellRing /> Create alert</DropdownMenuItem>}
         {onMove && !first && <DropdownMenuItem className="text-[12.5px]" onSelect={() => onMove(-1)}><MoveLeft /> Move earlier</DropdownMenuItem>}
         {onMove && !last && <DropdownMenuItem className="text-[12.5px]" onSelect={() => onMove(1)}><MoveRight /> Move later</DropdownMenuItem>}
         <DropdownMenuSeparator />

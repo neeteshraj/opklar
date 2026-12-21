@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { api, type Dashboard, type DashboardPanel, type DashboardSummary, queryKeyOf, useApi } from '@/lib/api'
+import { useCan } from '@/lib/session'
 
 export const panelId = () => crypto.randomUUID().slice(0, 8)
 
@@ -13,6 +14,7 @@ export function AddToDashboard({ panel }: { panel: Omit<DashboardPanel, 'id'> })
   const list = useApi<{ dashboards: DashboardSummary[] }>('/v1/dashboards')
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const canEdit = useCan('dashboards:write')
   const done = (d: Dashboard) => {
     queryClient.invalidateQueries({ queryKey: ['/v1/dashboards'] })
     queryClient.setQueryData(queryKeyOf(`/v1/dashboards/${d.id}`), d)
@@ -25,6 +27,7 @@ export function AddToDashboard({ panel }: { panel: Omit<DashboardPanel, 'id'> })
   const create = async () => done(await api<Dashboard>('/v1/dashboards', {}, { method: 'POST', body: { title: 'Untitled dashboard', panels: [{ ...panel, id: panelId() }] } }))
   const run = (work: Promise<void>) => work.catch((err: Error) => toast.error(err.message))
 
+  if (!canEdit) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

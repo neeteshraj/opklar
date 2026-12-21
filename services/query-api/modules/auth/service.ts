@@ -11,7 +11,7 @@ import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository } from './repository.ts'
-import { AUTH_CONFIG, type AuthConfig, type KeyInfo, type Project, ROLES, type Role, type User } from './schema.ts'
+import { AUTH_CONFIG, type AuthConfig, BUILTIN_ROLES, type KeyInfo, type Project, type Role, type RoleDef, SCOPES, type Scope, type User } from './schema.ts'
 
 const SESSION_TTL = 7 * 86_400
 const SCRYPT = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }
@@ -20,6 +20,7 @@ const LOCK_SECONDS = 15 * 60
 const MAX_KEYS = 50
 const INVITE_TTL = 7 * 86_400
 const MAX_INVITES = 50
+const MAX_ROLES = 20
 const RESET_TTL = 3600
 const RESETS_PER_HOUR = 3
 const VERIFY_TTL = 2 * 86_400
@@ -222,14 +223,25 @@ export class AuthService {
 
   // ---------- projects and keys ----------
 
-  /** The user's projects, each with their role in it. */
-  async projects(userId: string) {
+  /** The user's projects, each with their role in it and what that role allows. */
+  async projects(userId: string): Promise<Project[]> {
     const projects = await this.repo.projectsOf(userId)
-    return Promise.all(projects.map(async (p) => ({ ...p, role: await this.repo.role(p.id, userId) })))
+    return Promise.all(projects.map(async (p) => ({ ...p, ...(await this.grant(p.id, userId)) })))
   }
 
-  role(projectId: string, userId: string) {
-    return this.repo.role(projectId, userId)
+  /** A member's role, and the scopes it grants. A role that no longer exists grants nothing. */
+  private async grant(projectId: string, userId: string) {
+    const [role, defs] = await Promise.all([this.repo.role(projectId, userId), this.roleDefs(projectId)])
+    return { role, scopes: defs.find((d) => d.id === role)?.scopes ?? [] }
+  }
+
+  /**
+   * Whether a member may do what a scope allows: 404 when not a member (a project you cannot see does not
+   * exist for you), 403 when the role does not grant it. Every scoped route goes through here.
+   */
+  async authorize(projectId: string, userId: string, scope: Scope) {
+    await this.assertMember(projectId, userId)
+    if (!(await this.grant(projectId, userId)).scopes.includes(scope)) throw fail(403, `your role in this project does not allow this: ${SCOPES[scope].toLowerCase()}`)
   }
 
   async createProject(userId: string, name: string): Promise<Project> {
@@ -240,7 +252,7 @@ export class AuthService {
   }
 
   async renameProject(userId: string, projectId: string, name: string) {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'project:manage')
     await this.repo.renameProject(projectId, name)
   }
 
@@ -251,7 +263,7 @@ export class AuthService {
 
   /** A new key; its secret is in this answer only. */
   async createKey(projectId: string, userId: string, name: string, scope: 'ingest' | 'query') {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'keys:manage')
     if ((await this.repo.keys(projectId)).length >= MAX_KEYS) throw fail(400, `at most ${MAX_KEYS} keys per project`)
     const secret = `oriel_${scope}_${randomBytes(24).toString('base64url')}`
     const digest = sha256(secret)
@@ -262,7 +274,7 @@ export class AuthService {
 
   /** Revokes a key. Services that cached it stop accepting it within 10 seconds. */
   async revokeKey(userId: string, projectId: string, keyId: string) {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'keys:manage')
     const key = (await this.repo.keys(projectId)).find((k) => k.id === keyId)
     if (!key) throw fail(404, 'no such key in this project')
     await this.repo.deleteKey(projectId, key.digest, key.scope)
@@ -276,10 +288,10 @@ export class AuthService {
     return members.map((m) => ({ ...m, role: roles[m.id] ?? ('admin' as Role) })).sort((a, b) => a.created_at.localeCompare(b.created_at))
   }
 
-  /** Removes a member (admins), or yourself (anyone: leaving). A project always keeps an admin. */
+  /** Removes a member, or yourself (anyone may leave). A project always keeps an admin. */
   async removeMember(userId: string, projectId: string, memberId: string) {
     if (memberId === userId) await this.assertMember(projectId, userId)
-    else await this.assertManageable(projectId, userId)
+    else await this.assertManageable(projectId, userId, 'members:manage')
     const members = await this.members(userId, projectId)
     const member = members.find((m) => m.id === memberId)
     if (!member) throw fail(404, 'no such member')
@@ -288,14 +300,70 @@ export class AuthService {
     await this.repo.leaveProject(projectId, memberId)
   }
 
-  /** Changes a member's role (admins only). The last admin cannot step down. */
+  /** Changes a member's role. The last admin cannot step down. */
   async setRole(userId: string, projectId: string, memberId: string, role: Role) {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'members:manage')
+    await this.assertRole(projectId, role)
     const members = await this.members(userId, projectId)
     const member = members.find((m) => m.id === memberId)
     if (!member) throw fail(404, 'no such member')
     if (role !== 'admin') this.keepAnAdmin(members, member)
     await this.repo.setRole(projectId, memberId, role)
+  }
+
+  // ---------- roles ----------
+
+  /** Every role of a project: the built-in ones (viewer and editor as the project changed them), then its own. */
+  async roleDefs(projectId: string): Promise<RoleDef[]> {
+    const stored = await this.repo.roleDefs(projectId)
+    const builtin = BUILTIN_ROLES.map((b) => (b.id !== 'admin' && stored[b.id] ? { ...b, scopes: stored[b.id]!.scopes, description: stored[b.id]!.description } : b))
+    const own = Object.values(stored).filter((d) => !BUILTIN_ROLES.some((b) => b.id === d.id))
+    return [...builtin, ...own.sort((a, b) => a.name.localeCompare(b.name))]
+  }
+
+  async roles(userId: string, projectId: string) {
+    await this.assertMember(projectId, userId)
+    const [defs, members] = await Promise.all([this.roleDefs(projectId), this.members(userId, projectId)])
+    const counts = new Map<string, number>()
+    for (const m of members) counts.set(m.role, (counts.get(m.role) ?? 0) + 1)
+    return { roles: defs.map((d) => ({ ...d, members: counts.get(d.id) ?? 0 })), scopes: Object.entries(SCOPES).map(([id, description]) => ({ id, description })) }
+  }
+
+  async createRole(userId: string, projectId: string, input: { name: string; description: string; scopes: Scope[] }) {
+    await this.assertManageable(projectId, userId, 'roles:manage')
+    const defs = await this.roleDefs(projectId)
+    if (defs.filter((d) => !d.builtin).length >= MAX_ROLES) throw fail(400, `at most ${MAX_ROLES} roles of your own per project`)
+    if (defs.some((d) => d.name.toLowerCase() === input.name.toLowerCase())) throw fail(409, 'a role with this name already exists')
+    const def: RoleDef = { id: `r_${randomBytes(4).toString('hex')}`, name: input.name, description: input.description, scopes: [...new Set(input.scopes)] }
+    await this.repo.saveRoleDef(projectId, def)
+    return def
+  }
+
+  /** Changes what a role allows. Admin always allows everything, so a project can never lock itself out. */
+  async updateRole(userId: string, projectId: string, roleId: string, input: { name: string; description: string; scopes: Scope[] }) {
+    await this.assertManageable(projectId, userId, 'roles:manage')
+    const def = (await this.roleDefs(projectId)).find((d) => d.id === roleId)
+    if (!def) throw fail(404, 'no such role')
+    if (def.id === 'admin') throw fail(400, 'the admin role always allows everything')
+    if (!def.builtin && (await this.roleDefs(projectId)).some((d) => d.id !== roleId && d.name.toLowerCase() === input.name.toLowerCase())) throw fail(409, 'a role with this name already exists')
+    // Built-in roles keep their names; only what they allow, and how they are described, change.
+    const next: RoleDef = { id: def.id, name: def.builtin ? def.name : input.name, description: input.description, scopes: [...new Set(input.scopes)] }
+    await this.repo.saveRoleDef(projectId, next)
+    return { ...next, builtin: def.builtin }
+  }
+
+  async deleteRole(userId: string, projectId: string, roleId: string) {
+    await this.assertManageable(projectId, userId, 'roles:manage')
+    const def = (await this.roleDefs(projectId)).find((d) => d.id === roleId)
+    if (!def) throw fail(404, 'no such role')
+    if (def.builtin) throw fail(400, 'built-in roles cannot be deleted')
+    const holders = Object.values(await this.repo.roles(projectId)).filter((r) => r === roleId).length
+    if (holders) throw fail(409, `${holders} ${holders === 1 ? 'member has' : 'members have'} this role; give them another first`)
+    await this.repo.deleteRoleDef(projectId, roleId)
+  }
+
+  private async assertRole(projectId: string, role: Role) {
+    if (!(await this.roleDefs(projectId)).some((d) => d.id === role)) throw fail(400, 'no such role in this project')
   }
 
   private keepAnAdmin(members: { id: string; role: Role }[], leaving: { id: string; role: Role }) {
@@ -307,7 +375,8 @@ export class AuthService {
    * the link is passed on by the person inviting. An address already a member is refused.
    */
   async invite(userId: string, projectId: string, email: string, role: Role = 'editor') {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'members:manage')
+    await this.assertRole(projectId, role)
     // Invitations email any address: only people who have confirmed their own may send them.
     const sender = await this.repo.user(userId)
     if (!sender || !this.public(sender).verified) throw fail(403, 'confirm your email address before inviting people')
@@ -342,7 +411,7 @@ export class AuthService {
   }
 
   async revokeInvite(userId: string, projectId: string, inviteId: string) {
-    await this.assertManageable(projectId, userId)
+    await this.assertManageable(projectId, userId, 'members:manage')
     const invite = (await this.repo.invites(projectId)).find((i) => i.digest.startsWith(inviteId) && inviteId.length === 12)
     if (!invite) throw fail(404, 'no such invitation')
     await this.repo.deleteInvite(projectId, invite.digest)
@@ -360,15 +429,16 @@ export class AuthService {
     if (!invite || invite.email !== user.email) throw fail(404, 'this invitation is not valid for your account; it may have expired or been used')
     await this.repo.deleteInvite(invite.project, digest)
     const project = { id: invite.project, name: '', created_at: '' }
-    await this.repo.joinProject(project, user.id, ROLES.includes(invite.role!) ? invite.role! : 'editor')
+    // A role deleted since the invitation was sent falls back to the least one.
+    const roles = await this.roleDefs(invite.project)
+    await this.repo.joinProject(project, user.id, roles.some((d) => d.id === invite.role) ? invite.role! : 'viewer')
     return (await this.projects(user.id)).find((p) => p.id === invite.project)
   }
 
-  /** For managing a project (renaming, keys, members): an admin, and not the server's own project, which is read-only. */
-  async assertManageable(projectId: string, userId: string) {
-    await this.assertMember(projectId, userId)
+  /** For managing a project (its name, keys, members, roles): the scope, and not the server's own project, which is read-only. */
+  async assertManageable(projectId: string, userId: string, scope: Scope) {
+    await this.authorize(projectId, userId, scope)
     if ((await this.repo.projectKind(projectId)) === 'self') throw fail(403, "the server's own project is read-only")
-    if ((await this.repo.role(projectId, userId)) !== 'admin') throw fail(403, 'only admins of this project can do that')
   }
 
   /** 404, not 403: whether a project you cannot see exists is not yours to know. */

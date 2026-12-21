@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { type MetricInfo, type MetricKeys, useApi } from '@/lib/api'
+import { useCan } from '@/lib/session'
 import { ago } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -18,6 +19,7 @@ import { cn } from '@/lib/utils'
 const KIND_LABEL: Record<string, string> = { gauge: 'gauge', updown: 'up-down', counter: 'counter', histogram: 'histogram', summary: 'summary' }
 
 export function MetricsPage() {
+  const canEdit = useCan('alerts:write')
   const search = useSearch({ from: '/metrics' })
   const navigate = useNavigate({ from: '/metrics' })
   const set = (patch: Partial<typeof search>) => navigate({ search: (s) => ({ ...s, ...patch }), replace: true })
@@ -104,11 +106,11 @@ export function MetricsPage() {
                 actions={
                   <span className="flex items-center gap-3">
                     <span className="text-[11.5px] text-faint">last seen {ago(selected.last_seen)}</span>
-                    <Button asChild variant="outline" size="sm" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px] font-normal">
+                    {canEdit && <Button asChild variant="outline" size="sm" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px] font-normal">
                       <Link to="/alerts" search={{ create: true, metric: selected.metric, agg, group_by: search.group_by, where: search.where }}>
                         <BellRing className="size-3.5" /> Create alert
                       </Link>
-                    </Button>
+                    </Button>}
                     <AddToDashboard panel={{ title: selected.metric, view: 'line', width: 6, query: { source: 'metrics', metric: selected.metric, agg, group_by: search.group_by, where: search.where } }} />
                   </span>
                 }

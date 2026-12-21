@@ -24,7 +24,7 @@ export class ExceptionController extends BaseController<ExceptionService> {
     return this.service.get(req.project, this.parse(fingerprint, req.params.fingerprint), this.parse(exceptionWindow, req.query))
   }
 
-  @Put('/:fingerprint/status')
+  @Put('/:fingerprint/status', { scope: 'exceptions:triage' })
   setStatus(req: ByFingerprint) {
     return this.service.setStatus(req.project, this.parse(fingerprint, req.params.fingerprint), this.parse(statusBody, req.body).status)
   }

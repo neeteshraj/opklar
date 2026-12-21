@@ -25,38 +25,39 @@ export class AlertController extends BaseController<AlertService> {
     return this.service.get(req.project, req.params.id)
   }
 
-  @Post('', { status: 201 })
+  @Post('', { scope: 'alerts:write', status: 201 })
   create(req: FastifyRequest) {
     return this.service.create(req.project, this.parse(ruleSchema, req.body))
   }
 
   /** What an unsaved rule would say now, for the editor. */
-  @Post('/preview')
+  // A dry run that changes nothing: open to anyone who can read.
+  @Post('/preview', { scope: false })
   preview(req: FastifyRequest) {
     return this.service.preview(req.project, this.parse(ruleSchema, req.body))
   }
 
-  @Put('/:id')
+  @Put('/:id', { scope: 'alerts:write' })
   update(req: ById) {
     return this.service.update(req.project, req.params.id, this.parse(ruleSchema, req.body))
   }
 
-  @Delete('/:id')
+  @Delete('/:id', { scope: 'alerts:write' })
   remove(req: ById) {
     return this.service.remove(req.project, req.params.id)
   }
 
-  @Put('/:id/silence')
+  @Put('/:id/silence', { scope: 'alerts:write' })
   silence(req: ById) {
     return this.service.silence(req.project, req.params.id, this.parse(silenceSchema, req.body).minutes)
   }
 
-  @Delete('/:id/silence')
+  @Delete('/:id/silence', { scope: 'alerts:write' })
   async unsilence(req: ById) {
     await this.service.silence(req.project, req.params.id, null)
   }
 
-  @Post('/:id/test')
+  @Post('/:id/test', { scope: 'alerts:write' })
   test(req: ById) {
     return this.service.test(req.project, req.params.id)
   }

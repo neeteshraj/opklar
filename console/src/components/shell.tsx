@@ -172,7 +172,7 @@ function AccountMenu({ account }: { account: Account }) {
         <span className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate text-[12.5px] text-foreground">{current?.name ?? 'No project'}</span>
           <span className="truncate text-[11px] text-faint">
-            {current?.role === 'viewer' && <span className="text-warn">Viewer · </span>}
+            {current?.scopes?.length === 0 && <span className="text-warn">Read only · </span>}
             {account.user.email}
           </span>
         </span>
@@ -185,7 +185,7 @@ function AccountMenu({ account }: { account: Account }) {
             <FolderKanban />
             <span className="flex-1 truncate">{p.name}</span>
             {p.kind === 'self' && <span className="rounded-[3px] bg-ok/15 px-1 text-[10px] font-medium text-ok">live</span>}
-            {p.role && p.role !== 'admin' && <span className="text-[11px] text-faint">{p.role}</span>}
+            {p.scopes?.length === 0 && <span className="text-[11px] text-faint">read only</span>}
             {current?.id === p.id && <Check className="text-primary" />}
           </DropdownMenuItem>
         ))}
