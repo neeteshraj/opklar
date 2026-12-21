@@ -83,4 +83,48 @@ export class PeopleRepository extends BaseRepository {
       ),
     ])
   }
+
+  /**
+   * Who an incident touched: the people whose requests failed in the window (of these services, if named), or
+   * who hit this exception group; what each was doing just before; and the operations that failed for them.
+   */
+  impact(project: string, w: Window, services: string[], fingerprint: string | null, limit: number) {
+    const params = { project, services, fingerprint: fingerprint ?? '', limit, from: w.from / 1000, to: w.to / 1000 }
+    const hit = fingerprint
+      ? `(SELECT coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) AS person, timestamp, concat(service, ' · ', operation) AS what FROM exceptions
+          WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND fingerprint = {fingerprint:String}
+            AND coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) != '')`
+      : `(SELECT enduser_id AS person, timestamp, concat(service, ' · ', name) AS what FROM spans
+          WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND ${ENTRY} AND status_code = 2 AND enduser_id != ''
+            ${services.length ? 'AND service IN {services:Array(String)}' : ''})`
+    const people = `affected AS (SELECT person, count() AS failures, min(timestamp) AS first_at, max(timestamp) AS last_at, groupUniqArray(3)(what) AS ops FROM ${hit} GROUP BY person)`
+    return Promise.all([
+      this.rows<{ people: string; failures: string }>(`WITH ${people} SELECT toUInt64(count()) AS people, toUInt64(sum(failures)) AS failures FROM affected`, params),
+      this.rows<{ person: string; failures: string; first_at: string; last_at: string; ops: string[]; doing: string }>(
+        `WITH ${people},
+           before AS (SELECT if(e.user_id != '', e.user_id, e.anonymous_id) AS person, e.event_name, e.timestamp FROM raw_events AS e
+                      WHERE e.project_id = {project:String} AND e.timestamp >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND e.timestamp < toDateTime64({to:Float64}, 3, 'UTC')
+                        AND (e.user_id IN (SELECT person FROM affected) OR e.anonymous_id IN (SELECT person FROM affected)))
+         SELECT a.person AS person, toUInt64(a.failures) AS failures, ${ISO('a.first_at')} AS first_at, ${ISO('a.last_at')} AS last_at, a.ops AS ops,
+                argMaxIf(b.event_name, b.timestamp, b.timestamp <= a.first_at) AS doing
+         FROM affected AS a LEFT JOIN before AS b ON b.person = a.person
+         GROUP BY a.person, a.failures, a.first_at, a.last_at, a.ops
+         ORDER BY a.failures DESC, a.last_at DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows<{ what: string; people: string; failures: string }>(
+        `SELECT what, toUInt64(uniqExact(person)) AS people, toUInt64(count()) AS failures FROM ${hit} GROUP BY what ORDER BY people DESC LIMIT 8`,
+        params,
+      ),
+      // What they were trying to do: the product events they sent in the hour before and during it.
+      this.rows<{ event_name: string; people: string }>(
+        `WITH ${people}
+         SELECT event_name, toUInt64(uniqExact(if(user_id != '', user_id, anonymous_id))) AS people FROM raw_events
+         WHERE project_id = {project:String} AND timestamp >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND timestamp < toDateTime64({to:Float64}, 3, 'UTC')
+           AND (user_id IN (SELECT person FROM affected) OR anonymous_id IN (SELECT person FROM affected)) AND event_name != '$identify'
+         GROUP BY event_name ORDER BY people DESC LIMIT 8`,
+        params,
+      ),
+    ])
+  }
 }

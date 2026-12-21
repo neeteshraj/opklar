@@ -4,6 +4,7 @@ import { ArrowLeft, BellOff, BellRing, Check, MoreHorizontal, Pencil, Plus, Powe
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
+import { ImpactPanel } from '@/components/impact'
 import { MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
@@ -314,6 +315,21 @@ export function AlertPage() {
             />
           </Panel>
         )}
+        {(() => {
+          const incident = incidentOf(r)
+          if (!incident) return null
+          const q = r.query as { service?: string[]; fingerprint?: string; source: string }
+          const services = q.service?.length ? q.service : [...new Set((r.state?.breaches ?? []).map((b) => b.labels.service).filter((s): s is string => !!s))]
+          return (
+            <ImpactPanel
+              from={incident.from}
+              to={incident.to}
+              services={services}
+              fingerprint={q.source === 'exceptions' ? q.fingerprint : undefined}
+              note={`${incident.label}${services.length ? ` · failed requests to ${services.join(', ')}` : ''}`}
+            />
+          )
+        })()}
         <Panel title="The query" bodyClassName="p-3">
           <MetricView query={r.query} range={range} height={220} threshold={r.condition.type === 'threshold' ? r.condition.threshold : undefined} />
         </Panel>
@@ -609,4 +625,14 @@ const SEVERITY_TONE = { critical: 'border-error/40 bg-error/10 text-error', warn
 /** A rule's severity, as a small tag. */
 export function SeverityTag({ severity }: { severity: 'critical' | 'warning' | 'info' }) {
   return <span className={cn('inline-flex h-5 items-center rounded-[4px] border px-1.5 text-[11px] capitalize', SEVERITY_TONE[severity])}>{severity}</span>
+}
+
+/** The incident to look at: the firing now, else the latest one in the rule's history, from firing to its end. */
+function incidentOf(r: AlertRule & { events: AlertEvent[] }): { from: string; to: string; label: string } | null {
+  const now = new Date().toISOString()
+  if (r.state?.state === 'firing') return { from: r.state.since, to: now, label: `firing since ${clock(r.state.since)}` }
+  const i = r.events.findIndex((e) => e.state === 'firing')
+  if (i < 0) return null
+  const end = r.events[i - 1]?.at ?? now
+  return { from: r.events[i]!.at, to: end, label: `last incident, ${clock(r.events[i]!.at)} to ${clock(end)}` }
 }

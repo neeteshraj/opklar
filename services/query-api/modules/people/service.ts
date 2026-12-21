@@ -37,4 +37,17 @@ export class PeopleService extends BaseService<PeopleRepository> {
       items,
     }
   }
+
+  /** Who an incident touched, what they were doing, and what failed for them. */
+  async impact(project: string, w: Window, services: string[], fingerprint: string | null) {
+    const [[total], people, failing, doing] = await this.repo.impact(project, w, services, fingerprint, 50)
+    const n = (v: unknown) => Number(v) || 0
+    return {
+      people: n(total?.people),
+      failures: n(total?.failures),
+      affected: people.map((p) => ({ person: p.person, failures: n(p.failures), first_at: p.first_at, last_at: p.last_at, ops: p.ops, doing: p.doing || null })),
+      failing: failing.map((f) => ({ what: f.what, people: n(f.people), failures: n(f.failures) })),
+      doing: doing.map((d) => ({ event_name: d.event_name, people: n(d.people) })),
+    }
+  }
 }
