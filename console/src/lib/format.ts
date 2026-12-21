@@ -74,3 +74,17 @@ export const LEVEL_COLOR: Record<string, string> = {
   trace: 'var(--faint)',
   unknown: 'var(--input)',
 }
+
+/**
+ * Apdex on the usual scale: 0.94 and up excellent, 0.85 good, 0.7 fair, 0.5 poor, below that unacceptable.
+ * Returns the score as text, its rating, and a text-colour class.
+ */
+export function apdexOf(v: number | null | undefined): { text: string; rating: string; tone: string } {
+  if (v === null || v === undefined) return { text: '–', rating: 'no requests', tone: 'text-faint' }
+  const text = v.toFixed(2)
+  if (v >= 0.94) return { text, rating: 'excellent', tone: 'text-ok' }
+  if (v >= 0.85) return { text, rating: 'good', tone: 'text-ok' }
+  if (v >= 0.7) return { text, rating: 'fair', tone: 'text-warn' }
+  if (v >= 0.5) return { text, rating: 'poor', tone: 'text-error' }
+  return { text, rating: 'unacceptable', tone: 'text-error' }
+}

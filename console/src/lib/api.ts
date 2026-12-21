@@ -72,12 +72,17 @@ export type ServiceSummary = {
   p95_ms: number
   p99_ms: number
   measured_on: string
+  apdex: number | null
+  apdex_threshold_ms: number
 }
 export type ServiceDetail = {
   service: string
   interval_seconds: number
-  series: { time: string; rate_per_second: number; error_rate: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null }[]
-  operations: { name: string; kind: string; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number; protocol?: SpanProtocol; protocol_label?: string }[]
+  apdex: number | null
+  apdex_threshold_ms: number
+  key_operations: string[]
+  series: { time: string; apdex: number | null; rate_per_second: number; error_rate: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null }[]
+  operations: { name: string; kind: string; key: boolean; apdex: number | null; calls: number; errors: number; error_rate: number; p50_ms: number; p95_ms: number; p99_ms: number; protocol?: SpanProtocol; protocol_label?: string }[]
 }
 export type SpanListItem = {
   trace_id: string

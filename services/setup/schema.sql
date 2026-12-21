@@ -276,6 +276,18 @@ CREATE TABLE IF NOT EXISTS oriel.slos
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, id);
 
+-- Per service: the Apdex threshold (T, milliseconds) and the operations its owners marked as key.
+CREATE TABLE IF NOT EXISTS oriel.service_settings
+(
+    project_id     LowCardinality(String),
+    service        String,
+    apdex_ms       UInt32,
+    key_operations Array(String),
+    updated_at     DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, service);
+
 -- Each time a rule changes state: starts firing, resolves, or loses its data.
 CREATE TABLE IF NOT EXISTS oriel.alert_events
 (

@@ -1,9 +1,9 @@
 // Spans and the per-minute span metrics: services, operations, dependencies, search, one trace, the map.
-import { attributeFilters, between, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { attributeFilters, between, chTime, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
-import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
+import type { CompareQuery, SearchQuery, SeriesQuery, ServiceSettings } from './schema.ts'
 
 /** Spans that callers see: a service's entry points. */
 export const ENTRY = "kind IN ('server', 'consumer')"
@@ -13,6 +13,11 @@ export const PROTOCOL = `multiIf(attributes['messaging.system'] != '', 'messagin
   db_system != '', 'db', http_method != '' OR mapContains(attributes, 'http.request.method') OR mapContains(attributes, 'http.method'), 'http', '')`
 /** Which broker, RPC system or database, when the protocol has one. */
 export const PROTOCOL_SYSTEM = `multiIf(attributes['messaging.system'] != '', attributes['messaging.system'], attributes['rpc.system'] != '', attributes['rpc.system'], db_system)`
+
+/** Apdex counts: requests, those within T (satisfied) and those within 4T (tolerating). Failed requests are neither. */
+export type ApdexCounts = { n: number; sat: number; tol: number }
+const apdexCounts = (when = '1') =>
+  `countIf(${when}) AS n, countIf(${when} AND status_code != 2 AND duration_ns <= t) AS sat, countIf(${when} AND status_code != 2 AND duration_ns > t AND duration_ns <= 4 * t) AS tol`
 
 type EdgeRow = { source: string; target: string; calls: number; errors: number; p95: number }
 export type NodeFacts = {
@@ -77,7 +82,7 @@ export class TraceRepository extends BaseRepository {
         params,
       ),
     ])
-    return { series, operations, spoke }
+    return { series, operations, spoke, entry: !!hasEntry?.n }
   }
 
   /**
@@ -371,5 +376,49 @@ export class TraceRepository extends BaseRepository {
        GROUP BY service, name ORDER BY n DESC LIMIT {limit:UInt32}`,
       { project, limit, ...windowParams(w) },
     )
+  }
+
+  /** Every service's stored settings in the project. */
+  settings(project: string) {
+    return this.rows<{ service: string } & ServiceSettings>(
+      `SELECT service, apdex_ms, key_operations FROM service_settings FINAL WHERE project_id = {project:String} LIMIT 10000`,
+      { project },
+    )
+  }
+
+  saveSettings(project: string, service: string, s: ServiceSettings) {
+    return this.insert('service_settings', [{ project_id: project, service, apdex_ms: s.apdex_ms, key_operations: s.key_operations, updated_at: chTime(Date.now()) }])
+  }
+
+  /**
+   * Apdex counts per service, for entry spans and for all spans (services without entry spans are measured on
+   * all of theirs, as elsewhere). `thresholds` maps a service to its T in ms; others use `fallback`.
+   * ponytail: reads raw spans over the whole window; a per-minute duration histogram would make long windows cheap.
+   */
+  apdexByService(project: string, w: Window, thresholds: Map<string, number>, fallback: number) {
+    return this.rows<{ service: string; e_n: number; e_sat: number; e_tol: number } & ApdexCounts>(
+      `SELECT service, ${apdexCounts('e').replace('AS n', 'AS e_n').replace('AS sat', 'AS e_sat').replace('AS tol', 'AS e_tol')}, ${apdexCounts()}
+       FROM (SELECT service, status_code, duration_ns, ${ENTRY} AS e,
+                    transform(service, {names:Array(String)}, {ts:Array(UInt64)}, toUInt64({fallback:UInt64})) AS t
+             FROM spans WHERE project_id = {project:String} AND ${between('timestamp')})
+       GROUP BY service LIMIT 500`,
+      { project, names: [...thresholds.keys()], ts: [...thresholds.values()].map((v) => v * 1e6), fallback: fallback * 1e6, ...windowParams(w) },
+    )
+  }
+
+  /** One service's Apdex counts over time (entry spans only, when asked) and per operation. */
+  async apdexForService(project: string, service: string, w: Window, step: number, thresholdMs: number, entryOnly: boolean) {
+    const params = { project, service, step, t: thresholdMs * 1e6, ...windowParams(w) }
+    const scope = `project_id = {project:String} AND service = {service:String} AND ${between('timestamp')}`
+    const from = `(SELECT name, kind, timestamp, status_code, duration_ns, {t:UInt64} AS t FROM spans WHERE ${scope})`
+    const [series, operations] = await Promise.all([
+      this.rows<{ time: string } & ApdexCounts>(
+        `SELECT formatDateTime(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32})), '%FT%TZ', 'UTC') AS time, ${apdexCounts(entryOnly ? ENTRY : '1')}
+         FROM ${from} GROUP BY time ORDER BY time`,
+        params,
+      ),
+      this.rows<{ name: string } & ApdexCounts>(`SELECT name, ${apdexCounts()} FROM ${from} GROUP BY name LIMIT 500`, params),
+    ])
+    return { series, operations }
   }
 }

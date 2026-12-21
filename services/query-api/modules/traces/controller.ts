@@ -1,8 +1,8 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { Controller, Get } from '../../../shared/di.ts'
+import { Controller, Get, Put } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
-import { compareQuery, searchQuery, seriesQuery, windowOf } from './schema.ts'
+import { compareQuery, searchQuery, seriesQuery, serviceSettingsSchema, windowOf } from './schema.ts'
 import { TraceService } from './service.ts'
 
 type ServiceRequest = FastifyRequest<{ Params: { service: string } }>
@@ -23,6 +23,17 @@ export class TraceController extends BaseController<TraceService> {
   @Get('/services/:service')
   serviceDetail(req: ServiceRequest) {
     return this.service.service(req.project, req.params.service, this.parse(windowOf(24 * 30), req.query))
+  }
+
+  @Get('/services/:service/settings')
+  settings(req: ServiceRequest) {
+    return this.service.settings(req.project, req.params.service)
+  }
+
+  /** The Apdex threshold and key operations, set by the service's owners. */
+  @Put('/services/:service/settings', { scope: 'services:configure' })
+  saveSettings(req: ServiceRequest) {
+    return this.service.saveSettings(req.project, req.params.service, this.parse(serviceSettingsSchema, req.body))
   }
 
   @Get('/services/:service/versions')

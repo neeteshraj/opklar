@@ -42,3 +42,10 @@ export const seriesQuery = z.object({
   step: z.coerce.number().int().min(60).max(86_400).optional(),
 })
 export type SeriesQuery = z.infer<typeof seriesQuery>
+
+/** A service's Apdex threshold and key operations. */
+export const serviceSettingsSchema = z.strictObject({
+  apdex_ms: z.number().int().min(1).max(60_000),
+  key_operations: z.array(z.string().min(1).max(1024)).max(50).refine((a) => new Set(a).size === a.length, 'key operations must be unique'),
+})
+export type ServiceSettings = z.infer<typeof serviceSettingsSchema>

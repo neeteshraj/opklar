@@ -6,7 +6,7 @@ import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Input } from '@/components/ui/input'
 import { type ServiceSummary, useApi } from '@/lib/api'
-import { compact, duration, percent, rate } from '@/lib/format'
+import { compact, duration, percent, rate, apdexOf } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -83,6 +83,7 @@ export function ServicesPage() {
                 { key: 'p50', header: 'p50', align: 'right', cell: (s) => duration(s.p50_ms), sort: (s) => s.p50_ms },
                 { key: 'p95', header: 'p95', align: 'right', cell: (s) => duration(s.p95_ms), sort: (s) => s.p95_ms },
                 { key: 'p99', header: 'p99', align: 'right', cell: (s) => duration(s.p99_ms), sort: (s) => s.p99_ms },
+                { key: 'apdex', header: 'Apdex', align: 'right', cell: (s) => <span className={apdexOf(s.apdex).tone} title={`${apdexOf(s.apdex).rating}, T = ${duration(s.apdex_threshold_ms)}`}>{apdexOf(s.apdex).text}</span>, sort: (s) => s.apdex ?? -1 },
                 { key: 'errors', header: 'Error rate', align: 'right', cell: (s) => <span className={cn(errorTone(s.error_rate))}>{percent(s.error_rate)}</span>, sort: (s) => s.error_rate },
                 { key: 'rate', header: 'Throughput', align: 'right', cell: (s) => rate(s.rate_per_second), sort: (s) => s.rate_per_second },
                 { key: 'calls', header: 'Requests', align: 'right', cell: (s) => compact(s.calls), sort: (s) => s.calls },

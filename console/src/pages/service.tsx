@@ -1,14 +1,18 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Database, Globe, Waypoints } from '@/components/icons'
+import { ArrowLeft, Database, Globe, Star, StarFilled, Waypoints } from '@/components/icons'
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { MetricChart, useMetric } from '@/components/metric-chart'
-import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, ServiceName, Stat, StatStrip } from '@/components/kit'
+import { DataTable, Empty, ErrorBox, errorTone, Loading, Panel, Segmented, ServiceName, Stat, StatStrip } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { type Dependencies, type ServiceDetail, useApi } from '@/lib/api'
-import { compact, duration, percent, rate } from '@/lib/format'
+import { api, type Dependencies, type ServiceDetail, useApi } from '@/lib/api'
+import { apdexOf, compact, duration, percent, rate } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { ExceptionsTab, LogsTab, VersionsTab } from './service-tabs'
@@ -30,7 +34,7 @@ export function ServicePage() {
   const byTime = new Map((detail.data?.series ?? []).map((p) => [Date.parse(p.time) / 1000, p]))
   const times: number[] = []
   for (let t = Math.floor(range.from / 1000 / step) * step; t < range.to / 1000; t += step) times.push(t)
-  const series = times.map((t) => byTime.get(t) ?? { time: '', rate_per_second: 0, error_rate: 0, p50_ms: null, p95_ms: null, p99_ms: null })
+  const series = times.map((t) => byTime.get(t) ?? { time: '', apdex: null, rate_per_second: 0, error_rate: 0, p50_ms: null, p95_ms: null, p99_ms: null })
   // The bucket still filling holds a handful of requests: a false drop in the rate and noise in the rest.
   // Whole buckets only: the one still filling and one the window starts part-way into both read low.
   const settled = (i: number) => (times[i]! + step) * 1000 <= range.to && times[i]! * 1000 >= range.from
@@ -43,6 +47,25 @@ export function ServicePage() {
     const v = series.map((p) => p[k]).filter((x): x is number => x !== null && x > 0)
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
   }
+  const canConfigure = useCan('services:configure')
+  const queryClient = useQueryClient()
+  const keyOps = ops.filter((o) => o.key)
+  const [onlyKey, setOnlyKey] = useState<'all' | 'key'>('all')
+  // Saves the threshold and key operations together, as the API stores them.
+  const saveSettings = async (change: { apdex_ms?: number; key_operations?: string[] }) => {
+    if (!detail.data) return
+    try {
+      await api(`/v1/services/${encodeURIComponent(service)}/settings`, {}, { method: 'PUT', body: { apdex_ms: detail.data.apdex_threshold_ms, key_operations: detail.data.key_operations, ...change } })
+      await queryClient.invalidateQueries({ queryKey: [`/v1/services/${encodeURIComponent(service)}`] })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save')
+    }
+  }
+  const toggleKey = (name: string) => {
+    const current = detail.data?.key_operations ?? []
+    saveSettings({ key_operations: current.includes(name) ? current.filter((n) => n !== name) : [...current, name] })
+  }
+  const star = canConfigure ? toggleKey : undefined
   const toTraces = (extra: Record<string, unknown> = {}) =>
     navigate({ to: '/traces', search: { range: search.range, from: search.from, to: search.to, service: [service], ...extra } })
 
@@ -69,6 +92,7 @@ export function ServicePage() {
           <Stat label="p50" value={duration(last('p50_ms'))} hint="average over the range" />
           <Stat label="p95" value={duration(last('p95_ms'))} />
           <Stat label="p99" value={duration(last('p99_ms'))} />
+          <Stat label="Apdex" value={<span className={apdexOf(detail.data?.apdex).tone}>{apdexOf(detail.data?.apdex).text}</span>} hint={detail.data ? `${apdexOf(detail.data.apdex).rating}, T = ${duration(detail.data.apdex_threshold_ms)}` : undefined} />
         </StatStrip>
 
         <Tabs value={tab} onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as typeof tab }), replace: true })}>
@@ -106,8 +130,20 @@ export function ServicePage() {
                 <Panel title="Error rate" bodyClassName="p-3">
                   <TimeSeries times={times} area format={(v) => percent(v)} series={[{ label: 'errors', color: 'var(--error)', values: chart((p) => p.error_rate) }]} />
                 </Panel>
-                <Panel title="Top operations by time spent" bodyClassName="p-1">
-                  <OperationsTable rows={[...ops].sort((a, b) => b.calls * b.p50_ms - a.calls * a.p50_ms).slice(0, 8)} onOpen={(name) => toTraces({ operation: name })} compactView />
+                <Panel title="Apdex" actions={detail.data && <ApdexThreshold value={detail.data.apdex_threshold_ms} editable={canConfigure} onSave={(apdex_ms) => saveSettings({ apdex_ms })} />} bodyClassName="p-3">
+                  <TimeSeries times={times} format={(v) => v.toFixed(2)} series={[{ label: 'apdex', color: 'var(--ok)', values: chart((p) => p.apdex) }]} />
+                </Panel>
+                <Panel title={<span className="inline-flex items-center gap-1.5"><StarFilled className="size-3.5 text-warn" />Key operations</span>} bodyClassName="p-1">
+                  {keyOps.length ? (
+                    <OperationsTable rows={keyOps} onOpen={(name) => toTraces({ operation: name })} onStar={star} compactView />
+                  ) : (
+                    <Empty icon={<Star className="size-5" />} title="No key operations yet">
+                      {canConfigure ? 'Star the operations that matter most, here or on the Operations tab, to keep them in view.' : 'Someone who can configure services stars the operations that matter most, and they show here.'}
+                    </Empty>
+                  )}
+                </Panel>
+                <Panel title="Top operations by time spent" bodyClassName="p-1" className="xl:col-span-2">
+                  <OperationsTable rows={[...ops].sort((a, b) => b.calls * b.p50_ms - a.calls * a.p50_ms).slice(0, 8)} onOpen={(name) => toTraces({ operation: name })} onStar={star} compactView />
                 </Panel>
               </div>
             </>
@@ -118,8 +154,12 @@ export function ServicePage() {
         {tab === 'exceptions' && <ExceptionsTab service={service} range={range} />}
 
         {tab === 'operations' && (
-          <Panel title="Operations" bodyClassName="p-1">
-            {detail.isLoading ? <Loading /> : <OperationsTable rows={ops} onOpen={(name) => toTraces({ operation: name })} />}
+          <Panel
+            title="Operations"
+            actions={<Segmented label="Show" value={onlyKey} onChange={setOnlyKey} options={[{ value: 'all', label: 'All' }, { value: 'key', label: `Key ${keyOps.length}` }]} />}
+            bodyClassName="p-1"
+          >
+            {detail.isLoading ? <Loading /> : <OperationsTable rows={onlyKey === 'key' ? keyOps : ops} onOpen={(name) => toTraces({ operation: name })} onStar={star} />}
           </Panel>
         )}
 
@@ -194,7 +234,35 @@ export function ServicePage() {
   )
 }
 
-function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['operations']; onOpen: (name: string) => void; compactView?: boolean }) {
+/** The Apdex threshold, T: requests within it satisfy, within four times it are tolerated. Editable in place. */
+function ApdexThreshold({ value, editable, onSave }: { value: number; editable: boolean; onSave: (ms: number) => void }) {
+  const [draft, setDraft] = useState(String(value))
+  const commit = () => {
+    const ms = Math.round(Number(draft))
+    if (Number.isFinite(ms) && ms >= 1 && ms <= 60_000 && ms !== value) onSave(ms)
+    else setDraft(String(value))
+  }
+  if (!editable) return <span className="num text-[11.5px] text-muted-foreground" title="Within T satisfies, within 4T is tolerated">T = {duration(value)}</span>
+  return (
+    <label className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground" title="Within T satisfies, within 4T is tolerated, slower or failed frustrates">
+      T
+      <input
+        type="number"
+        min={1}
+        max={60000}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        aria-label="Apdex threshold in milliseconds"
+        className="num h-6 w-16 rounded-md border bg-background px-1.5 text-right text-[12px] text-foreground"
+      />
+      ms
+    </label>
+  )
+}
+
+function OperationsTable({ rows, onOpen, onStar, compactView }: { rows: ServiceDetail['operations']; onOpen: (name: string) => void; onStar?: (name: string) => void; compactView?: boolean }) {
   return (
     <DataTable
       rows={rows}
@@ -207,6 +275,22 @@ function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['o
           header: 'Operation',
           cell: (r) => (
             <span className="flex min-w-0 items-center gap-1.5">
+              {onStar ? (
+                <button
+                  type="button"
+                  aria-pressed={r.key}
+                  aria-label={r.key ? `Unmark ${r.name} as a key operation` : `Mark ${r.name} as a key operation`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onStar(r.name)
+                  }}
+                  className={cn('grid size-5 shrink-0 place-items-center rounded-[3px] hover:bg-secondary', r.key ? 'text-warn' : 'text-faint hover:text-foreground')}
+                >
+                  {r.key ? <StarFilled className="size-3.5" /> : <Star className="size-3.5" />}
+                </button>
+              ) : (
+                r.key && <StarFilled className="size-3.5 shrink-0 text-warn" aria-label="Key operation" />
+              )}
               {/* Table cells grow to fit; a cap keeps a long URL from pushing the numbers out of sight. */}
               <span className="num max-w-[min(60ch,38vw)] truncate" title={r.name}>{r.name}</span>
               {r.protocol && r.protocol !== 'http' && r.protocol_label && <ProtocolBadge protocol={r.protocol} label={r.protocol_label} />}
@@ -220,6 +304,7 @@ function OperationsTable({ rows, onOpen, compactView }: { rows: ServiceDetail['o
         { key: 'p50', header: 'p50', align: 'right', cell: (r) => duration(r.p50_ms), sort: (r) => r.p50_ms },
         ...(compactView ? [] : [{ key: 'p95', header: 'p95', align: 'right' as const, cell: (r: ServiceDetail['operations'][number]) => duration(r.p95_ms), sort: (r: ServiceDetail['operations'][number]) => r.p95_ms }]),
         { key: 'p99', header: 'p99', align: 'right', cell: (r) => duration(r.p99_ms), sort: (r) => r.p99_ms },
+        { key: 'apdex', header: 'Apdex', align: 'right', cell: (r) => <span className={apdexOf(r.apdex).tone} title={apdexOf(r.apdex).rating}>{apdexOf(r.apdex).text}</span>, sort: (r) => r.apdex ?? -1 },
       ]}
     />
   )

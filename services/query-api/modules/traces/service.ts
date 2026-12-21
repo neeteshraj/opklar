@@ -3,12 +3,17 @@ import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
 import { classifyDatastore, classifyOutside, classifyService, type NodeKind, protocolLabel } from './node-kinds.ts'
 import { TraceRepository } from './repository.ts'
-import type { CompareQuery, SearchQuery, SeriesQuery } from './schema.ts'
+import type { ApdexCounts } from './repository.ts'
+import type { CompareQuery, SearchQuery, SeriesQuery, ServiceSettings } from './schema.ts'
 
 const ms = (ns: unknown) => Math.round(Number(ns) / 1e3) / 1e3
 const INTERVALS = { minute: 60, '5m': 300, hour: 3600 } as const
 const stepFor = (w: Window) => INTERVALS[w.to - w.from <= 3 * HOUR ? 'minute' : w.to - w.from <= 24 * HOUR ? '5m' : 'hour']
 const rate = (n: number, failed: number) => (n ? failed / n : 0)
+/** The Apdex threshold a service has until someone sets one: 500 ms, a common default for web requests. */
+export const DEFAULT_APDEX_MS = 500
+/** Apdex: satisfied plus half the tolerating, over all requests; null with no requests to judge. */
+export const apdex = (c: ApdexCounts) => (Number(c.n) ? Math.round(((Number(c.sat) + Number(c.tol) / 2) / Number(c.n)) * 1000) / 1000 : null)
 const SERIES_STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
 const QUANTILE_INDEX = { p50: 0, p90: 1, p95: 2, p99: 3 } as const
 /** What each measure is in, for the console to print it: per second, a share, milliseconds. */
@@ -77,7 +82,11 @@ export class TraceService extends BaseService<TraceRepository> {
 
   async services(project: string, w: Window) {
     const seconds = (w.to - w.from) / 1000
-    return (await this.repo.services(project, w)).map((r) => {
+    const settings = await this.repo.settings(project)
+    const [rows, scores] = await Promise.all([this.repo.services(project, w), this.repo.apdexByService(project, w, new Map(settings.map((s) => [s.service, s.apdex_ms])), DEFAULT_APDEX_MS)])
+    const scoreOf = new Map(scores.map((s) => [s.service, s]))
+    const thresholdOf = new Map(settings.map((s) => [s.service, s.apdex_ms]))
+    return rows.map((r) => {
       const entry = r.entry_calls > 0
       const calls = entry ? r.entry_calls : r.all_calls
       const errors = entry ? r.entry_errors : r.all_errors
@@ -93,20 +102,39 @@ export class TraceService extends BaseService<TraceRepository> {
         p95_ms: ms(q[2]),
         p99_ms: ms(q[3]),
         measured_on: entry ? 'entry spans' : 'all spans',
+        apdex: (() => {
+          const s = scoreOf.get(r.service)
+          return s ? apdex(entry ? { n: s.e_n, sat: s.e_sat, tol: s.e_tol } : s) : null
+        })(),
+        apdex_threshold_ms: thresholdOf.get(r.service) ?? DEFAULT_APDEX_MS,
       }
     })
   }
 
   async service(project: string, service: string, w: Window) {
     const step = stepFor(w)
-    const { series, operations, spoke } = await this.repo.service(project, service, w, step)
+    const settings = await this.settings(project, service)
+    const [{ series, operations, spoke, entry }, scores] = await Promise.all([
+      this.repo.service(project, service, w, step),
+      // Entry spans first; a service without any is re-read on all its spans below.
+      this.repo.apdexForService(project, service, w, step, settings.apdex_ms, true),
+    ])
     const protocolOf = new Map(spoke.map((r) => [r.name, r]))
     if (series.length === 0 && operations.length === 0) throw fail(404, 'no spans for this service in the window')
+    // A service without entry spans is measured on all of its spans, like its other figures.
+    const apdexSeries = entry ? scores.series : (await this.repo.apdexForService(project, service, w, step, settings.apdex_ms, false)).series
+    const apdexAt = new Map(apdexSeries.map((r) => [r.time, apdex(r)]))
+    const opApdex = new Map(scores.operations.map((r) => [r.name, apdex(r)]))
+    const total = apdexSeries.reduce((t, r) => ({ n: t.n + Number(r.n), sat: t.sat + Number(r.sat), tol: t.tol + Number(r.tol) }), { n: 0, sat: 0, tol: 0 })
     return {
       service,
       interval_seconds: step,
+      apdex: apdex(total),
+      apdex_threshold_ms: settings.apdex_ms,
+      key_operations: settings.key_operations,
       series: series.map((r) => ({
         time: r.time,
+        apdex: apdexAt.get(r.time) ?? null,
         rate_per_second: r.n / step,
         error_rate: rate(r.n, r.failed),
         p50_ms: ms(r.q[0]),
@@ -117,6 +145,8 @@ export class TraceService extends BaseService<TraceRepository> {
         ...(protocolOf.get(r.name)?.protocol ? { protocol: protocolOf.get(r.name)!.protocol, protocol_label: protocolLabel(protocolOf.get(r.name)!.protocol, protocolOf.get(r.name)!.system) } : {}),
         name: r.name,
         kind: r.span_kind,
+        key: settings.key_operations.includes(r.name),
+        apdex: opApdex.get(r.name) ?? null,
         calls: r.n,
         errors: r.failed,
         error_rate: rate(r.n, r.failed),
@@ -125,6 +155,17 @@ export class TraceService extends BaseService<TraceRepository> {
         p99_ms: ms(r.q[3]),
       })),
     }
+  }
+
+  /** A service's Apdex threshold and key operations; defaults when nobody has set them. */
+  async settings(project: string, service: string): Promise<ServiceSettings> {
+    const s = (await this.repo.settings(project)).find((r) => r.service === service)
+    return { apdex_ms: s?.apdex_ms ?? DEFAULT_APDEX_MS, key_operations: s?.key_operations ?? [] }
+  }
+
+  async saveSettings(project: string, service: string, s: ServiceSettings) {
+    await this.repo.saveSettings(project, service, s)
+    return s
   }
 
   async dependencies(project: string, service: string, w: Window) {
