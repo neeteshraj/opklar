@@ -28,7 +28,9 @@ export class DeploymentService extends BaseService<DeploymentRepository> {
       all.map(async (d, i) => {
         // The newest are judged; older ones in a long list are listed without, to keep the page quick.
         if (i >= MAX_JUDGED) return { ...d, at: new Date(d.at).toISOString(), before: null, after: null, verdict: null }
-        const [before, after] = await Promise.all([this.repo.window(project, d.service, d.at - SETTLE_MS, d.at), this.repo.window(project, d.service, d.at, Math.min(now, d.at + SETTLE_MS))])
+        // Rollups are per minute: the deploy's own minute counts as after, so before holds only the old version.
+        const m = Math.floor(d.at / 60_000) * 60_000
+        const [before, after] = await Promise.all([this.repo.window(project, d.service, m - SETTLE_MS, m), this.repo.window(project, d.service, m, Math.min(now, m + SETTLE_MS))])
         return { ...d, at: new Date(d.at).toISOString(), before, after, verdict: verdict(before, after, now - d.at) }
       }),
     )
