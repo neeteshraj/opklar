@@ -49,7 +49,7 @@ function Wire({ d, dashed, dur = 2.4, delay = 0 }: { d: string; dashed?: boolean
     <g>
       <path d={d} className={dashed ? 'iso-wire dashed' : 'iso-wire'} />
       <circle r="3.4" className="iso-dot">
-        <animateMotion dur={`${dur}s`} begin={`${delay}s`} repeatCount="indefinite" path={d} />
+        <animateMotion dur={`${dur}s`} begin={`${-delay}s`} repeatCount="indefinite" path={d} />
       </circle>
     </g>
   )
@@ -57,19 +57,35 @@ function Wire({ d, dashed, dur = 2.4, delay = 0 }: { d: string; dashed?: boolean
 
 const M = (...pts: [number, number][]) => `M${pts.map(pt).join(' L')}`
 
-// The platform's tiles: what ingestion does, in its real terms.
+// The platform's tiles: what ingestion does, in its real terms. The front row and the right column are the
+// doors sources come in by; the rest is what happens inside.
 const TILES: [string, string][][] = [
-  [['otlp/http', ':8080'], ['otlp/grpc', ':50051'], ['remote write', '/api/v1/write']],
-  [['es bulk', '/_bulk'], ['events', '/v1/events/batch'], ['keys', 'checked']],
-  [['limits', 'per project'], ['redpanda', 'queued'], ['retries', 'never dropped']],
+  [['keys', 'checked'], ['limits', 'per project'], ['es bulk', '/_bulk']],
+  [['redpanda', 'queued'], ['retries', 'never dropped'], ['remote write', '/api/v1/write']],
+  [['otlp/http', ':8080'], ['otlp/grpc', ':50051'], ['cors', 'from browsers']],
 ]
+const DOORS = new Set(['es bulk', 'remote write', 'otlp/http', 'otlp/grpc', 'cors'])
+
+const FRONT = [
+  { glyph: '</>', label: '// your services' },
+  { glyph: '⎈', label: '// kubernetes' },
+  { glyph: '◎', label: '// browser apps' },
+]
+const RIGHT = [
+  { glyph: '≡', label: '// log shippers' },
+  { glyph: '⚑', label: '// prometheus' },
+]
+const FRONT_X = [-40, 150, 340]
+const RIGHT_Y = [-40, 190]
+/** The middle of tile column (or row) k, in world units. */
+const center = (k: number) => 14 + k * ((300 - 56) / 3 + 14) + (300 - 56) / 6
 
 export function IsoFlow() {
   const T = 300 // platform size
   const tile = (T - 4 * 14) / 3
   const zp = 96 // platform top
   return (
-    <svg className="iso" viewBox="0 0 1200 860" role="img" aria-label="Your services, browsers, Prometheus, log shippers and Kubernetes send to Oriel's ingestion, which queues and stores everything in your ClickHouse; your console reads it back">
+    <svg className="iso" viewBox="0 0 1200 900" role="img" aria-label="Your services, browsers, Prometheus, log shippers and Kubernetes send to Oriel's ingestion, which queues and stores everything in your ClickHouse; your console reads it back">
       <defs>
         <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="8" stroke="#2a2a36" strokeWidth="2" />
@@ -97,7 +113,7 @@ export function IsoFlow() {
         {TILES.map((row, j) =>
           row.map(([name, sub], i) => (
             <g key={name}>
-              <rect x={14 + i * (tile + 14)} y={14 + j * (tile + 14)} width={tile} height={tile} rx={10} className={name === 'otlp/http' ? 'iso-tile hot' : 'iso-tile'} />
+              <rect x={14 + i * (tile + 14)} y={14 + j * (tile + 14)} width={tile} height={tile} rx={10} className={DOORS.has(name) ? 'iso-tile hot' : 'iso-tile'} />
               <text x={14 + i * (tile + 14) + 10} y={14 + j * (tile + 14) + tile - 24} className="iso-tile-name">{name}</text>
               <text x={14 + i * (tile + 14) + 10} y={14 + j * (tile + 14) + tile - 11} className="iso-tile-sub">{sub}</text>
             </g>
@@ -107,25 +123,38 @@ export function IsoFlow() {
       <text transform={plane(zp)} x={4} y={-12} className="iso-label">{'// oriel ingestion'}</text>
 
       {/* Batches go down into ClickHouse. */}
-      <Wire d={M(P(250, 250, zp - 22), P(250, 250, 8))} dur={1.6} />
-      <text transform={plane(40)} x={260} y={240} className="iso-label">{'// batched inserts'}</text>
+      <Wire d={M(P(150, 150, zp - 22), P(150, 150, 8))} dur={1.6} />
+      <text transform={plane(30)} x={160} y={140} className="iso-label">{'// batched inserts'}</text>
 
-      {/* Your services, and the settings that point them here. */}
-      <Cube x={-70} y={440} glyph="</>" label="// your services" />
-      <Wire d={M(P(-14, 440, 28), P(-14, 330, 28), P(0, 300, zp - 10))} delay={0.2} />
-      <text transform={plane(28)} x={-6} y={420} className="iso-label">{'// otlp'}</text>
+      {/* In front: your services, Kubernetes and browsers, each wired to the face beside its door. */}
+      {FRONT.map((f, k) => {
+        // A row well in front, spaced wide, so cubes and labels stand clear; each wire runs to its door.
+        const cx = FRONT_X[k]!
+        const cy = 560
+        const top = P(cx, cy + 25, 50)
+        const door = P(center(k), T, zp - 11)
+        return (
+          <g key={f.label}>
+            <Cube x={cx - 25} y={cy} s={50} glyph={f.glyph} label={f.label} />
+            <Wire d={M(top, door)} delay={k * 0.7} dur={2.2} />
+            <circle cx={door[0]} cy={door[1]} r="3.2" className="iso-node" />
+          </g>
+        )
+      })}
 
-      {/* Browsers and Kubernetes, up and to the right. */}
-      <Cube x={40} y={-250} glyph="◎" label="// browser apps" s={50} />
-      <Wire d={M(P(65, -200, 25), P(65, -60, 25), P(65, 0, zp - 10))} delay={0.7} dur={2} />
-      <Cube x={220} y={-230} glyph="⎈" label="// kubernetes" s={50} />
-      <Wire d={M(P(245, -180, 25), P(245, -60, 25), P(245, 0, zp - 10))} delay={1.1} dur={2.2} />
-
-      {/* Prometheus and log shippers, to the right. */}
-      <Cube x={540} y={20} glyph="⚑" label="// prometheus" s={50} />
-      <Wire d={M(P(540, 45, 25), P(380, 45, 25), P(T, 45, zp - 10))} delay={0.4} />
-      <Cube x={560} y={170} glyph="≡" label="// filebeat · vector" s={50} />
-      <Wire d={M(P(560, 195, 25), P(460, 195, 25), P(T, 195, zp - 10))} delay={1.4} dur={2.6} />
+      {/* To the right: Prometheus and log shippers, wired to the right face beside theirs. */}
+      {RIGHT.map((f, k) => {
+        const cy = RIGHT_Y[k]!
+        const top = P(520 + 25, cy, 50)
+        const door = P(T, center(k), zp - 11)
+        return (
+          <g key={f.label}>
+            <Cube x={520} y={cy - 25} s={50} glyph={f.glyph} label={f.label} />
+            <Wire d={M(top, door)} delay={0.4 + k * 0.9} dur={2.4} />
+            <circle cx={door[0]} cy={door[1]} r="3.2" className="iso-node" />
+          </g>
+        )
+      })}
 
       {/* Your console reads it back, on your own address. */}
       <g>
@@ -157,8 +186,8 @@ export function IsoFlow() {
         ))}
       </g>
       {/* From the panel down to the services it configures. */}
-      <path d={`M${P(-42, 468, 56)[0].toFixed(1)},200 L${pt(P(-42, 468, 56)).replace(',', ' ')}`} className="iso-wire thin" />
-      <circle cx={P(-42, 468, 56)[0]} cy="200" r="3" className="iso-node" />
+      <path d={`M${P(FRONT_X[0]!, 585, 50)[0].toFixed(1)},200 L${pt(P(FRONT_X[0]!, 585, 50)).replace(',', ' ')}`} className="iso-wire thin" />
+      <circle cx={P(FRONT_X[0]!, 585, 50)[0]} cy="200" r="3" className="iso-node" />
     </svg>
   )
 }

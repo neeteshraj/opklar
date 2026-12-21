@@ -668,3 +668,16 @@ main.sub > section.block.page-top:first-child { padding-top: 150px; }
   .iso-wrap { display: none; }
   .flow { display: grid; }
 }
+
+/* Syntax colours, for every snippet on the site */
+.hl { font: inherit; color: #e6e4ee; }
+.hl-c { color: #6c6a78; font-style: italic; }
+.hl-k { color: #a99dff; }
+.hl-s { color: #9fe0b0; }
+.hl-n { color: #f5b36a; }
+.hl-v { color: #6cc8f5; }
+.hl-kw { color: #f39acb; }
+.hl-f { color: #8fb8ff; }
+.hl-t { color: #f5d27a; }
+.hl-b { color: #f5b36a; }
+.hl-p { color: #8a889a; }

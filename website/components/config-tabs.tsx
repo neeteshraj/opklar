@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { Highlight, type Lang } from './highlight'
 
-export type Config = { id: string; label: string; file: string; note: string; code: string }
+export type Config = { id: string; label: string; file: string; note: string; code: string; lang: Lang }
 
 /** Ready-to-paste setups, one per source, with a copy button. */
 export function ConfigTabs({ configs }: { configs: Config[] }) {
@@ -33,7 +34,7 @@ export function ConfigTabs({ configs }: { configs: Config[] }) {
             {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
-        <pre>{c.code}</pre>
+        <pre><Highlight code={c.code} lang={c.lang} /></pre>
         <p className="cfg-note">{c.note}</p>
       </div>
     </div>

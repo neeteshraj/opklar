@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { Highlight } from './highlight'
 
 /** Sections rise in once as they arrive, and `.count` numbers count up the first time they show. */
 export function Reveals() {
@@ -126,9 +127,6 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-const C = ({ children }: { children: React.ReactNode }) => <span className="c">{children}</span>
-const P = () => <span className="p">$ </span>
-
 export function Install() {
   const [tab, setTab] = useState<'docker' | 'helm'>('docker')
   return (
@@ -140,19 +138,13 @@ export function Install() {
       <div className="code" id="t-docker" role="tabpanel" aria-labelledby="b-docker" hidden={tab !== 'docker'}>
         <CopyButton text={DOCKER} />
         <pre>
-          <C># Needs Docker with about 6 GB of memory</C>{'\n'}
-          <P />{'curl -fsSLO \\\n    https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh\n'}
-          <P />{'chmod +x install.sh\n'}
-          <P />{'./install.sh\n\n'}
-          <C>{'# Checks Docker and the ports, generates the secrets,\n# starts the stack, waits until every service is healthy,\n# then prints the address of your console.'}</C>
+          <Highlight lang="sh" code={'# Needs Docker with about 6 GB of memory\ncurl -fsSLO \\\n    https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh\nchmod +x install.sh\n./install.sh\n\n# Checks Docker and the ports, generates the secrets,\n# starts the stack, waits until every service is healthy,\n# then prints the address of your console.'} />
         </pre>
       </div>
       <div className="code" id="t-helm" role="tabpanel" aria-labelledby="b-helm" hidden={tab !== 'helm'}>
         <CopyButton text={HELM} />
         <pre>
-          <C># From a clone of the repository</C>{'\n'}
-          <P />{'helm install oriel charts/oriel \\\n    --set kafka.brokers=redpanda:9092 \\\n    --set clickhouse.url=http://user:password@clickhouse:8123/oriel \\\n    --set redis.url=redis://redis:6379\n\n'}
-          <C>{'# Each pod runs an idempotent setup step first:\n# topics, schema and keys. No install order to manage.'}</C>
+          <Highlight lang="sh" code={'# From a clone of the repository\nhelm install oriel charts/oriel \\\n    --set kafka.brokers=redpanda:9092 \\\n    --set clickhouse.url=http://user:password@clickhouse:8123/oriel \\\n    --set redis.url=redis://redis:6379\n\n# Each pod runs an idempotent setup step first:\n# topics, schema and keys. No install order to manage.'} />
         </pre>
       </div>
     </div>
