@@ -41,7 +41,7 @@ export function DeadLettersPage() {
               <div key={`${r.source}${i}`} className="border-b border-border/50">
                 <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : i)} className="flex min-h-8 w-full items-center gap-3 px-4 py-1.5 text-left hover:bg-row-hover">
                   <ChevronRight className={cn('size-3 shrink-0 text-faint transition-transform', expanded && 'rotate-90')} />
-                  <span className="num w-28 shrink-0 text-faint">{clock(r.failed_at)}</span>
+                  <span className="num min-w-28 shrink-0 whitespace-nowrap text-faint">{clock(r.failed_at)}</span>
                   <span className="num shrink-0 text-error">{r.error_type}</span>
                   <span className="min-w-0 flex-1 truncate">{r.error_message}</span>
                   <span className="num shrink-0 text-[11px] text-faint" title="Failures with the same cause share this id">{r.stack_hash.slice(0, 8)}{(same.get(r.stack_hash) ?? 0) > 1 && ` ×${same.get(r.stack_hash)}`}</span>

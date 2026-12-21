@@ -36,8 +36,9 @@ export function ago(iso: string) {
 export function clock(iso: string) {
   const d = new Date(iso)
   const day = (t: Date) => formatTime(t, { year: 'numeric', month: 'numeric', day: 'numeric' })
-  const time = formatTime(d, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  return day(new Date()) === day(d) ? `${time}.${String(d.getMilliseconds()).padStart(3, '0')}` : `${formatTime(d, { month: 'short', day: 'numeric' })} ${time}`
+  const time = (ms: boolean) => formatTime(d, { hour: '2-digit', minute: '2-digit', second: '2-digit', ...(ms && { fractionalSecondDigits: 3 }) })
+  // Milliseconds sit inside the time, before any AM/PM: "01:38:04.681 PM".
+  return day(new Date()) === day(d) ? time(true) : `${formatTime(d, { month: 'short', day: 'numeric' })} ${time(false)}`
 }
 
 const BYTES = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']

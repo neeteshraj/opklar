@@ -54,6 +54,8 @@ export function PreferencesPage() {
             <select aria-label="Time zone" className={select} value={p.timezone ?? ''} onChange={(e) => set({ timezone: e.target.value || null })}>
               <option value="">This browser's ({browserZone})</option>
               <option value="UTC">UTC</option>
+              {/* A zone saved in another browser may go by an older name here (Asia/Kathmandu, Asia/Katmandu). */}
+              {p.timezone && p.timezone !== 'UTC' && !ZONES.includes(p.timezone) && <option value={p.timezone}>{p.timezone.replaceAll('_', ' ')}</option>}
               {ZONES.filter((z) => z !== 'UTC').map((z) => (
                 <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>
               ))}

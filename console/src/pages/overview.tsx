@@ -320,7 +320,7 @@ function RecentErrors({ range }: { range: Range }) {
         <ul className="num grid min-w-0 text-[12px]">
           {lines.map((l) => (
             <li key={l.id + l.ns} className="flex min-w-0 items-start gap-3 rounded-[3px] px-2.5 py-1.5 hover:bg-row-hover">
-              <span className="w-[86px] shrink-0 text-faint">{clock(l.timestamp)}</span>
+              <span className="min-w-[86px] shrink-0 whitespace-nowrap text-faint">{clock(l.timestamp)}</span>
               <span className="w-32 shrink-0 truncate font-sans text-muted-foreground">{l.service}</span>
               {/* Bodies are often one long JSON string: wrap anywhere, two lines at most, the rest on hover. */}
               <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={l.body}>{l.body}</span>

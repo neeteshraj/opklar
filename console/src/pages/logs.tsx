@@ -255,7 +255,7 @@ function LogContext({ line: l }: { line: LogLine }) {
     )
   const row = (x: LogLine, self = false) => (
     <div key={x.id + x.ns} className={cn('flex gap-3 px-2 py-[3px]', self ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
-      <span className="w-[92px] shrink-0 text-faint">{clock(x.timestamp)}</span>
+      <span className="min-w-[92px] shrink-0 whitespace-nowrap text-faint">{clock(x.timestamp)}</span>
       <span className="w-12 shrink-0 font-medium uppercase" style={{ color: LEVEL_COLOR[x.level] }}>
         {x.level}
       </span>
@@ -293,7 +293,7 @@ function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
     >
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="log-row flex min-h-7 w-full items-start gap-3 py-[5px] pr-4 pl-[14px] text-left hover:bg-row-hover">
         <ChevronRight className={cn('mt-[3px] size-3 shrink-0 text-faint transition-transform', open && 'rotate-90')} />
-        <span className="w-[92px] shrink-0 text-faint">{clock(l.timestamp)}</span>
+        <span className="min-w-[92px] shrink-0 whitespace-nowrap text-faint">{clock(l.timestamp)}</span>
         <span className="w-12 shrink-0 font-medium uppercase" style={{ color: LEVEL_COLOR[l.level] }}>
           {l.level === 'unknown' ? (l.severity_text || '—') : l.level}
         </span>
