@@ -14,7 +14,7 @@ import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
-import { UptimeController } from './modules/uptime/controller.ts'
+import { ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { AuthController, ProjectController, sessionToken } from './modules/auth/controller.ts'
@@ -86,6 +86,8 @@ declare module 'fastify' {
     keyId: string
     /** Whether the caller may do what a scope allows in the project in use. API keys may (they act for the project). */
     can: (scope: Scope) => Promise<boolean>
+    /** The probe agent's location, on /v1/probe routes. */
+    probeLocation: string
   }
 }
 
@@ -137,6 +139,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   app.decorateRequest('user', '')
   app.decorateRequest('userEmail', '')
   app.decorateRequest('keyId', '')
+  app.decorateRequest('probeLocation', '')
   app.decorateRequest('can', null as unknown as FastifyRequest['can'])
   // Every answer: never sniffed, never framed, never cached when it carries account data.
   app.addHook('onSend', async (req, reply) => {
@@ -193,6 +196,18 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     mount(open, container, [AuthController, PublicStatusController])
   })
 
+  // Probe agents elsewhere: their location's token opens their checks and their results, and nothing else.
+  const uptime = container.get(UptimeService)
+  await app.register(async (probes) => {
+    probes.addHook('onRequest', async (req) => {
+      const found = await uptime.probeLocation(req.headers['x-probe-token']?.toString(), req.headers['x-probe-version']?.toString() ?? '')
+      if (!found) throw fail(401, 'missing or unknown x-probe-token')
+      req.project = found.project
+      req.probeLocation = found.location
+    })
+    mount(probes, container, [ProbeController])
+  })
+
   // Every other API route needs a query key or a session, and answers for one project only.
   await app.register(async (api) => {
     api.addHook('onRequest', async (req) => {
@@ -236,7 +251,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
 
   const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)
   const stopRetention = container.get(ServerService).startRefresh()
-  const stopUptime = container.get(UptimeService).startRunner()
+  const stopUptime = uptime.startRunner()
   app.addHook('onClose', async () => {
     stopEvaluator()
     stopRetention()

@@ -1,13 +1,14 @@
 import { BaseService } from '../../lib/core.ts'
 import { fail } from '../../lib/http.ts'
-import { probe } from '../../lib/probe.ts'
+import { createHash, randomBytes } from 'node:crypto'
+import { probe, type ProbeResult } from '../../lib/probe.ts'
 import { log } from '../../../shared/runtime.ts'
 import { Service } from '../../../shared/di.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import type { Rule } from '../alerts/schema.ts'
 import { UptimeRepository } from './repository.ts'
-import type { Check, CheckSpec, CheckState } from './schema.ts'
-import { advance, type Change, toAnnounce } from './state.ts'
+import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
+import { advance, type Change, SERVER, toAnnounce } from './state.ts'
 import { StatusRepository } from '../status/repository.ts'
 import { inMaintenance } from '../status/notices.ts'
 
@@ -16,6 +17,7 @@ const TICK_SECONDS = 15
 /** Probes in flight at once, so a hundred checks do not open a hundred connections together. */
 const PARALLEL = 20
 const BARS = 48
+export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
@@ -46,7 +48,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
   }
 
   async runDue(now: number) {
-    const checks = (await this.repo.all()).filter((c) => c.enabled)
+    // This server probes the checks that list it; agents elsewhere probe theirs and report.
+    const checks = (await this.repo.all()).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(SERVER))
     const last = await this.repo.lastRuns(checks)
     // Due when its interval has passed, give or take a tick: a 60s check runs every 60s, not every 75s.
     const due = checks.filter((c, i) => now - last[i]! >= c.interval_seconds * 1000 - (TICK_SECONDS * 1000) / 2)
@@ -55,24 +58,97 @@ export class UptimeService extends BaseService<UptimeRepository> {
     for (let i = 0; i < due.length; i += PARALLEL) await this.runAll(due.slice(i, i + PARALLEL))
   }
 
-  /** Probes checks, records the results, moves their states and sends what changed. */
+  /** Probes checks from this server, then settles the results like any location's. */
   private async runAll(checks: Check[]) {
     const at = Date.now()
     const results = await Promise.all(checks.map((c) => probe(c)))
-    await this.repo.record(checks.map((check, i) => ({ check, result: results[i]!, at })))
-    const states = await this.repo.states(checks)
+    await this.settle(checks.map((check, i) => ({ check, result: results[i]!, at, location: SERVER })))
+    return results
+  }
+
+  /**
+   * Records results, moves each check's state with its location's result and sends what changed.
+   * ponytail: a state is read and written without a lock, so a server probe and an agent report for the same
+   * check in the same instant can lose one location's update until its next probe; a per-check lock if it matters.
+   */
+  private async settle(items: { check: Check; result: ProbeResult; at: number; location: string }[]) {
+    if (!items.length) return
+    await this.repo.record(items)
     // Planned maintenance, per project: its checks' outages wait until the window ends.
-    const projects = [...new Set(checks.map((c) => c.project))]
+    const projects = [...new Set(items.map((x) => x.check.project))]
     const notices = new Map(await Promise.all(projects.map(async (p) => [p, await this.status.notices(p).catch(() => [])] as const)))
+    // One check's results in order, so a batch from an agent moves its state step by step.
+    const byCheck = new Map<string, typeof items>()
+    for (const x of items) byCheck.set(`${x.check.project}:${x.check.id}`, [...(byCheck.get(`${x.check.project}:${x.check.id}`) ?? []), x])
     await Promise.all(
-      checks.map(async (check, i) => {
-        const moved = advance(states[i] ?? null, results[i]!, check, at)
-        const { state, send } = toAnnounce(moved.state, moved.changes, inMaintenance(notices.get(check.project) ?? [], check.id, at))
-        await this.repo.setState(check, state)
-        for (const change of send) await this.announce(check, change, state, results[i]!.cert_expires_at)
+      [...byCheck.values()].map(async (list) => {
+        const check = list[0]!.check
+        let [state] = await this.repo.states([check])
+        for (const { result, at, location } of list.sort((a, b) => a.at - b.at)) {
+          const moved = advance(state ?? null, location, result, check, at)
+          const out = toAnnounce(moved.state, moved.changes, inMaintenance(notices.get(check.project) ?? [], check.id, at))
+          state = out.state
+          for (const change of out.send) await this.announce(check, change, out.state, result.cert_expires_at)
+        }
+        if (state) await this.repo.setState(check, state)
       }),
     )
-    return results
+  }
+
+  // ---------- probe agents ----------
+
+  /** The project and location a probe token is for, noting that the agent was heard from. */
+  async probeLocation(token: string | undefined, version: string) {
+    if (!token || token.length > 100) return null
+    const found = await this.repo.probeToken(createHash('sha256').update(token).digest('hex'))
+    if (!found) return null
+    const loc = (await this.repo.locations(found.project)).find((l) => l.id === found.location)
+    if (!loc) return null
+    // To the minute is enough to say whether an agent is alive, without a write per request.
+    if (!loc.last_seen || Date.now() - Date.parse(loc.last_seen) > 60_000 || loc.version !== version) await this.repo.saveLocation(found.project, { ...loc, last_seen: new Date().toISOString(), version: version.slice(0, 40) })
+    return found
+  }
+
+  /** What an agent at a location should probe: only what a probe needs, never channels or names. */
+  async agentChecks(project: string, location: string) {
+    return (await this.repo.list(project))
+      .filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location))
+      .map((c) => ({ id: c.id, url: c.url, method: c.method, interval_seconds: c.interval_seconds, timeout_ms: c.timeout_ms, expect_status: c.expect_status, body_contains: c.body_contains, follow_redirects: c.follow_redirects }))
+  }
+
+  /** An agent's results: kept only for checks of its project that list its location. */
+  async report(project: string, location: string, results: ReportedResult[]) {
+    const checks = new Map((await this.repo.list(project)).filter((c) => (c.locations ?? [SERVER]).includes(location)).map((c) => [c.id, c]))
+    const now = Date.now()
+    const items = results
+      .filter((r) => checks.has(r.check_id))
+      // Not from the future, and not older than ten minutes: an agent's clock or a replayed batch cannot rewrite history.
+      .map((r) => ({ r, at: Math.min(now, Date.parse(r.at)) }))
+      .filter(({ at }) => now - at < 10 * 60_000)
+      .map(({ r, at }) => ({ check: checks.get(r.check_id)!, at, location, result: { ok: r.ok, status: r.status, duration_ms: r.duration_ms, error: r.error.slice(0, 500), cert_expires_at: r.cert_expires_at } }))
+    await this.settle(items)
+    return { accepted: items.length, ignored: results.length - items.length }
+  }
+
+  locations(project: string) {
+    return this.repo.locations(project)
+  }
+
+  /** A new location, and its token: shown this once, kept only as a hash. */
+  async addLocation(project: string, name: string) {
+    const existing = await this.repo.locations(project)
+    if (existing.length >= 20) throw fail(400, 'at most 20 probe locations per project')
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'location'
+    if (id === SERVER || existing.some((l) => l.id === id)) throw fail(409, `a location called ${id} already exists`)
+    const token = `oriel_probe_${randomBytes(24).toString('base64url')}`
+    const loc: ProbeLocation = { id, name, created_at: new Date().toISOString() }
+    await this.repo.saveLocation(project, loc, createHash('sha256').update(token).digest('hex'))
+    return { ...loc, token }
+  }
+
+  async removeLocation(project: string, id: string) {
+    if (!(await this.repo.locations(project)).some((l) => l.id === id)) throw fail(404, 'no such probe location')
+    await this.repo.removeLocation(project, id)
   }
 
   private async announce(check: Check, change: Change, state: CheckState, certExpires: string | null) {
@@ -111,8 +187,12 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   async get(project: string, id: string) {
     const check = await this.find(project, id)
-    const [[state], [summary], bars, recent] = await Promise.all([this.repo.states([check]), this.repo.summary(project, [id]), this.repo.bars(project, [id], 24 * 7, 7 * 48), this.repo.recent(project, id, 200)])
-    return { ...this.view(check, state ?? null, summary, bars), recent: recent.map((r) => ({ ...r, ok: !!r.ok, status: Number(r.status), duration_ms: Number(r.duration_ms) })) }
+    const [[state], [summary], bars, recent, places] = await Promise.all([this.repo.states([check]), this.repo.summary(project, [id]), this.repo.bars(project, [id], 24 * 7, 7 * 48), this.repo.recent(project, id, 200), this.repo.byLocation(project, id)])
+    return {
+      ...this.view(check, state ?? null, summary, bars),
+      recent: recent.map((r) => ({ ...r, ok: !!r.ok, status: Number(r.status), duration_ms: Number(r.duration_ms) })),
+      by_location: places.map((p) => ({ location: p.location, at: p.at, ok: !!p.ok, status: Number(p.status), duration_ms: ms(p.duration_ms), error: p.error, avg_ms: ms(p.avg_ms), n: Number(p.n), failed: Number(p.failed), fails: state?.locations?.[p.location]?.fails ?? 0 })),
+    }
   }
 
   private view(check: Check, state: CheckState | null, s: Awaited<ReturnType<UptimeRepository['summary']>>[number] | undefined, bars: Awaited<ReturnType<UptimeRepository['bars']>>) {

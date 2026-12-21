@@ -20,6 +20,10 @@ export const checkSchema = z.object({
   failures: z.number().int().min(1).max(10).default(2),
   /** Warn this many days before the TLS certificate expires; 0: never. */
   cert_warn_days: z.number().int().min(0).max(90).default(14),
+  /** Where it is probed from: this server ("server") and any probe agents' locations. */
+  locations: z.array(z.string().min(1).max(64)).min(1).max(10).default(['server']),
+  /** Down when any, most, or all of its active locations are failing. */
+  quorum: z.enum(['any', 'majority', 'all']).default('majority'),
   severity: z.enum(['critical', 'warning', 'info']).default('critical'),
   channels: z.array(channelSchema).max(10).default([]),
   enabled: z.boolean().default(true),
@@ -28,4 +32,17 @@ export type CheckSpec = z.infer<typeof checkSchema>
 export type Check = CheckSpec & { id: string; project: string }
 /** Where a check stands between probes, kept in Redis. */
 /** held: it went down during planned maintenance, and nobody has been told yet. */
-export type CheckState = { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string; cert_warned?: boolean; held?: boolean }
+export type LocationState = { fails: number; last_at: string; last_error?: string }
+export type CheckState = {
+  status: 'up' | 'down' | 'unknown'
+  since: string
+  fails: number
+  last_at?: string
+  last_error?: string
+  cert_warned?: boolean
+  held?: boolean
+  /** Each location's own run of failures, and when it last reported. */
+  locations?: Record<string, LocationState>
+}
+/** A place probe agents run from, with the token they send (kept as a hash). */
+export type ProbeLocation = { id: string; name: string; created_at: string; last_seen?: string; version?: string }

@@ -5,27 +5,52 @@ import type { CheckSpec, CheckState } from './schema.ts'
 
 export type Change = 'down' | 'up' | 'cert' | 'cert_ok' | null
 
-export function advance(prev: CheckState | null, r: ProbeResult, spec: Pick<CheckSpec, 'failures' | 'cert_warn_days'>, now: number): { state: CheckState; changes: Change[] } {
+/** Where a check is probed from: this server, unless agents elsewhere are added. */
+export const SERVER = 'server'
+
+/** How many of a check's active locations must be failing for it to be down. */
+export function needed(quorum: CheckSpec['quorum'], active: number) {
+  return quorum === 'any' ? 1 : quorum === 'all' ? active : Math.floor(active / 2) + 1
+}
+
+/**
+ * Moves a check's state with one probe from one location. Each location keeps its own run of failures; the check
+ * is down when enough of its active locations (those heard from within three intervals) have failed `failures`
+ * times in a row, and up again when too few have. A location that stops reporting drops out of the count
+ * rather than holding the check up or down.
+ */
+export function advance(
+  prev: CheckState | null,
+  location: string,
+  r: ProbeResult,
+  spec: Pick<CheckSpec, 'failures' | 'cert_warn_days'> & Partial<Pick<CheckSpec, 'quorum' | 'interval_seconds'>>,
+  now: number,
+): { state: CheckState; changes: Change[] } {
   const at = new Date(now).toISOString()
   const s: CheckState = prev ? { ...prev } : { status: 'unknown', since: at, fails: 0 }
-  const changes: Change[] = []
+  // States from before locations: their count was this server's.
+  const locations = { ...(s.locations ?? (prev ? { [SERVER]: { fails: prev.fails, last_at: prev.last_at ?? at, last_error: prev.last_error } } : {})) }
+  const mine = locations[location] ?? { fails: 0, last_at: at }
+  locations[location] = r.ok ? { fails: 0, last_at: at } : { fails: mine.fails + 1, last_at: at, last_error: r.error }
+  s.locations = locations
   s.last_at = at
-  if (r.ok) {
-    s.fails = 0
-    s.last_error = undefined
-    if (s.status !== 'up') {
-      if (s.status === 'down') changes.push('up')
-      s.status = 'up'
-      s.since = at
-    }
-  } else {
-    s.fails += 1
-    s.last_error = r.error
-    if (s.status !== 'down' && s.fails >= spec.failures) {
-      s.status = 'down'
-      s.since = at
-      changes.push('down')
-    }
+
+  const stale = 3 * (spec.interval_seconds ?? 60) * 1000 + 60_000
+  const active = Object.entries(locations).filter(([, l]) => now - Date.parse(l.last_at) <= stale)
+  const failing = active.filter(([, l]) => l.fails >= spec.failures)
+  const down = failing.length >= needed(spec.quorum ?? 'majority', active.length)
+  s.fails = Math.max(0, ...active.map(([, l]) => l.fails))
+  s.last_error = failing[0]?.[1].last_error ?? (r.ok ? undefined : r.error)
+
+  const changes: Change[] = []
+  if (down && s.status !== 'down') {
+    s.status = 'down'
+    s.since = at
+    changes.push('down')
+  } else if (!down && s.status !== 'up' && active.some(([, l]) => l.fails === 0)) {
+    if (s.status === 'down') changes.push('up')
+    s.status = 'up'
+    s.since = at
   }
   if (r.cert_expires_at && spec.cert_warn_days > 0) {
     const days = (Date.parse(r.cert_expires_at) - now) / 86_400_000

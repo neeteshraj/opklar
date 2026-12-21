@@ -63,6 +63,8 @@ const QUIET = /^\/v1\/(auth\/(me|config|avatars)|server\/(retention|security)|on
 /** Whether a finished request belongs in the trail; reads only when the server records them. */
 export function audited(method: string, url: string) {
   if (!url.startsWith('/v1/')) return false
+  // Probe agents report every few seconds: machine traffic, not people acting.
+  if (url.startsWith('/v1/probe/')) return false
   if (method === 'OPTIONS' || method === 'HEAD') return false
   if (method !== 'GET') return true
   // Signing in through the identity provider ends on a GET, and is a sign-in like any other.

@@ -1,0 +1,81 @@
+// A probe agent: runs a project's uptime checks from wherever it is started, and reports to Oriel.
+//   ORIEL_URL           the address of Oriel's console and API, e.g. https://oriel.example.com
+//   ORIEL_PROBE_TOKEN   the token Settings showed when the location was added (Monitor, Uptime, Locations)
+// It needs to reach Oriel and the addresses it checks, nothing else: no database, no queue.
+import { log } from '../shared/logger.ts'
+import { probe, type ProbeSpec } from '../query-api/lib/probe.ts'
+
+const VERSION = 'oriel-probe/1'
+const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
+const token = process.env.ORIEL_PROBE_TOKEN ?? ''
+if (!base || !token) {
+  console.error('set ORIEL_URL and ORIEL_PROBE_TOKEN')
+  process.exit(1)
+}
+
+type Check = ProbeSpec & { id: string; interval_seconds: number }
+type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
+
+const headers = { 'x-probe-token': token, 'x-probe-version': VERSION, 'content-type': 'application/json' }
+let checks: Check[] = []
+let location = ''
+const next = new Map<string, number>()
+const pending: Result[] = []
+let inFlight = 0
+
+/** The checks this location runs, fetched again every minute so changes apply without a restart. */
+async function refresh() {
+  try {
+    const res = await fetch(`${base}/v1/probe/checks`, { headers, signal: AbortSignal.timeout(15_000) })
+    if (res.status === 401) throw new Error('the probe token was not accepted: was the location removed?')
+    if (!res.ok) throw new Error(`Oriel answered ${res.status}`)
+    const body = (await res.json()) as { location: string; checks: Check[] }
+    if (location !== body.location || checks.length !== body.checks.length) log.info({ location: body.location, checks: body.checks.length }, 'checks to run')
+    location = body.location
+    checks = body.checks
+    // Spread first runs over the interval, so a hundred checks do not start in the same second.
+    for (const c of checks) if (!next.has(c.id)) next.set(c.id, Date.now() + Math.random() * Math.min(c.interval_seconds, 30) * 1000)
+    for (const id of next.keys()) if (!checks.some((c) => c.id === id)) next.delete(id)
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, 'could not fetch checks; keeping the last list')
+  }
+}
+
+/** Runs what is due, at most 20 at once. */
+function tick() {
+  const now = Date.now()
+  for (const c of checks) {
+    if (inFlight >= 20) break
+    if ((next.get(c.id) ?? 0) > now) continue
+    next.set(c.id, now + c.interval_seconds * 1000)
+    inFlight++
+    const at = new Date().toISOString()
+    void probe(c)
+      .then((r) => pending.push({ check_id: c.id, at, ...r }))
+      .finally(() => inFlight--)
+  }
+}
+
+/** Sends what has been probed; kept for the next try if Oriel cannot be reached, up to a limit. */
+async function flush() {
+  if (!pending.length) return
+  const batch = pending.splice(0, 1000)
+  try {
+    const res = await fetch(`${base}/v1/probe/results`, { method: 'POST', headers, body: JSON.stringify(batch), signal: AbortSignal.timeout(15_000) })
+    if (!res.ok) throw new Error(`Oriel answered ${res.status}`)
+  } catch (err) {
+    pending.unshift(...batch)
+    pending.splice(5000)
+    log.warn({ err: (err as Error).message, pending: pending.length }, 'could not report results; will retry')
+  }
+}
+
+log.info({ oriel: base, version: VERSION }, 'probe agent starting')
+await refresh()
+const timers = [setInterval(refresh, 60_000), setInterval(tick, 1000), setInterval(() => void flush(), 5000)]
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.on(signal, async () => {
+    for (const t of timers) clearInterval(t)
+    await flush()
+    process.exit(0)
+  })

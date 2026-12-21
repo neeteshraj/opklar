@@ -2,10 +2,12 @@ import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
+import { z } from 'zod'
 import { checkSchema } from './schema.ts'
 import { UptimeService } from './service.ts'
 
 type ById = FastifyRequest<{ Params: { id: string } }>
+const locationBody = z.strictObject({ name: z.string().trim().min(1).max(60) })
 
 /**
  * Uptime checks: HTTP(S) probes this server runs on an interval, with availability, response time, TLS
@@ -17,6 +19,21 @@ export class UptimeController extends BaseController<UptimeService> {
   async list(req: FastifyRequest) {
     const checks = await this.service.list(req.project)
     return { checks: (await req.can('alerts:write')) ? checks : checks.map(hideChannels) }
+  }
+
+  @Get('/locations')
+  async locations(req: FastifyRequest) {
+    return { locations: await this.service.locations(req.project) }
+  }
+
+  @Post('/locations', { scope: 'alerts:write', status: 201 })
+  addLocation(req: FastifyRequest) {
+    return this.service.addLocation(req.project, this.parse(locationBody, req.body).name)
+  }
+
+  @Delete('/locations/:id', { scope: 'alerts:write' })
+  async removeLocation(req: ById) {
+    await this.service.removeLocation(req.project, req.params.id)
   }
 
   @Get('/:id')
@@ -49,5 +66,34 @@ export class UptimeController extends BaseController<UptimeService> {
   @Post('/:id/run', { scope: 'alerts:write' })
   run(req: ById) {
     return this.service.runNow(req.project, req.params.id)
+  }
+}
+
+const resultsBody = z.array(
+  z.object({
+    check_id: z.string().max(64),
+    at: z.iso.datetime({ offset: true }),
+    ok: z.boolean(),
+    status: z.number().int().min(0).max(999),
+    duration_ms: z.number().min(0).max(120_000),
+    error: z.string().max(2000).default(''),
+    cert_expires_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  }),
+).max(1000)
+
+/**
+ * For probe agents running elsewhere, by their location's token (x-probe-token): the checks to probe, and
+ * where to send the results. Nothing else of the project is reachable with that token.
+ */
+@Controller('/v1/probe', UptimeService)
+export class ProbeController extends BaseController<UptimeService> {
+  @Get('/checks')
+  async checks(req: FastifyRequest) {
+    return { location: req.probeLocation, checks: await this.service.agentChecks(req.project, req.probeLocation) }
+  }
+
+  @Post('/results', { scope: false, bodyLimit: 2 * 1024 * 1024 })
+  report(req: FastifyRequest) {
+    return this.service.report(req.project, req.probeLocation, this.parse(resultsBody, req.body))
   }
 }

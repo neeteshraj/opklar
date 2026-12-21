@@ -5,7 +5,7 @@ import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { Repository } from '../../../shared/di.ts'
-import type { Check, CheckSpec, CheckState } from './schema.ts'
+import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 
 const STATE = 'uptime:state'
 const LAST = 'uptime:last'
@@ -36,13 +36,14 @@ export class UptimeRepository extends BaseRepository {
     return this.insert('uptime_checks', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
-  record(results: { check: Check; result: ProbeResult; at: number }[]) {
+  record(results: { check: Check; result: ProbeResult; at: number; location: string }[]) {
     if (!results.length) return
     return this.insert(
       'uptime_results',
-      results.map(({ check, result, at }) => ({
+      results.map(({ check, result, at, location }) => ({
         project_id: check.project,
         check_id: check.id,
+        location,
         at: chTime(at),
         ok: result.ok,
         status: result.status,
@@ -83,8 +84,8 @@ export class UptimeRepository extends BaseRepository {
 
   /** The latest probes of one check, newest first. */
   recent(project: string, id: string, limit: number) {
-    return this.rows<{ at: string; ok: boolean; status: number; duration_ms: number; error: string }>(
-      `SELECT formatDateTime(at, '%FT%T.%fZ', 'UTC') AS at, ok, status, duration_ms, error FROM uptime_results
+    return this.rows<{ at: string; location: string; ok: boolean; status: number; duration_ms: number; error: string }>(
+      `SELECT formatDateTime(at, '%FT%T.%fZ', 'UTC') AS at, location, ok, status, duration_ms, error FROM uptime_results
        WHERE project_id = {project:String} AND check_id = {id:String} ORDER BY at DESC LIMIT {limit:UInt32}`,
       { project, id, limit },
     )
@@ -110,6 +111,41 @@ export class UptimeRepository extends BaseRepository {
     if (!checks.length) return
     return this.redis.hset(LAST, Object.fromEntries(checks.map((c) => [`${c.project}:${c.id}`, String(at)])))
   }
+  // ---------- probe agents' locations: a hash per project, and each token's hash pointing at its location ----------
+
+  async locations(project: string): Promise<ProbeLocation[]> {
+    return Object.values(await this.redis.hgetall(`uptime:locations:${project}`)).map((v) => JSON.parse(v) as ProbeLocation)
+  }
+  async saveLocation(project: string, loc: ProbeLocation, tokenDigest?: string) {
+    const m = this.redis.multi().hset(`uptime:locations:${project}`, loc.id, JSON.stringify(loc))
+    if (tokenDigest) m.set(`uptime:probe:${tokenDigest}`, `${project}:${loc.id}`).set(`uptime:probe-of:${project}:${loc.id}`, tokenDigest)
+    await m.exec()
+  }
+  async removeLocation(project: string, id: string) {
+    const digest = await this.redis.get(`uptime:probe-of:${project}:${id}`)
+    const m = this.redis.multi().hdel(`uptime:locations:${project}`, id).del(`uptime:probe-of:${project}:${id}`)
+    if (digest) m.del(`uptime:probe:${digest}`)
+    await m.exec()
+  }
+  /** The project and location a probe token belongs to. */
+  async probeToken(digest: string): Promise<{ project: string; location: string } | null> {
+    const v = await this.redis.get(`uptime:probe:${digest}`)
+    if (!v) return null
+    const i = v.indexOf(':')
+    return { project: v.slice(0, i), location: v.slice(i + 1) }
+  }
+
+  /** The latest probe from each location of a check. */
+  byLocation(project: string, id: string) {
+    return this.rows<{ location: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; avg_ms: number; n: number; failed: number }>(
+      `SELECT location, formatDateTime(max(at), '%FT%T.%fZ', 'UTC') AS at, argMax(ok, at) AS ok, argMax(status, at) AS status, argMax(duration_ms, at) AS duration_ms,
+              argMax(error, at) AS error, avgIf(duration_ms, ok) AS avg_ms, count() AS n, countIf(NOT ok) AS failed
+       FROM uptime_results WHERE project_id = {project:String} AND check_id = {id:String} AND at > now() - INTERVAL 1 DAY
+       GROUP BY location ORDER BY location`,
+      { project, id },
+    )
+  }
+
   /** True for the one replica that runs checks in this tick. */
   async lock(seconds: number) {
     return (await this.redis.set('uptime:lock', String(process.pid), 'EX', Math.max(1, seconds), 'NX')) === 'OK'

@@ -474,3 +474,5 @@ CREATE TABLE IF NOT EXISTS oriel.status_notices
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, page_id, id);
+-- Where each probe ran: this server, or a probe agent's location.
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS location LowCardinality(String) DEFAULT 'server';

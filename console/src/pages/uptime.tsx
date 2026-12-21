@@ -6,6 +6,7 @@ import { TimeSeries } from '@/components/chart'
 import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip, Switch } from '@/components/kit'
 import { Field } from '@/components/query-fields'
+import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -31,7 +32,10 @@ type Spec = {
   severity: Severity
   channels: AlertChannel[]
   enabled: boolean
+  locations: string[]
+  quorum: 'any' | 'majority' | 'all'
 }
+type ProbeLocation = { id: string; name: string; created_at: string; last_seen?: string; version?: string }
 type Bar = { t: number; n: number; failed: number; avg_ms: number | null }
 type Check = Spec & {
   id: string
@@ -42,9 +46,12 @@ type Check = Spec & {
   bars: Bar[]
 }
 type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null }
-type Detail = Check & { recent: (Probe & { at: string })[] }
+type Detail = Check & {
+  recent: (Probe & { at: string; location: string })[]
+  by_location: { location: string; at: string; ok: boolean; status: number; duration_ms: number | null; error: string; avg_ms: number | null; n: number; failed: number; fails: number }[]
+}
 
-const BLANK: Spec = { name: '', url: 'https://', method: 'GET', interval_seconds: 60, timeout_ms: 10_000, expect_status: '2xx', body_contains: '', follow_redirects: true, failures: 2, cert_warn_days: 14, severity: 'critical', channels: [], enabled: true }
+const BLANK: Spec = { name: '', url: 'https://', method: 'GET', interval_seconds: 60, timeout_ms: 10_000, expect_status: '2xx', body_contains: '', follow_redirects: true, failures: 2, cert_warn_days: 14, severity: 'critical', channels: [], enabled: true, locations: ['server'], quorum: 'majority' }
 const INTERVALS = [30, 60, 300, 600, 3600]
 const every = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${s / 60}m` : `${s / 3600}h`)
 const specOf = ({ id: _, state: _s, uptime: _u, response: _r, cert_expires_at: _c, bars: _b, ...spec }: Check): Spec => spec
@@ -170,9 +177,89 @@ export function UptimePage() {
           )}
         </Panel>
         <StatusPages checks={checks} canEdit={canEdit} />
+        <Locations canEdit={canEdit} />
       </div>
       {editing && <CheckDialog id={editing.id} initial={editing.spec} onClose={() => setEditing(null)} />}
     </>
+  )
+}
+
+// ---------- probe locations ----------
+
+/** A location is alive if its agent was heard from in the last three minutes. */
+const alive = (l: ProbeLocation) => !!l.last_seen && Date.now() - Date.parse(l.last_seen) < 3 * 60_000
+
+function Locations({ canEdit }: { canEdit: boolean }) {
+  const { data } = useApi<{ locations: ProbeLocation[] }>('/v1/uptime/locations', {}, { refetchInterval: 30_000 })
+  const queryClient = useQueryClient()
+  const [name, setName] = useState('')
+  const [fresh, setFresh] = useState<(ProbeLocation & { token: string }) | null>(null)
+  const locations = data?.locations ?? []
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['/v1/uptime/locations'] })
+  const command = fresh ? ['docker run -d --restart unless-stopped --name oriel-probe \\', `  -e ORIEL_URL=${location.origin} \\`, `  -e ORIEL_PROBE_TOKEN=${fresh.token} \\`, '  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js'].join('\n') : ''
+  return (
+    <Panel title="Probe locations" bodyClassName="grid gap-3 p-4">
+      <p className="max-w-3xl text-[12.5px] text-muted-foreground">
+        Checks run from this server. Add places for them to run from as well (another region, another cloud, your office), so one network&apos;s trouble does not look like an outage. Each location runs a small probe agent that needs to reach this server and the addresses it checks, nothing else.
+      </p>
+      <ul className="grid gap-1.5">
+        <li className="flex items-center gap-3 text-[13px]">
+          <span className="size-2 rounded-full bg-ok" />
+          <span className="font-medium">This server</span>
+          <span className="num text-[12px] text-faint">server</span>
+        </li>
+        {locations.map((l) => (
+          <li key={l.id} className="flex items-center gap-3 text-[13px]">
+            <span className={cn('size-2 rounded-full', alive(l) ? 'bg-ok' : 'bg-muted-foreground/40')} />
+            <span className="font-medium">{l.name}</span>
+            <span className="num text-[12px] text-faint">{l.id}</span>
+            <span className="text-[12px] text-muted-foreground">{l.last_seen ? `${alive(l) ? 'reporting' : 'silent'} · last heard ${ago(l.last_seen)}` : 'waiting for its agent'}</span>
+            {canEdit && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="ml-auto size-7 text-faint hover:text-error"
+                aria-label={`Remove ${l.name}`}
+                onClick={async () => {
+                  if (!window.confirm(`Remove ${l.name}? Its agent's token stops working, and checks stop counting it.`)) return
+                  await api(`/v1/uptime/locations/${l.id}`, {}, { method: 'DELETE' }).then(refresh, (e: Error) => toast.error(e.message))
+                }}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form
+          className="flex max-w-md gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            try {
+              setFresh(await api<ProbeLocation & { token: string }>('/v1/uptime/locations', {}, { method: 'POST', body: { name } }))
+              setName('')
+              await refresh()
+            } catch (err) {
+              toast.error((err as Error).message)
+            }
+          }}
+        >
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Frankfurt, AWS us-east-1, Office…" maxLength={60} className="h-8 text-[12.5px]" aria-label="New location name" />
+          <Button type="submit" size="sm" variant="outline" className="h-8 shrink-0 gap-1.5" disabled={!name.trim()}><Plus className="size-3.5" /> Add location</Button>
+        </form>
+      )}
+      {fresh && (
+        <div className="grid gap-2 rounded-lg border border-primary/40 bg-accent/40 p-3">
+          <p className="text-[12.5px]">
+            <strong>{fresh.name}</strong> is ready. Its token is shown <strong>this once</strong>; run the agent there with it:
+          </p>
+          <CodeBlock code={command} />
+          <p className="text-[12px] text-muted-foreground">Then choose this location in each check that should run there.</p>
+          <Button size="sm" variant="ghost" className="h-7 w-fit" onClick={() => setFresh(null)}>Done</Button>
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -582,6 +669,22 @@ export function CheckPage() {
         <Panel title="Response time" bodyClassName="p-3">
           {c.bars.length ? <TimeSeries times={times} series={[{ label: 'average', color: 'var(--s1)', values: times.map((t) => byTime.get(t) ?? null) }]} format={(v) => duration(v)} area height={200} /> : <Empty title="No checks yet" />}
         </Panel>
+        {c.by_location.length > 1 && (
+          <Panel title={`By location · down when ${c.quorum === 'any' ? 'any location fails' : c.quorum === 'all' ? 'every location fails' : 'most locations fail'}`} bodyClassName="p-0">
+            <DataTable
+              rows={c.by_location}
+              rowKey={(l) => l.location}
+              columns={[
+                { key: 'location', header: 'Location', cell: (l) => <span className="font-medium">{l.location === 'server' ? 'This server' : l.location}</span>, sort: (l) => l.location },
+                { key: 'now', header: 'Latest', cell: (l) => <span className={cn('inline-flex items-center gap-2', l.ok ? 'text-muted-foreground' : 'text-error')}><span className={cn('size-1.5 rounded-full', l.ok ? 'bg-ok' : 'bg-error')} />{l.ok ? 'Passing' : l.error || 'Failing'}</span> },
+                { key: 'fails', header: 'Failures in a row', cell: (l) => <span className="num">{l.fails}</span>, align: 'right', width: '140px' },
+                { key: 'day', header: 'Up, 24 hours', cell: (l) => <span className={cn('num', uptimeTone(l.n ? (l.n - l.failed) / l.n : null))}>{percent(l.n ? (l.n - l.failed) / l.n : null)}</span>, align: 'right', width: '120px' },
+                { key: 'avg', header: 'Response', cell: (l) => <span className="num text-muted-foreground">{duration(l.avg_ms)}</span>, sort: (l) => l.avg_ms ?? 0, align: 'right', width: '110px' },
+                { key: 'at', header: 'Last heard', cell: (l) => <span className="text-muted-foreground">{ago(l.at)}</span>, align: 'right', width: '120px' },
+              ]}
+            />
+          </Panel>
+        )}
         <Panel title="Recent checks" bodyClassName="p-0">
           <DataTable
             rows={c.recent}
@@ -600,6 +703,7 @@ export function CheckPage() {
                 ),
                 width: '110px',
               },
+              { key: 'location', header: 'From', cell: (r) => <span className="text-muted-foreground">{r.location === 'server' ? 'this server' : r.location}</span>, width: '130px' },
               { key: 'status', header: 'Status', cell: (r) => <span className="num">{r.status || '–'}</span>, width: '80px' },
               { key: 'time', header: 'Time', cell: (r) => <span className="num">{duration(r.duration_ms)}</span>, sort: (r) => r.duration_ms, align: 'right', width: '90px' },
               { key: 'error', header: 'Why it failed', cell: (r) => <span className="truncate text-error">{r.error}</span> },
@@ -621,13 +725,14 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
   const [tried, setTried] = useState<Probe | null>(null)
   const queryClient = useQueryClient()
   const email = useApi<{ email: boolean }>('/v1/alerts').data?.email ?? false
+  const places = [{ id: 'server', name: 'This server' }, ...(useApi<{ locations: ProbeLocation[] }>('/v1/uptime/locations').data?.locations ?? [])]
   const set = (change: Partial<Spec>) => setS({ ...s, ...change })
   const num = (label: string, value: number, onChange: (v: number) => void, min: number, max: number) => (
     <Field label={label}>
       <Input type="number" min={min} max={max} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value) || min)))} className="num h-8 text-[12.5px]" />
     </Field>
   )
-  const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url)
+  const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url) && s.locations.length > 0
 
   const save = async () => {
     setBusy(true)
@@ -681,6 +786,25 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               <div className="flex h-8 items-center"><Switch on={s.follow_redirects} onChange={(follow_redirects) => set({ follow_redirects })} label="Follow redirects" /></div>
             </Field>
           </div>
+          {places.length > 1 && (
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <Field label="Run from">
+                <div className="flex flex-wrap gap-1.5">
+                  {places.map((l) => {
+                    const on = s.locations.includes(l.id)
+                    return (
+                      <button key={l.id} type="button" aria-pressed={on} onClick={() => set({ locations: on ? s.locations.filter((x) => x !== l.id) : [...s.locations, l.id] })} className={cn('h-7 rounded-full border px-3 text-[12px] text-muted-foreground', on && 'border-primary/60 bg-accent/60 text-foreground')}>
+                        {l.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </Field>
+              <Field label="Down when">
+                <Segmented label="Down when" value={s.quorum} onChange={(quorum) => set({ quorum })} options={[{ value: 'any', label: 'Any fails' }, { value: 'majority', label: 'Most fail' }, { value: 'all', label: 'All fail' }]} />
+              </Field>
+            </div>
+          )}
           <Field label="Severity">
             <Segmented label="Severity" value={s.severity} onChange={(severity) => set({ severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />
           </Field>
