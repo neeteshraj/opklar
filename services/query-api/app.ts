@@ -164,7 +164,8 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       // Who tried, for sign-in and sign-up: the address they gave (never the password).
       actor_email: req.userEmail || (typeof body.email === 'string' ? body.email.slice(0, 254) : ''),
       action: `${req.method} ${route}`,
-      target: Object.keys(params).length ? JSON.stringify(params) : '',
+      // A person's id is personal data: the trail keeps a hash, enough to show a request was carried out.
+      target: !Object.keys(params).length ? '' : route.startsWith('/v1/people/') ? JSON.stringify({ person: `sha256:${createHash('sha256').update(params.id ?? '').digest('hex')}` }) : JSON.stringify(params),
       fields: Object.keys(body).slice(0, 30),
       status,
       outcome: status < 400 ? 'ok' : status === 401 || status === 403 ? 'denied' : 'failed',

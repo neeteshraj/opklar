@@ -35,15 +35,15 @@ export class PeopleRepository extends BaseRepository {
   }
 
   /** Every id that is this person: the id itself, the user an anonymous id was linked to, and that user's devices. */
-  async ids(project: string, id: string) {
+  async ids(project: string, id: string, most = 50) {
     const [link] = await this.rows<{ user: string }>(
       `SELECT argMax(user_id, seen_at) AS user FROM identities WHERE project_id = {project:String} AND anonymous_id = {id:String}`,
       { project, id },
     )
     const user = link?.user || id
     const devices = await this.rows<{ anonymous_id: string }>(
-      `SELECT anonymous_id FROM identities WHERE project_id = {project:String} AND user_id = {user:String} GROUP BY anonymous_id LIMIT 50`,
-      { project, user },
+      `SELECT anonymous_id FROM identities WHERE project_id = {project:String} AND user_id = {user:String} GROUP BY anonymous_id LIMIT {most:UInt32}`,
+      { project, user, most },
     )
     return { user, ids: [...new Set([user, id, ...devices.map((d) => d.anonymous_id)])] }
   }
@@ -126,5 +126,44 @@ export class PeopleRepository extends BaseRepository {
         params,
       ),
     ])
+  }
+
+  // ---------- erasure ----------
+
+  /** Where a person's data lives, and how each table names them. Rollups and metrics hold no one's identity. */
+  private static readonly ERASE: { table: string; who: string }[] = [
+    { table: 'raw_events', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
+    { table: 'identities', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
+    { table: 'spans', who: 'enduser_id IN {ids:Array(String)}' },
+    { table: 'logs', who: 'enduser_id IN {ids:Array(String)}' },
+    { table: 'exceptions', who: "coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}" },
+  ]
+
+  /** How many rows of each table are the person's. */
+  async held(project: string, ids: string[]) {
+    const counts = await Promise.all(
+      PeopleRepository.ERASE.map(async ({ table, who }) => {
+        const result = await this.db.query({ query: `SELECT count() AS n FROM ${table} WHERE project_id = {project:String} AND (${who})`, query_params: { project, ids }, format: 'JSONEachRow', clickhouse_settings: { max_execution_time: 300 } })
+        const [row] = await result.json<{ n: string }>()
+        return [table, Number(row?.n ?? 0)] as const
+      }),
+    )
+    return Object.fromEntries(counts) as Record<string, number>
+  }
+
+  /**
+   * Deletes the person's rows. Lightweight deletes hide them at once and wait until done; APPLY DELETED MASK
+   * then rewrites the parts that held them in the background, so the bytes leave the disk (and object storage)
+   * too, not only at some later merge.
+   */
+  async erase(project: string, ids: string[], tables: string[]) {
+    for (const { table, who } of PeopleRepository.ERASE.filter((t) => tables.includes(t.table))) {
+      await this.db.command({
+        query: `DELETE FROM ${table} WHERE project_id = {project:String} AND (${who})`,
+        query_params: { project, ids },
+        clickhouse_settings: { lightweight_deletes_sync: '2', max_execution_time: 600 },
+      })
+      await this.db.command({ query: `ALTER TABLE ${table} APPLY DELETED MASK`, clickhouse_settings: { mutations_sync: '0' } })
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
+import { log } from '../../../shared/runtime.ts'
 import { type Item, PeopleRepository } from './repository.ts'
 
 /** At most this many of each kind of item on one timeline. */
@@ -49,5 +50,20 @@ export class PeopleService extends BaseService<PeopleRepository> {
       failing: failing.map((f) => ({ what: f.what, people: n(f.people), failures: n(f.failures) })),
       doing: doing.map((d) => ({ event_name: d.event_name, people: n(d.people) })),
     }
+  }
+
+  /**
+   * Erases everything recorded about a person, under every id linked to them: product events and identity
+   * links, the requests and logs their services tagged with them, and the exceptions they hit. Answers with
+   * what was removed. Data the apps send about them afterwards is stored again.
+   */
+  async erase(project: string, id: string) {
+    const { user, ids } = await this.repo.ids(project, id, 10_000)
+    const held = await this.repo.held(project, ids)
+    const tables = Object.keys(held).filter((t) => held[t]! > 0)
+    if (!tables.length) throw fail(404, 'nothing is stored for this person')
+    await this.repo.erase(project, ids, tables)
+    log.info({ project, ids: ids.length, rows: held }, 'person erased')
+    return { id: user, ids: ids.length, removed: held }
   }
 }

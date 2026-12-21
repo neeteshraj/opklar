@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
 import { DAY, windowSchema } from '../../lib/http.ts'
-import { Controller, Get } from '../../../shared/di.ts'
+import { Controller, Delete, Get } from '../../../shared/di.ts'
 import { PeopleService } from './service.ts'
 
 const window = windowSchema(DAY, 30 * DAY, 'the window may be at most 30 days')
@@ -32,5 +32,11 @@ export class PeopleController extends BaseController<PeopleService> {
   @Get('/:id')
   timeline(req: FastifyRequest<{ Params: { id: string } }>) {
     return this.service.timeline(req.project, this.parse(id, req.params.id), this.parse(window, req.query))
+  }
+
+  /** Erases a person (a right-to-erasure request): admins, or a role given people:erase. */
+  @Delete('/:id', { scope: 'people:erase', status: 200 })
+  erase(req: FastifyRequest<{ Params: { id: string } }>) {
+    return this.service.erase(req.project, this.parse(id, req.params.id))
   }
 }

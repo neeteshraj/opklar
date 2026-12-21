@@ -1,12 +1,15 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, Copy, Search, UserRound } from '@/components/icons'
+import { ArrowLeft, Copy, Search, Trash2, UserRound } from '@/components/icons'
 import { DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Input } from '@/components/ui/input'
-import { ApiError, useApi } from '@/lib/api'
+import { ApiError, api, useApi } from '@/lib/api'
+import { useCan } from '@/lib/session'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ago, clock, compact, duration, LEVEL_COLOR } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -136,6 +139,7 @@ export function PersonPage() {
         }
       >
         <TimeRangePicker fallback="7d" max="30d" />
+        <ErasePerson id={data?.id ?? id} />
       </PageBar>
       {!missing && error && <div className="px-4 pt-4"><ErrorBox error={error} /></div>}
       <div className="grid gap-3 p-4 xl:grid-cols-[300px_minmax(0,1fr)] xl:items-start">
@@ -279,4 +283,58 @@ function properties(json: string) {
   } catch {
     return ''
   }
+}
+
+const WHERE: Record<string, string> = { raw_events: 'product events', identities: 'device links', spans: 'requests', logs: 'log lines', exceptions: 'exceptions' }
+
+/** A right-to-erasure request: everything stored about the person, under every id linked to them, gone. */
+function ErasePerson({ id }: { id: string }) {
+  const allowed = useCan('people:erase')
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!allowed) return null
+  const erase = async () => {
+    setBusy(true)
+    try {
+      const done = await api<{ ids: number; removed: Record<string, number> }>(`/v1/people/${encodeURIComponent(id)}`, {}, { method: 'DELETE' })
+      const parts = Object.entries(done.removed).filter(([, n]) => n > 0).map(([t, n]) => `${compact(n)} ${WHERE[t] ?? t}`)
+      toast.success(`Erased: ${parts.join(', ')}`, { duration: 8000 })
+      setOpen(false)
+      navigate({ to: '/people' })
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button size="sm" variant="outline" className="h-7 gap-1.5 text-error hover:text-error" onClick={() => setOpen(true)}>
+        <Trash2 className="size-3.5" /> Erase
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => { setOpen(o); setTyped('') }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Erase this person</DialogTitle>
+            <DialogDescription>
+              Deletes everything stored about them, under this id and every device id linked to it: product events, the requests and logs your services tagged with them, and the exceptions they hit. It cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 text-[12.5px]">
+            <p className="text-muted-foreground">Stop your apps sending data about them first: anything sent afterwards is stored again. The audit log records the erasure, with the id only as a hash.</p>
+            <label className="grid gap-1.5">
+              <span>Type <span className="num rounded border bg-background px-1">{id}</span> to confirm</span>
+              <Input value={typed} onChange={(e) => setTyped(e.target.value)} className="num h-9" autoFocus aria-label="Type the id to confirm" />
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={typed !== id || busy} onClick={erase}>{busy ? 'Erasing…' : 'Erase everything'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
 }

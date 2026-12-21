@@ -6,7 +6,7 @@ import { ApiError, api } from './api'
 
 export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean }
 /** What a role can allow beyond reading; the server defines them and checks them on every change. */
-export type Scope = 'dashboards:write' | 'alerts:write' | 'slos:write' | 'views:write' | 'services:configure' | 'pipelines:write' | 'sourcemaps:write' | 'exceptions:triage' | 'keys:manage' | 'members:manage' | 'roles:manage' | 'project:manage' | 'audit:read'
+export type Scope = 'dashboards:write' | 'alerts:write' | 'slos:write' | 'views:write' | 'services:configure' | 'pipelines:write' | 'sourcemaps:write' | 'exceptions:triage' | 'keys:manage' | 'members:manage' | 'roles:manage' | 'project:manage' | 'audit:read' | 'people:erase'
 /** A role's id: viewer, editor, admin, or one a project made. */
 export type Role = string
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
