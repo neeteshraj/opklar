@@ -47,6 +47,11 @@ const BLANK: Spec = { name: '', url: 'https://', method: 'GET', interval_seconds
 const INTERVALS = [30, 60, 300, 600, 3600]
 const every = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${s / 60}m` : `${s / 3600}h`)
 const specOf = ({ id: _, state: _s, uptime: _u, response: _r, cert_expires_at: _c, bars: _b, ...spec }: Check): Spec => spec
+/** How long since a time, as a duration whatever the times preference: "4m", "3h 12m", "2d 5h". */
+function lasted(iso: string) {
+  const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000))
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`
+}
 const certDays = (iso: string | null) => (iso ? Math.floor((Date.parse(iso) - Date.now()) / 86_400_000) : null)
 
 const STATUS_TONE = { up: 'bg-ok', down: 'bg-error', unknown: 'bg-muted-foreground/40' }
@@ -69,7 +74,8 @@ function Availability({ bars, hours, segments, className }: { bars: Bar[]; hours
   const start = Date.now() - hours * 3_600_000
   const slots = Array.from({ length: segments }, (_, i) => {
     const from = start + i * step
-    const inside = bars.filter((b) => b.t >= from - step / 2 && b.t < from + step / 2)
+    // A bar belongs to the slot its bucket starts in; the last slot runs up to now.
+    const inside = bars.filter((b) => b.t >= from && (b.t < from + step || i === segments - 1))
     const n = inside.reduce((a, b) => a + b.n, 0)
     const failed = inside.reduce((a, b) => a + b.failed, 0)
     return { from, n, failed }
@@ -182,7 +188,11 @@ export function CheckPage() {
   if (!data) return <div className="p-4"><ErrorBox error={error} /></div>
   const c = data
   const refresh = () => queryClient.invalidateQueries({ queryKey: [`/v1/uptime/${id}`] })
-  const times = c.bars.map((b) => b.t / 1000)
+  // Every half hour of the week, so the axis spans the week however few probes there are yet.
+  const STEP = 1800
+  const end = Math.floor(Date.now() / 1000 / STEP) * STEP
+  const times = Array.from({ length: 7 * 48 + 1 }, (_, i) => end - (7 * 48 - i) * STEP)
+  const byTime = new Map(c.bars.map((b) => [Math.floor(b.t / 1000 / STEP) * STEP, b.avg_ms]))
 
   return (
     <>
@@ -244,7 +254,7 @@ export function CheckPage() {
         <div className={cn('flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border px-4 py-3 text-[13px]', c.state.status === 'down' ? 'border-error/40 bg-error/5' : 'bg-card')}>
           <span className="font-medium">
             {!c.enabled ? 'Paused' : c.state.status === 'down' ? 'Down' : c.state.status === 'up' ? 'Up' : 'Not checked yet'}
-            {c.enabled && c.state.since && <span className="font-normal text-muted-foreground"> since {clock(c.state.since)} ({ago(c.state.since)})</span>}
+            {c.enabled && c.state.since && <span className="font-normal text-muted-foreground"> for {lasted(c.state.since)}</span>}
           </span>
           {c.state.last_error && <span className="text-error">{c.state.last_error}</span>}
           <span className="num ml-auto text-muted-foreground">
@@ -267,7 +277,7 @@ export function CheckPage() {
           </div>
         </Panel>
         <Panel title="Response time" bodyClassName="p-3">
-          {times.length ? <TimeSeries times={times} series={[{ label: 'average', color: 'var(--s1)', values: c.bars.map((b) => b.avg_ms) }]} format={(v) => duration(v)} area height={200} /> : <Empty title="No checks yet" />}
+          {c.bars.length ? <TimeSeries times={times} series={[{ label: 'average', color: 'var(--s1)', values: times.map((t) => byTime.get(t) ?? null) }]} format={(v) => duration(v)} area height={200} /> : <Empty title="No checks yet" />}
         </Panel>
         <Panel title="Recent checks" bodyClassName="p-0">
           <DataTable
