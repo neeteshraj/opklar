@@ -1,0 +1,182 @@
+// Continuous profiling: what Pyroscope-style profilers upload (pprof, or folded text), turned into rows of
+// root-to-leaf stacks with their value. Shared by the ingestion API (parsing) and the worker (validation).
+import protobuf from 'protobufjs'
+import { gunzipSync } from 'node:zlib'
+import { z } from 'zod'
+
+/** The parts of pprof's profile.proto read here. */
+const root = protobuf.Root.fromJSON({
+  nested: {
+    Profile: {
+      fields: {
+        sample_type: { rule: 'repeated', type: 'ValueType', id: 1 },
+        sample: { rule: 'repeated', type: 'Sample', id: 2 },
+        location: { rule: 'repeated', type: 'Location', id: 4 },
+        function: { rule: 'repeated', type: 'Function', id: 5 },
+        string_table: { rule: 'repeated', type: 'string', id: 6 },
+        time_nanos: { type: 'int64', id: 9 },
+        duration_nanos: { type: 'int64', id: 10 },
+      },
+    },
+    ValueType: { fields: { type: { type: 'int64', id: 1 }, unit: { type: 'int64', id: 2 } } },
+    Sample: {
+      fields: {
+        location_id: { rule: 'repeated', type: 'uint64', id: 1 },
+        value: { rule: 'repeated', type: 'int64', id: 2 },
+        label: { rule: 'repeated', type: 'Label', id: 3 },
+      },
+    },
+    Label: { fields: { key: { type: 'int64', id: 1 }, str: { type: 'int64', id: 2 }, num: { type: 'int64', id: 3 } } },
+    Location: { fields: { id: { type: 'uint64', id: 1 }, line: { rule: 'repeated', type: 'Line', id: 4 } } },
+    Line: { fields: { function_id: { type: 'uint64', id: 1 }, line: { type: 'int64', id: 2 } } },
+    Function: { fields: { id: { type: 'uint64', id: 1 }, name: { type: 'int64', id: 2 }, filename: { type: 'int64', id: 4 } } },
+  },
+})
+export const ProfileMessage = root.lookupType('Profile')
+
+/** One upload's limits: the heaviest stacks are kept, and each to its innermost frames. */
+export const MAX_STACKS = 5000
+export const MAX_FRAMES = 256
+export const MAX_PROFILE_BYTES = 8 * 1024 * 1024
+const MAX_UNPACKED = 64 * 1024 * 1024
+
+export type ProfileRow = {
+  project_id: string
+  service: string
+  type: string
+  unit: string
+  at: string
+  duration_ms: number
+  /** Root first. */
+  stack: string[]
+  value: number
+  span_id: string
+  labels: Record<string, string>
+}
+
+export const profileSchema = z.object({
+  project_id: z.string().min(1),
+  service: z.string().min(1).max(256),
+  type: z.string().min(1).max(64),
+  unit: z.string().max(64),
+  at: z.string(),
+  duration_ms: z.number().int().min(0),
+  stack: z.array(z.string().max(1024)).min(1).max(MAX_FRAMES),
+  value: z.number().int(),
+  span_id: z.string().max(32),
+  labels: z.record(z.string().max(128), z.string().max(256)),
+})
+
+/** Pyroscope's name parameter: "app.cpu{env=prod,region=eu}" → the app and its labels. */
+export function parseName(name: string): { app: string; labels: Record<string, string> } {
+  const m = /^([^{}]+)(?:\{([^}]*)\})?$/.exec(name.trim())
+  if (!m) throw new Error('name: expected app or app{key=value,...}')
+  const labels: Record<string, string> = {}
+  for (const pair of (m[2] ?? '').split(',')) {
+    const i = pair.indexOf('=')
+    if (i > 0) labels[pair.slice(0, i).trim()] = pair.slice(i + 1).trim()
+  }
+  return { app: m[1]!.trim(), labels }
+}
+
+/** Folded names carry the profile type as a suffix ("app.cpu"); pprof names do not. */
+const TYPE_SUFFIX = /\.(cpu|itimer|wall|alloc_objects|alloc_space|inuse_objects|inuse_space|goroutines|mutex_count|mutex_duration|block_count|block_duration|lock_count|lock_duration)$/
+
+type Parsed = { type: string; unit: string; stacks: Map<string, { stack: string[]; span_id: string; value: number }> }
+
+const add = (p: Parsed, stack: string[], span_id: string, value: number) => {
+  if (!value || !stack.length) return
+  const frames = stack.length > MAX_FRAMES ? stack.slice(-MAX_FRAMES) : stack
+  const key = `${span_id}\u0000${frames.join('\u0001')}`
+  const s = p.stacks.get(key)
+  if (s) s.value += value
+  else p.stacks.set(key, { stack: frames, span_id, value })
+}
+
+/** A pprof profile (gzipped or not): one result per sample type, such as cpu and samples. */
+export function parsePprof(body: Buffer): Parsed[] {
+  const raw = body[0] === 0x1f && body[1] === 0x8b ? gunzipSync(body, { maxOutputLength: MAX_UNPACKED }) : body
+  const p = ProfileMessage.toObject(ProfileMessage.decode(raw), { longs: Number, defaults: true }) as {
+    sample_type: { type: number; unit: number }[]
+    sample: { location_id: number[]; value: number[]; label: { key: number; str: number }[] }[]
+    location: { id: number; line: { function_id: number }[] }[]
+    function: { id: number; name: number }[]
+    string_table: string[]
+  }
+  const str = (i: number) => p.string_table[i] ?? ''
+  const fn = new Map(p.function.map((f) => [f.id, str(f.name) || '?']))
+  // A location's lines run innermost (inlined) first; the stack is read leaf first, so both are reversed.
+  const frames = new Map(p.location.map((l) => [l.id, l.line.map((ln) => fn.get(ln.function_id) ?? '?')]))
+  const out: Parsed[] = p.sample_type.map((t) => ({ type: str(t.type) || 'samples', unit: str(t.unit), stacks: new Map() }))
+  for (const s of p.sample) {
+    const stack = s.location_id.flatMap((id) => frames.get(id) ?? ['?']).reverse()
+    const span = s.label.find((l) => str(l.key) === 'span_id')
+    const span_id = span ? str(span.str) : ''
+    s.value.forEach((v, i) => {
+      if (out[i]) add(out[i], stack, span_id, v)
+    })
+  }
+  return out.filter((o) => o.stacks.size)
+}
+
+/** Folded ("a;b;c 12" per line) or lines ("a;b;c" per sample) text. */
+export function parseFolded(text: string, type: string): Parsed {
+  const p: Parsed = { type, unit: type === 'cpu' || type === 'itimer' || type === 'wall' ? 'samples' : '', stacks: new Map() }
+  for (const line of text.split('\n')) {
+    const t = line.trim()
+    if (!t) continue
+    const m = /^(.*?)\s+(\d+)$/.exec(t)
+    add(p, (m ? m[1]! : t).split(';').filter(Boolean), '', m ? Number(m[2]) : 1)
+  }
+  return p
+}
+
+/** multipart/form-data: the named file field's bytes. */
+export function formField(body: Buffer, contentType: string, field: string): Buffer | undefined {
+  const boundary = /boundary="?([^";]+)"?/i.exec(contentType)?.[1]
+  if (!boundary) return undefined
+  const delim = Buffer.from(`--${boundary}`)
+  let at = body.indexOf(delim)
+  while (at !== -1) {
+    const next = body.indexOf(delim, at + delim.length)
+    if (next === -1) break
+    const part = body.subarray(at + delim.length, next)
+    const head = part.indexOf('\r\n\r\n')
+    if (head !== -1 && new RegExp(`name="${field}"`, 'i').test(part.subarray(0, head).toString('latin1'))) return part.subarray(head + 4, part.length - 2)
+    at = next
+  }
+  return undefined
+}
+
+export type Upload = { name: string; from?: string; until?: string; format?: string; contentType: string; body: Buffer }
+
+/** One upload as rows: the heaviest MAX_STACKS stacks of each profile type. */
+export function toProfileRows(project: string, u: Upload): ProfileRow[] {
+  const { app, labels } = parseName(u.name)
+  const multipart = u.contentType.startsWith('multipart/form-data')
+  const data = multipart ? formField(u.body, u.contentType, 'profile') : u.body
+  if (!data?.length) throw new Error(multipart ? 'multipart upload without a profile field' : 'empty profile')
+  const fmt = (u.format ?? '').toLowerCase()
+  if (fmt === 'jfr') throw new Error('format jfr is not supported: send pprof or folded')
+  const pprof = multipart || fmt === 'pprof' || (data[0] === 0x1f && data[1] === 0x8b)
+  const suffix = TYPE_SUFFIX.exec(app)
+  const service = labels.service_name || (suffix ? app.slice(0, suffix.index) : app)
+  const parsed = pprof ? parsePprof(data) : [parseFolded(data.toString('utf8'), suffix?.[1] ?? 'cpu')]
+  const now = Date.now()
+  const from = toMs(u.from) ?? now - 10_000
+  const until = Math.max(from, toMs(u.until) ?? now)
+  const { service_name: _, ...rest } = labels
+  return parsed.flatMap((p) =>
+    [...p.stacks.values()]
+      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+      .slice(0, MAX_STACKS)
+      .map((s) => ({ project_id: project, service, type: p.type, unit: p.unit, at: new Date(from).toISOString(), duration_ms: until - from, stack: s.stack, value: s.value, span_id: s.span_id, labels: rest })),
+  )
+}
+
+/** from and until: Unix seconds, milliseconds or nanoseconds. */
+function toMs(v: string | undefined) {
+  if (!v || !/^\d+$/.test(v)) return undefined
+  const n = Number(v)
+  return n > 1e17 ? Math.floor(n / 1e6) : n > 1e12 ? n : n * 1000
+}

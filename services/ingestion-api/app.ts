@@ -16,6 +16,7 @@ import { MetricController } from './modules/metrics/controller.ts'
 import { metricsDefinition } from './modules/metrics/otlp.ts'
 import { TraceController } from './modules/traces/controller.ts'
 import { ReplayController } from './modules/replay/controller.ts'
+import { ProfileController } from './modules/profiles/controller.ts'
 import { traceDefinition } from './modules/traces/otlp.ts'
 
 /** What a web page may send to from another origin. */
@@ -75,6 +76,12 @@ export function createHttpServer(container: Container): FastifyInstance {
   for (const path of BROWSER_PATHS) app.options(path, async (_req, reply) => reply.code(204).send())
   app.get('/healthz', async () => ({ status: 'ok' }))
   mount(app, container, CONTROLLERS)
+  // Profiles: pprof, multipart or folded text, whatever content type the SDK sent; each is read as bytes.
+  app.register(async (profiles) => {
+    profiles.removeAllContentTypeParsers()
+    profiles.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
+    mount(profiles, container, [ProfileController])
+  })
   return app
 }
 

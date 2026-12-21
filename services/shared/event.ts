@@ -11,6 +11,8 @@ export const TOPICS = {
   metricsRetry: 'telemetry.metrics.retry',
   replay: 'telemetry.replay.raw',
   replayRetry: 'telemetry.replay.retry',
+  profiles: 'telemetry.profiles.raw',
+  profilesRetry: 'telemetry.profiles.retry',
   // Shared by every signal: a dead letter records its source topic.
   dlq: 'telemetry.dlq',
 } as const

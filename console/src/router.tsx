@@ -150,6 +150,7 @@ const signIn = createRoute({
 })
 const deployments = createRoute({ getParentRoute: () => root, path: '/deployments', component: page(() => import('@/pages/deployments'), 'DeploymentsPage'), validateSearch: timeSearch.extend({ service: str }) })
 const webVitals = createRoute({ getParentRoute: () => root, path: '/web-vitals', component: page(() => import('@/pages/web-vitals'), 'WebVitalsPage'), validateSearch: timeSearch.extend({ device: z.enum(['mobile', 'tablet', 'desktop']).optional().catch(undefined), host: str }) })
+const profiles = createRoute({ getParentRoute: () => root, path: '/profiles', component: page(() => import('@/pages/profiles'), 'ProfilesPage'), validateSearch: timeSearch.extend({ service: str, type: str, spans: str, trace: str }) })
 const replays = createRoute({ getParentRoute: () => root, path: '/replays', component: page(() => import('@/pages/replays'), 'ReplaysPage'), validateSearch: timeSearch.extend({ person: str, errors: z.boolean().optional().catch(undefined), frustrated: z.boolean().optional().catch(undefined), view: z.enum(['sessions', 'frustration']).optional().catch(undefined) }) })
 const replay = createRoute({ getParentRoute: () => root, path: '/replays/$id', component: page(() => import('@/pages/replays'), 'ReplayPage'), validateSearch: z.object({ at: str }) })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: page(() => import('@/pages/people'), 'PeoplePage'), validateSearch: timeSearch })
@@ -160,7 +161,7 @@ const oncall = createRoute({ getParentRoute: () => root, path: '/oncall', compon
 const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, uptime, uptimeCheck, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, replays, replay, webVitals, deployments, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, uptime, uptimeCheck, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, replays, replay, profiles, webVitals, deployments, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 

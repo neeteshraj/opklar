@@ -55,5 +55,5 @@
     "@confluentinc/kafka-javascript@1.11.1": true,
     "protobufjs@7.6.6": true
   },
-  "description": "Self-hosted event pipeline for any application, with optional A/B testing"
+  "description": "Self-hosted, open-source observability: traces, logs, metrics, profiles, exceptions, session replay and product analytics"
 }

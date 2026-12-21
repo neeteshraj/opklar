@@ -28,6 +28,7 @@ const container = new Container()
       logs: limit('RATE_LIMIT_LOGS_PER_SEC', 100_000),
       points: limit('RATE_LIMIT_METRIC_POINTS_PER_SEC', 100_000),
       replay: limit('RATE_LIMIT_REPLAY_CHUNKS_PER_SEC', 200),
+      profiles: limit('RATE_LIMIT_PROFILE_STACKS_PER_SEC', 50_000),
     },
     dedupeTtlSeconds: limit('DEDUPE_TTL_SECONDS', 600),
   })

@@ -534,3 +534,26 @@ CREATE TABLE IF NOT EXISTS oriel.deployments
 ENGINE = ReplacingMergeTree(reported_at)
 ORDER BY (project_id, service, version)
 TTL toDateTime(at) + INTERVAL 400 DAY;
+
+-- ---------- Profiles ----------
+
+-- Continuous profiles from Pyroscope SDKs: per upload, each distinct stack (root first) of one profile type with
+-- its value (CPU nanoseconds, samples, bytes, objects), and the span it ran under when the SDK labelled it.
+CREATE TABLE IF NOT EXISTS oriel.profile_samples
+(
+    project_id  LowCardinality(String),
+    service     LowCardinality(String),
+    type        LowCardinality(String),
+    unit        LowCardinality(String),
+    at          DateTime64(3, 'UTC'),
+    duration_ms UInt32,
+    stack       Array(LowCardinality(String)),
+    value       Int64,
+    span_id     String,
+    labels      Map(LowCardinality(String), String),
+    INDEX span_bloom span_id TYPE bloom_filter(0.01) GRANULARITY 1
+)
+ENGINE = MergeTree
+PARTITION BY toDate(at)
+ORDER BY (project_id, service, type, at)
+TTL toDateTime(at) + INTERVAL 15 DAY;

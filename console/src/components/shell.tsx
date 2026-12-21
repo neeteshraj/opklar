@@ -30,6 +30,7 @@ const AREAS: Area[] = [
       { to: '/logs', label: 'Logs', icon: ScrollText },
       { to: '/metrics', label: 'Metrics', icon: LineChart },
       { to: '/exceptions', label: 'Exceptions', icon: Bug },
+      { to: '/profiles', label: 'Profiles', icon: Zap },
       { to: '/web-vitals', label: 'Web vitals', icon: Gauge },
       { to: '/llm', label: 'LLM', icon: Bot },
     ],

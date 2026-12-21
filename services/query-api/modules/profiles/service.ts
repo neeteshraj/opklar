@@ -1,0 +1,29 @@
+import { BaseService } from '../../lib/core.ts'
+import type { Window } from '../../lib/http.ts'
+import { Service } from '../../../shared/di.ts'
+import { flame } from './flame.ts'
+import { ProfileRepository } from './repository.ts'
+
+@Service(ProfileRepository)
+export class ProfileService extends BaseService<ProfileRepository> {
+  /** Each service that sent profiles in the window, with its profile types. */
+  async types(project: string, w: Window) {
+    const rows = await this.repo.types(project, w)
+    const by = new Map<string, { service: string; types: { type: string; unit: string; total: number }[] }>()
+    for (const r of rows) {
+      if (!by.has(r.service)) by.set(r.service, { service: r.service, types: [] })
+      by.get(r.service)!.types.push({ type: r.type, unit: r.unit, total: Number(r.total) })
+    }
+    return [...by.values()]
+  }
+
+  async flame(project: string, w: Window, service: string, type: string, spans: string[]) {
+    const rows = await this.repo.stacks(project, w, service, type, spans)
+    // ponytail: the 20,000 heaviest stacks; the rest are left out of the graph, not added to any frame.
+    return { unit: rows[0]?.unit ?? '', truncated: rows.length === 20000, root: flame(rows.map((r) => ({ stack: r.stack, value: Number(r.value) }))) }
+  }
+
+  byTrace(project: string, trace: string) {
+    return this.repo.byTrace(project, trace)
+  }
+}
