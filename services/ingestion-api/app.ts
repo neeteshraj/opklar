@@ -17,13 +17,15 @@ import { metricsDefinition } from './modules/metrics/otlp.ts'
 import { TraceController } from './modules/traces/controller.ts'
 import { ReplayController } from './modules/replay/controller.ts'
 import { ProfileController } from './modules/profiles/controller.ts'
+import { OtlpProfileController } from './modules/profiles/otlp-controller.ts'
+import { profilesDefinition } from './modules/profiles/otlp.ts'
 import { traceDefinition } from './modules/traces/otlp.ts'
 
 /** What a web page may send to from another origin. */
 const BROWSER_PATHS = new Set(['/v1/traces', '/v1/logs', '/v1/metrics', '/v1/events/batch', '/v1/replay'])
 
 /** Every module's controller: each answers over HTTP and gRPC. */
-const CONTROLLERS = [EventController, LogsController, TraceController, MetricController, ElasticController, PrometheusController, ReplayController]
+const CONTROLLERS = [EventController, LogsController, TraceController, MetricController, ElasticController, PrometheusController, ReplayController, OtlpProfileController]
 
 export function createHttpServer(container: Container): FastifyInstance {
   const app: FastifyInstance = Fastify({
@@ -87,7 +89,7 @@ export function createHttpServer(container: Container): FastifyInstance {
 
 export function createGrpcServer(container: Container) {
   const server = new Server({ 'grpc.max_receive_message_length': 4 * 1024 * 1024 })
-  const protos = [orielDefinition, otlpDefinition, traceDefinition, metricsDefinition].map((d) => loadPackageDefinition(d) as GrpcObject)
+  const protos = [orielDefinition, otlpDefinition, traceDefinition, metricsDefinition, profilesDefinition].map((d) => loadPackageDefinition(d) as GrpcObject)
   mountRpcs(server, container, CONTROLLERS, protos)
   return {
     listen: (port: number) =>

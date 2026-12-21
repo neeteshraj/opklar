@@ -3,6 +3,7 @@
 import protobuf from 'protobufjs'
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
+import { type AnyValue, hexId, type KeyValue, value as valueOf } from './span.ts'
 
 /** The parts of pprof's profile.proto read here. */
 const root = protobuf.Root.fromJSON({
@@ -166,12 +167,105 @@ export function toProfileRows(project: string, u: Upload): ProfileRow[] {
   const from = toMs(u.from) ?? now - 10_000
   const until = Math.max(from, toMs(u.until) ?? now)
   const { service_name: _, ...rest } = labels
-  return parsed.flatMap((p) =>
-    [...p.stacks.values()]
-      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-      .slice(0, MAX_STACKS)
-      .map((s) => ({ project_id: project, service, type: p.type, unit: p.unit, at: new Date(from).toISOString(), duration_ms: until - from, stack: s.stack, value: s.value, span_id: s.span_id, labels: rest })),
-  )
+  return parsed.flatMap((p) => rowsOf(project, service, p, from, until, rest))
+}
+
+/** One profile's heaviest MAX_STACKS stacks as rows. */
+function rowsOf(project: string, service: string, p: Parsed, from: number, until: number, labels: Record<string, string>): ProfileRow[] {
+  return [...p.stacks.values()]
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+    .slice(0, MAX_STACKS)
+    .map((s) => ({ project_id: project, service, type: p.type, unit: p.unit, at: new Date(from).toISOString(), duration_ms: Math.max(0, until - from), stack: s.stack, value: s.value, span_id: s.span_id, labels }))
+}
+
+// ---------- OpenTelemetry profiles (OTLP, v1development) ----------
+
+type Long = string | number | undefined
+/** An OTLP profiles export request, as protobuf decoding (camelCase, longs and bytes as strings) or OTLP/JSON gives it. */
+export type OtlpProfilesRequest = {
+  resourceProfiles?: {
+    resource?: { attributes?: KeyValue[] }
+    scopeProfiles?: {
+      profiles?: {
+        sampleType?: { typeStrindex?: number; unitStrindex?: number }
+        samples?: { stackIndex?: number; attributeIndices?: number[]; linkIndex?: number; values?: Long[]; timestampsUnixNano?: Long[] }[]
+        timeUnixNano?: Long
+        durationNano?: Long
+        attributeIndices?: number[]
+      }[]
+    }[]
+  }[]
+  dictionary?: {
+    mappingTable?: { filenameStrindex?: number }[]
+    locationTable?: { mappingIndex?: number; address?: Long; lines?: { functionIndex?: number }[] }[]
+    functionTable?: { nameStrindex?: number; systemNameStrindex?: number; filenameStrindex?: number }[]
+    linkTable?: { traceId?: string; spanId?: string }[]
+    stringTable?: string[]
+    attributeTable?: { keyStrindex?: number; value?: AnyValue }[]
+    stackTable?: { locationIndices?: number[] }[]
+  }
+}
+
+/**
+ * An OTLP profiles request as rows: one profile per resource and type, stacks root first. A sample's service is
+ * the resource's service.name, else its process.executable.name (whole-host profilers such as the eBPF profiler).
+ */
+export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): ProfileRow[] {
+  const d = req.dictionary ?? {}
+  const strings = d.stringTable ?? []
+  const str = (i: number | undefined) => strings[i ?? 0] ?? ''
+  const attr = (i: number) => {
+    const a = d.attributeTable?.[i]
+    return a ? [str(a.keyStrindex), valueOf(a.value)] : ['', '']
+  }
+  const fnName = (i: number | undefined) => {
+    const f = d.functionTable?.[i ?? 0]
+    return (f && (str(f.nameStrindex) || str(f.systemNameStrindex) || str(f.filenameStrindex))) || '?'
+  }
+  // Native frames the profiler could not name: their file and address, as "libc.so.6+0x2a1f0".
+  const frames = (locIndex: number) => {
+    const l = d.locationTable?.[locIndex]
+    if (!l) return ['?']
+    if (l.lines?.length) return l.lines.map((ln) => fnName(ln.functionIndex))
+    const file = str(d.mappingTable?.[l.mappingIndex ?? 0]?.filenameStrindex).split('/').pop() || '?'
+    return [`${file}+0x${BigInt(l.address ?? 0).toString(16)}`]
+  }
+  const stacks = new Map<number, string[]>()
+  const stackOf = (i: number) => {
+    let s = stacks.get(i)
+    if (!s) {
+      // Locations leaf first, each one's lines inlined first: reversed together, the root comes first.
+      s = (d.stackTable?.[i]?.locationIndices ?? []).flatMap(frames).reverse()
+      stacks.set(i, s)
+    }
+    return s
+  }
+  const rows: ProfileRow[] = []
+  for (const rp of req.resourceProfiles ?? []) {
+    const resource = Object.fromEntries((rp.resource?.attributes ?? []).map((a) => [a.key, valueOf(a.value)]))
+    for (const sp of rp.scopeProfiles ?? []) {
+      for (const p of sp.profiles ?? []) {
+        const from = Math.floor(Number(p.timeUnixNano ?? 0) / 1e6) || Date.now()
+        const until = from + Math.floor(Number(p.durationNano ?? 0) / 1e6)
+        const labels = Object.fromEntries((p.attributeIndices ?? []).map(attr).filter(([k, v]) => k && v && k !== 'service.name').map(([k, v]) => [k!.slice(0, 128), v!.slice(0, 256)]))
+        const byService = new Map<string, Parsed>()
+        for (const s of p.samples ?? []) {
+          const own = Object.fromEntries((s.attributeIndices ?? []).map(attr))
+          const service = resource['service.name'] || own['service.name'] || own['process.executable.name'] || 'unknown_service'
+          let parsed = byService.get(service)
+          if (!parsed) {
+            parsed = { type: str(p.sampleType?.typeStrindex) || 'samples', unit: str(p.sampleType?.unitStrindex), stacks: new Map() }
+            byService.set(service, parsed)
+          }
+          const value = s.values?.length ? s.values.reduce<number>((a, v) => a + Number(v ?? 0), 0) : (s.timestampsUnixNano?.length ?? 0)
+          const link = s.linkIndex ? d.linkTable?.[s.linkIndex] : undefined
+          add(parsed, stackOf(s.stackIndex ?? 0), link ? hexId(link.spanId, 8) : '', value)
+        }
+        for (const [service, parsed] of byService) rows.push(...rowsOf(project, service.slice(0, 256), parsed, from, until, labels))
+      }
+    }
+  }
+  return rows
 }
 
 /** from and until: Unix seconds, milliseconds or nanoseconds. */

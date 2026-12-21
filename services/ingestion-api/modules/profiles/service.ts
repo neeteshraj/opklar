@@ -1,6 +1,6 @@
 import { Service } from '../../../shared/di.ts'
 import { TOPICS } from '../../../shared/event.ts'
-import { type ProfileRow, toProfileRows, type Upload } from '../../../shared/profile.ts'
+import { type OtlpProfilesRequest, otlpToProfileRows, type ProfileRow, toProfileRows, type Upload } from '../../../shared/profile.ts'
 import { meter } from '../../../shared/runtime.ts'
 import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import { IngestError } from '../../lib/errors.ts'
@@ -28,8 +28,25 @@ export class ProfileIngestService {
     } catch (err) {
       throw new IngestError(400, (err as Error).message)
     }
-    await this.signals.publish<ProfileRow>(project, rows, { topic: TOPICS.profiles, limit: this.config.limits.profiles, unit: 'profile stacks', key: (r) => r.service })
+    await this.publish(project, rows)
     uploads.add(1)
     return { accepted: rows.length }
+  }
+
+  /** OpenTelemetry profiles: decoded by the route (protobuf or JSON). */
+  async ingestOtlp(project: string, request: OtlpProfilesRequest) {
+    let rows: ProfileRow[]
+    try {
+      rows = otlpToProfileRows(project, request ?? {})
+    } catch (err) {
+      throw new IngestError(400, `not a readable OTLP profiles request: ${(err as Error).message}`)
+    }
+    await this.publish(project, rows)
+    uploads.add(1)
+    return { accepted: rows.length }
+  }
+
+  private publish(project: string, rows: ProfileRow[]) {
+    return this.signals.publish<ProfileRow>(project, rows, { topic: TOPICS.profiles, limit: this.config.limits.profiles, unit: 'profile stacks', key: (r) => r.service })
   }
 }
