@@ -17,7 +17,7 @@ export function RepeatFields({ value, onChange }: { value: RepeatValue; onChange
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Repeats">
         <div className="justify-self-start">
-          <Segmented label="Repeats" value={value.repeat} onChange={(repeat) => onChange({ ...value, repeat })} options={[{ value: 'none', label: 'Once' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }]} />
+          <Segmented label="Repeats" value={value.repeat} onChange={(repeat) => onChange({ ...value, repeat })} options={[{ value: 'none', label: 'Once' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }]} />
         </div>
       </Field>
       {value.repeat !== 'none' && (
