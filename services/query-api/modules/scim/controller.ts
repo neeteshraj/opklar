@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Patch, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
-import { type ScimUserInput, ScimService, USER_SCHEMA } from './service.ts'
+import { GROUP_SCHEMA, type ScimUserInput, ScimService, USER_SCHEMA } from './service.ts'
 
 const SCIM = 'application/scim+json'
 /** The SCIM base URL as the provider reached it, for resource locations. */
@@ -31,7 +31,8 @@ export class ScimController extends BaseController<ScimService> {
   @Get('/ResourceTypes')
   types(req: FastifyRequest, reply: FastifyReply) {
     const user = { schemas: ['urn:ietf:params:scim:schemas:core:2.0:ResourceType'], id: 'User', name: 'User', endpoint: '/Users', schema: USER_SCHEMA, meta: { resourceType: 'ResourceType', location: `${baseOf(req)}/ResourceTypes/User` } }
-    return reply.type(SCIM).send({ schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 1, Resources: [user] })
+    const group = { ...user, id: 'Group', name: 'Group', endpoint: '/Groups', schema: GROUP_SCHEMA, meta: { resourceType: 'ResourceType', location: `${baseOf(req)}/ResourceTypes/Group` } }
+    return reply.type(SCIM).send({ schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 2, Resources: [user, group] })
   }
 
   @Get('/Schemas')
@@ -49,7 +50,8 @@ export class ScimController extends BaseController<ScimService> {
         attr('externalId'),
       ],
     }
-    return reply.type(SCIM).send({ schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 1, Resources: [user] })
+    const group = { id: GROUP_SCHEMA, name: 'Group', attributes: [attr('displayName', 'string', { required: true }), attr('members', 'complex', { multiValued: true, subAttributes: [attr('value'), attr('display')] }), attr('externalId')] }
+    return reply.type(SCIM).send({ schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 2, Resources: [user, group] })
   }
 
   @Get('/Users')
@@ -85,9 +87,39 @@ export class ScimController extends BaseController<ScimService> {
     return reply.code(204).send()
   }
 
-  /** Groups are not provisioned: an empty list, so providers that look find nothing rather than an error. */
+  // ---------- groups: kept as the provider sends them; SCIM_GROUPS maps their names to project roles ----------
+
   @Get('/Groups')
-  groups(_req: FastifyRequest, reply: FastifyReply) {
-    return reply.type(SCIM).send({ schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 0, startIndex: 1, itemsPerPage: 0, Resources: [] })
+  async groups(req: FastifyRequest<{ Querystring: { filter?: string; startIndex?: string; count?: string; excludedAttributes?: string } }>, reply: FastifyReply) {
+    const q = req.query
+    const withMembers = !/\bmembers\b/i.test(q.excludedAttributes ?? '')
+    return reply.type(SCIM).send(await this.service.listGroups(q.filter, Number(q.startIndex ?? 1), q.count === undefined ? 100 : Number(q.count), baseOf(req), withMembers))
+  }
+
+  @Get('/Groups/:id')
+  async group(req: FastifyRequest<{ Params: { id: string }; Querystring: { excludedAttributes?: string } }>, reply: FastifyReply) {
+    return reply.type(SCIM).send(await this.service.getGroup(req.params.id, baseOf(req), !/\bmembers\b/i.test(req.query.excludedAttributes ?? '')))
+  }
+
+  @Post('/Groups', { status: 201, scope: false })
+  async createGroup(req: FastifyRequest, reply: FastifyReply) {
+    const group = await this.service.createGroup((req.body ?? {}) as Record<string, never>, baseOf(req))
+    return reply.code(201).type(SCIM).header('location', group.meta.location).send(group)
+  }
+
+  @Put('/Groups/:id', { scope: false })
+  async replaceGroup(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    return reply.type(SCIM).send(await this.service.replaceGroup(req.params.id, (req.body ?? {}) as Record<string, never>, baseOf(req)))
+  }
+
+  @Patch('/Groups/:id', { scope: false })
+  async patchGroup(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    return reply.type(SCIM).send(await this.service.patchGroup(req.params.id, ((req.body ?? {}) as Body).Operations ?? [], baseOf(req)))
+  }
+
+  @Delete('/Groups/:id', { scope: false })
+  async removeGroup(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    await this.service.removeGroup(req.params.id)
+    return reply.code(204).send()
   }
 }

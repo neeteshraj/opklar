@@ -141,6 +141,7 @@ services:
       SCIM_TOKEN: ${SCIM_TOKEN:-}
       SCIM_DEFAULT_PROJECT: ${SCIM_DEFAULT_PROJECT:-}
       SCIM_DEFAULT_ROLE: ${SCIM_DEFAULT_ROLE:-viewer}
+      SCIM_GROUPS: ${SCIM_GROUPS:-}
     ports: ["${ORIEL_PORT:-8081}:8081"]
     healthcheck:
       <<: *health

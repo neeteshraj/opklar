@@ -121,4 +121,6 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
   value: {{ .Values.scim.defaultProject | quote }}
 - name: SCIM_DEFAULT_ROLE
   value: {{ .Values.scim.defaultRole | quote }}
+- name: SCIM_GROUPS
+  value: {{ .Values.scim.groups | quote }}
 {{- end -}}

@@ -1,4 +1,5 @@
 import { env, log, onShutdown } from '../shared/runtime.ts'
+import { parseScimGroups } from './modules/scim/groups.ts'
 import { createClient } from '@clickhouse/client'
 import { Redis } from 'ioredis'
 import { createAuthenticator } from '../shared/auth.ts'
@@ -67,6 +68,7 @@ const app = await createApp({
             token: process.env.SCIM_TOKEN,
             project: process.env.SCIM_DEFAULT_PROJECT || undefined,
             role: (['viewer', 'editor', 'admin'] as const).find((r) => r === process.env.SCIM_DEFAULT_ROLE) ?? 'viewer',
+            groups: parseScimGroups(process.env.SCIM_GROUPS ?? ''),
           }
         : undefined,
       limits: { signupsPerHour: Number(process.env.SIGNUPS_PER_HOUR ?? 10), signinsPerMinute: Number(process.env.SIGNINS_PER_MINUTE ?? 20) },

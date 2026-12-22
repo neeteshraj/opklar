@@ -64,6 +64,7 @@ scim:
   token: "" # kept in the Secret (key SCIM_TOKEN)
   defaultProject: "" # where provisioned accounts join; empty: the single sign-on project, or one of their own
   defaultRole: viewer
+  groups: "" # pushed groups as project roles: "Oriel Admins=<project id>:admin;Engineers=<project id>:editor"
 
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:

@@ -1,13 +1,18 @@
-// SCIM 2.0 provisioning (RFC 7643/7644), Users only: the identity provider creates accounts, keeps names and
-// addresses current, deactivates people (no sign-in, sessions ended) and removes them. Groups are not served.
+// SCIM 2.0 provisioning (RFC 7643/7644): the identity provider creates accounts, keeps names and addresses
+// current, deactivates people (no sign-in, sessions ended) and removes them; and keeps groups, which the server
+// maps to project roles (SCIM_GROUPS).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
 import { log } from '../../../shared/runtime.ts'
 import { AccountRepository, type StoredUser } from '../auth/repository.ts'
 import { AUTH_CONFIG, type AuthConfig } from '../auth/schema.ts'
 import { AuthService, hashPassword } from '../auth/service.ts'
+import { ScimRepository, type StoredGroup } from './repository.ts'
 
 export const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User'
+export const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group'
+/** Built-in roles, weakest first: a person in several mapped groups gets the strongest. */
+const RANK: Record<string, number> = { viewer: 1, editor: 2, admin: 3 }
 const LIST_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:ListResponse'
 export const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error'
 const MAX_COUNT = 200
@@ -42,16 +47,18 @@ const displayOf = (u: ScimUserInput) =>
   (u.displayName?.trim() || u.name?.formatted?.trim() || [u.name?.givenName, u.name?.familyName].filter(Boolean).join(' ').trim() || '').slice(0, 100)
 const addressOf = (u: ScimUserInput) => email(u.userName) || email(u.emails?.find((e) => bool(e.primary))?.value) || email(u.emails?.[0]?.value)
 
-@Service(AccountRepository, AUTH_CONFIG, AuthService)
+@Service(AccountRepository, AUTH_CONFIG, AuthService, ScimRepository)
 export class ScimService {
   private readonly repo: AccountRepository
   private readonly config: AuthConfig
   private readonly auth: AuthService
+  private readonly groups: ScimRepository
 
-  constructor(repo: AccountRepository, config: AuthConfig, auth: AuthService) {
+  constructor(repo: AccountRepository, config: AuthConfig, auth: AuthService, groups: ScimRepository) {
     this.repo = repo
     this.config = config
     this.auth = auth
+    this.groups = groups
   }
 
   get enabled() {
@@ -196,7 +203,184 @@ export class ScimService {
   async remove(id: string) {
     const u = await this.find(id)
     if (u.id === (await this.repo.owner())) throw new ScimError(400, "the server's owner cannot be removed through SCIM", 'mutability')
+    await this.groups.forgetUser(u.id)
     await this.repo.deleteUser(u)
     log.info({ user: id }, 'account removed by SCIM')
+  }
+
+  // ---------- groups ----------
+
+  private async findGroup(id: string) {
+    const g = await this.groups.group(id)
+    if (!g) throw new ScimError(404, `no group ${id}`)
+    return g
+  }
+
+  async groupResource(g: StoredGroup, base: string, withMembers = true) {
+    const ids = withMembers ? await this.groups.members(g.id) : []
+    const users = await Promise.all(ids.map((id) => this.repo.user(id)))
+    return {
+      schemas: [GROUP_SCHEMA],
+      id: g.id,
+      displayName: g.displayName,
+      ...(g.externalId ? { externalId: g.externalId } : {}),
+      ...(withMembers ? { members: users.flatMap((u) => (u ? [{ value: u.id, display: u.email, $ref: `${base}/Users/${u.id}` }] : [])) } : {}),
+      meta: { resourceType: 'Group', created: g.created_at, location: `${base}/Groups/${g.id}` },
+    }
+  }
+
+  async getGroup(id: string, base: string, withMembers = true) {
+    return this.groupResource(await this.findGroup(id), base, withMembers)
+  }
+
+  async listGroups(filter: string | undefined, startIndex: number, count: number, base: string, withMembers = true) {
+    let all = await Promise.all((await this.groups.groupIds()).map((id) => this.groups.group(id)))
+    if (filter?.trim()) {
+      const m = /^\s*(displayName|externalId|id)\s+eq\s+"((?:[^"\\]|\\.)*)"\s*$/i.exec(filter)
+      if (!m) throw new ScimError(400, 'only "eq" filters on displayName, externalId or id are supported', 'invalidFilter')
+      const [attr, value] = [m[1]!.toLowerCase(), m[2]!.replace(/\\(.)/g, '$1')]
+      all = all.filter((g) => g && (attr === 'id' ? g.id === value : attr === 'externalid' ? g.externalId === value : g.displayName.toLowerCase() === value.toLowerCase()))
+    }
+    const groups = all.filter((g): g is StoredGroup => !!g)
+    const start = Math.max(1, startIndex || 1)
+    const page = groups.slice(start - 1, start - 1 + Math.min(MAX_COUNT, Math.max(0, count ?? 100)))
+    return { schemas: [LIST_SCHEMA], totalResults: groups.length, startIndex: start, itemsPerPage: page.length, Resources: await Promise.all(page.map((g) => this.groupResource(g, base, withMembers))) }
+  }
+
+  /** Only accounts that exist join a group: an unknown id is left out, as the provider will send it again. */
+  private async knownUsers(values: unknown) {
+    const ids = (Array.isArray(values) ? values : []).map((v) => (v && typeof v === 'object' ? String((v as { value?: unknown }).value ?? '') : '')).filter(Boolean)
+    const found = await Promise.all(ids.map((id) => this.repo.user(id)))
+    return ids.filter((_, i) => found[i])
+  }
+
+  private async nameFree(displayName: string, except?: string) {
+    const taken = (await this.listGroups(`displayName eq "${displayName.replace(/"/g, '\\"')}"`, 1, 1, '', false)).Resources.find((g) => g.id !== except)
+    if (taken) throw new ScimError(409, `a group named ${displayName} exists`, 'uniqueness')
+  }
+
+  async createGroup(input: { displayName?: string; externalId?: string; members?: unknown }, base: string) {
+    const displayName = input.displayName?.trim().slice(0, 256)
+    if (!displayName) throw new ScimError(400, 'displayName is required', 'invalidValue')
+    await this.nameFree(displayName)
+    const g: StoredGroup = { id: randomUUID(), displayName, ...(input.externalId ? { externalId: String(input.externalId) } : {}), created_at: new Date().toISOString() }
+    await this.groups.saveGroup(g)
+    const members = await this.knownUsers(input.members)
+    await this.groups.addMembers(g.id, members)
+    await this.sync(members)
+    return this.groupResource(g, base)
+  }
+
+  async replaceGroup(id: string, input: { displayName?: string; externalId?: string; members?: unknown }, base: string) {
+    const g = await this.findGroup(id)
+    const before = await this.groups.members(id)
+    const displayName = input.displayName?.trim().slice(0, 256) || g.displayName
+    if (displayName !== g.displayName) await this.nameFree(displayName, id)
+    await this.groups.saveGroup({ ...g, displayName, externalId: input.externalId ?? g.externalId })
+    if ('members' in input) {
+      const after = await this.knownUsers(input.members)
+      await this.groups.removeMembers(id, before.filter((u) => !after.includes(u)))
+      await this.groups.addMembers(id, after.filter((u) => !before.includes(u)))
+      await this.sync([...new Set([...before, ...after])])
+    } else if (displayName !== g.displayName) await this.sync(before)
+    return this.groupResource(await this.findGroup(id), base)
+  }
+
+  /** Okta and Entra: members added and removed, by path or by value; displayName replaced. */
+  async patchGroup(id: string, ops: { op?: string; path?: string; value?: unknown }[], base: string) {
+    const g = await this.findGroup(id)
+    const before = await this.groups.members(id)
+    let displayName = g.displayName
+    let externalId = g.externalId
+    const touched = new Set<string>()
+    for (const op of ops) {
+      const kind = (op.op ?? '').toLowerCase()
+      if (!['add', 'replace', 'remove'].includes(kind)) throw new ScimError(400, `unknown op ${op.op}`, 'invalidSyntax')
+      const path = (op.path ?? '').trim()
+      const one = /^members\[value eq "([^"]+)"\]$/i.exec(path)
+      if (one) {
+        if (kind === 'remove') {
+          await this.groups.removeMembers(id, [one[1]!])
+          touched.add(one[1]!)
+        }
+        continue
+      }
+      if (path.toLowerCase() === 'members') {
+        const users = await this.knownUsers(op.value)
+        if (kind === 'replace') {
+          const now = await this.groups.members(id)
+          await this.groups.removeMembers(id, now.filter((u) => !users.includes(u)))
+          for (const u of now) touched.add(u)
+        }
+        if (kind === 'remove') {
+          // Entra sends the members to remove as a value; with none, all go.
+          const gone = op.value === undefined ? await this.groups.members(id) : (Array.isArray(op.value) ? op.value : []).map((v) => String((v as { value?: unknown })?.value ?? ''))
+          await this.groups.removeMembers(id, gone)
+          for (const u of gone) touched.add(u)
+        } else await this.groups.addMembers(id, users)
+        for (const u of users) touched.add(u)
+        continue
+      }
+      const fields: Record<string, unknown> = path ? { [path]: op.value } : op.value && typeof op.value === 'object' ? (op.value as Record<string, unknown>) : {}
+      for (const [k, v] of Object.entries(fields)) {
+        if (k.toLowerCase() === 'displayname' && typeof v === 'string' && v.trim()) displayName = v.trim().slice(0, 256)
+        else if (k.toLowerCase() === 'externalid') externalId = kind === 'remove' ? undefined : String(v ?? '') || undefined
+        else if (k.toLowerCase() === 'members' && kind !== 'remove') {
+          const users = await this.knownUsers(v)
+          await this.groups.addMembers(id, users)
+          for (const u of users) touched.add(u)
+        }
+      }
+    }
+    if (displayName !== g.displayName) {
+      await this.nameFree(displayName, id)
+      for (const u of before) touched.add(u)
+    }
+    await this.groups.saveGroup({ ...g, displayName, externalId })
+    await this.sync([...touched])
+    return this.groupResource(await this.findGroup(id), base)
+  }
+
+  async removeGroup(id: string) {
+    await this.findGroup(id)
+    const members = await this.groups.members(id)
+    await this.groups.deleteGroup(id)
+    await this.sync(members)
+  }
+
+  /**
+   * Each person's project roles, from their groups: in a mapped project, the strongest role any of their groups
+   * grants. Group sync adds people to projects and takes them out again; a membership an admin gave by hand
+   * follows the groups' role but is never taken away by them. The owner is never removed.
+   */
+  async sync(userIds: string[]) {
+    const map = this.config.scim?.groups ?? {}
+    const projects = [...new Set(Object.values(map).flatMap((grants) => grants.map((g) => g.project)))]
+    if (!projects.length) return
+    const owner = await this.repo.owner()
+    for (const uid of new Set(userIds)) {
+      if (!(await this.repo.user(uid))) continue
+      const names = (await Promise.all((await this.groups.groupsOf(uid)).map((g) => this.groups.group(g)))).flatMap((g) => (g ? [g.displayName.toLowerCase()] : []))
+      const want = new Map<string, string>()
+      for (const n of names) for (const grant of map[n] ?? []) if ((RANK[grant.role] ?? 0) > (RANK[want.get(grant.project) ?? ''] ?? 0)) want.set(grant.project, grant.role)
+      for (const p of projects) {
+        const role = want.get(p)
+        const member = await this.repo.isMember(p, uid)
+        const managed = await this.groups.isManaged(p, uid)
+        if (role && !member) {
+          const project = await this.repo.project(p)
+          if (!project) {
+            log.warn({ project: p }, 'SCIM_GROUPS names a project that does not exist')
+            continue
+          }
+          await this.repo.joinProject(project, uid, role)
+          await this.groups.setManaged(p, uid, true)
+        } else if (role && (await this.repo.role(p, uid)) !== role) await this.repo.setRole(p, uid, role)
+        else if (!role && member && managed && uid !== owner) {
+          await this.repo.leaveProject(p, uid)
+          await this.groups.setManaged(p, uid, false)
+        }
+      }
+    }
   }
 }

@@ -3,7 +3,43 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AuthConfig } from '../auth/schema.ts'
 import { AuthService, hashPassword } from '../auth/service.ts'
+import { parseScimGroups } from './groups.ts'
 import { ScimService } from './service.ts'
+
+function memoryGroups() {
+  const groups = new Map<string, Record<string, string>>()
+  const members = new Map<string, Set<string>>()
+  const managed = new Set<string>()
+  const of = (id: string) => members.get(id) ?? members.set(id, new Set()).get(id)!
+  return {
+    group: async (id: string) => groups.get(id) ?? null,
+    groupIds: async () => [...groups.keys()].sort(),
+    saveGroup: async (g: Record<string, string>) => {
+      const { externalId, ...rest } = g
+      groups.set(g.id!, externalId ? { ...rest, externalId } : rest)
+    },
+    deleteGroup: async (id: string) => {
+      groups.delete(id)
+      members.delete(id)
+    },
+    members: async (id: string) => [...of(id)],
+    addMembers: async (id: string, users: string[]) => {
+      for (const u of users) of(id).add(u)
+    },
+    removeMembers: async (id: string, users: string[]) => {
+      for (const u of users) of(id).delete(u)
+    },
+    groupsOf: async (uid: string) => [...members].filter(([, m]) => m.has(uid)).map(([g]) => g),
+    forgetUser: async (uid: string) => {
+      for (const m of members.values()) m.delete(uid)
+    },
+    isManaged: async (p: string, uid: string) => managed.has(`${p}/${uid}`),
+    setManaged: async (p: string, uid: string, on: boolean) => {
+      if (on) managed.add(`${p}/${uid}`)
+      else managed.delete(`${p}/${uid}`)
+    },
+  }
+}
 
 function memoryRepo() {
   const users = new Map<string, Record<string, string>>()
@@ -64,6 +100,10 @@ function memoryRepo() {
     projectsOf: async (id: string) => [...projects.values()].filter((p) => p.members.has(id)).map((p) => p.project),
     createProject: async (p: Record<string, string>, owner: string) => void projects.set(p.id!, { project: p, members: new Map([[owner, 'admin']]) }),
     joinProject: async (p: Record<string, string>, id: string, role: string) => void projects.get(p.id!)!.members.set(id, role),
+    isMember: async (p: string, id: string) => projects.get(p)?.members.has(id) ?? false,
+    role: async (p: string, id: string) => projects.get(p)?.members.get(id) ?? 'admin',
+    setRole: async (p: string, id: string, role: string) => void projects.get(p)!.members.set(id, role),
+    leaveProject: async (p: string, id: string) => void projects.get(p)?.members.delete(id),
     createSession: async (digest: string, s: Record<string, string>) => void sessions.set(digest, s),
     session: async (digest: string) => sessions.get(digest) ?? null,
     deleteSession: async (digest: string) => void sessions.delete(digest),
@@ -76,9 +116,10 @@ const BASE = 'https://oriel.example/v1/scim/v2'
 function setup(over: Partial<AuthConfig> = {}) {
   const repo = memoryRepo()
   repo.projects.set('p1', { project: { id: 'p1', name: 'Clinic', created_at: '' }, members: new Map() })
-  const config: AuthConfig = { signup: 'first', secureCookies: true, ingestUrl: '', grpcUrl: '', trustedOrigins: [], limits: { signupsPerHour: 10, signinsPerMinute: 20 }, scim: { token: 'scim-token-123', project: 'p1', role: 'editor' }, ...over }
+  repo.projects.set('p2', { project: { id: 'p2', name: 'Lab', created_at: '' }, members: new Map() })
+  const config: AuthConfig = { signup: 'first', secureCookies: true, ingestUrl: '', grpcUrl: '', trustedOrigins: [], limits: { signupsPerHour: 10, signinsPerMinute: 20 }, scim: { token: 'scim-token-123', project: 'p1', role: 'editor', groups: { 'oriel admins': [{ project: 'p2', role: 'admin' }], 'lab staff': [{ project: 'p2', role: 'viewer' }] } }, ...over }
   const auth = new AuthService(repo as never, config, {} as never)
-  return { repo, auth, scim: new ScimService(repo as never, config, auth) }
+  return { repo, auth, scim: new ScimService(repo as never, config, auth, memoryGroups() as never) }
 }
 
 test('the token: bearer, exact', () => {
@@ -156,4 +197,70 @@ test('the owner cannot be deactivated or removed through SCIM', async () => {
   repo.users.set('owner', { id: 'owner', email: 'own@acme.example', name: 'Owner', created_at: '' })
   await assert.rejects(scim.patch('owner', [{ op: 'replace', path: 'active', value: false }], BASE), /owner cannot be deactivated/)
   await assert.rejects(scim.remove('owner'), /owner cannot be removed/)
+})
+
+test('groups: mapped names grant project roles, the strongest wins, and sync takes away only what it gave', async () => {
+  const { scim, repo } = setup()
+  const p2 = () => repo.projects.get('p2')!.members
+  const bo = (await scim.create({ userName: 'bo@acme.example' }, BASE)).id
+  const cy = (await scim.create({ userName: 'cy@acme.example' }, BASE)).id
+  const di = (await scim.create({ userName: 'di@acme.example' }, BASE)).id
+  // Di was in the lab before groups: an admin added them by hand.
+  p2().set(di, 'viewer')
+
+  const staff = await scim.createGroup({ displayName: 'Lab Staff', members: [{ value: bo }, { value: 'no-such-user' }] }, BASE)
+  assert.deepEqual(staff.members?.map((m) => m.value), [bo])
+  assert.equal(p2().get(bo), 'viewer')
+  await assert.rejects(scim.createGroup({ displayName: 'lab staff' }, BASE), /exists/)
+
+  // Okta: add members by value; the strongest of a person's groups wins.
+  const admins = await scim.createGroup({ displayName: 'Oriel Admins' }, BASE)
+  await scim.patchGroup(admins.id, [{ op: 'add', path: 'members', value: [{ value: bo }, { value: cy }, { value: di }] }], BASE)
+  assert.deepEqual([p2().get(bo), p2().get(cy), p2().get(di)], ['admin', 'admin', 'admin'])
+
+  // Entra: remove by filter path, and capitalised ops.
+  await scim.patchGroup(admins.id, [{ op: 'Remove', path: `members[value eq "${bo}"]` }, { op: 'Remove', path: 'members', value: [{ value: cy }, { value: di }] }], BASE)
+  assert.equal(p2().get(bo), 'viewer') // still lab staff
+  assert.equal(p2().has(cy), false) // group sync added them, and took them out
+  assert.equal(p2().get(di), 'admin') // added by hand: kept, though no group names them now
+
+  // Renamed to a name with no mapping: its members lose what it gave.
+  await scim.patchGroup(staff.id, [{ op: 'replace', value: { displayName: 'Former staff' } }], BASE)
+  assert.equal(p2().has(bo), false)
+  const found = await scim.listGroups('displayName eq "former STAFF"', 1, 10, BASE, false)
+  assert.equal(found.totalResults, 1)
+  assert.equal('members' in found.Resources[0]!, false)
+
+  // PUT replaces members; deleting a group takes away its roles.
+  await scim.replaceGroup(admins.id, { displayName: 'Oriel Admins', members: [{ value: cy }] }, BASE)
+  assert.equal(p2().get(cy), 'admin')
+  await scim.removeGroup(admins.id)
+  assert.equal(p2().has(cy), false)
+  await assert.rejects(scim.getGroup(admins.id, BASE), /no group/)
+
+  // A removed user leaves their groups.
+  const g = await scim.createGroup({ displayName: 'Lab Staff', members: [{ value: cy }] }, BASE)
+  await scim.remove(cy)
+  assert.deepEqual((await scim.getGroup(g.id, BASE)).members, [])
+})
+
+test('groups never take the owner out of a project', async () => {
+  const { scim, repo } = setup()
+  repo.users.set('owner', { id: 'owner', email: 'own@acme.example', name: 'Owner', created_at: '' })
+  const g = await scim.createGroup({ displayName: 'Oriel Admins', members: [{ value: 'owner' }] }, BASE)
+  assert.equal(repo.projects.get('p2')!.members.get('owner'), 'admin')
+  await scim.removeGroup(g.id)
+  assert.equal(repo.projects.get('p2')!.members.has('owner'), true)
+})
+
+test('SCIM_GROUPS: names to project roles', () => {
+  assert.deepEqual(parseScimGroups('Oriel Admins=p1:admin,p2:editor; Lab=p2:viewer'), {
+    'oriel admins': [
+      { project: 'p1', role: 'admin' },
+      { project: 'p2', role: 'editor' },
+    ],
+    lab: [{ project: 'p2', role: 'viewer' }],
+  })
+  assert.deepEqual(parseScimGroups(''), {})
+  assert.throws(() => parseScimGroups('X=p1:owner'), /not project:viewer\|editor\|admin/)
 })
