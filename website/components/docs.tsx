@@ -537,6 +537,10 @@ done
         <p>
           Give checks tags (a team, an environment, a customer) to find them together: the list filters by tag and by name or address, and the filter is in the address, to share. With a tag chosen, <strong>Pause all</strong> and <strong>Resume all</strong> change every check with it at once, as before a planned move or while a whole environment is down on purpose.
         </p>
+        <H2 id="as-json">As JSON</H2>
+        <p>
+          <strong>Export</strong> on the Uptime page downloads every check&apos;s settings as JSON, to review a change or keep checks in a repository; <strong>Import</strong> reads such a file back, into this project or another. A check with the same name is updated, others are created, and nothing is saved if any check is wrong (each problem is named). Probe locations must exist where you import; secrets are never in the file, and an import names any the checks use that the project lacks. Both need permission to change checks, since checks carry their channels.
+        </p>
         <H2 id="tcp-dns">TCP ports and DNS</H2>
         <p>
           Not everything worth watching is a web address. A <strong>TCP port</strong> check (<code>tcp://db.example.com:5432</code>) passes when the port accepts a connection in time, and sends nothing: for databases, mail servers, queues and brokers. A <strong>DNS</strong> check (<code>dns://example.com</code>) looks up a record (A, AAAA, CNAME, MX, TXT or NS) and passes when there is an answer, or one containing the text you give, such as the address a name must point to or <code>v=spf1</code> in its TXT. It asks the system resolver, or one you name (<code>1.1.1.1</code>), so a check from several places sees what each place sees. Probe agents run both from version 5.

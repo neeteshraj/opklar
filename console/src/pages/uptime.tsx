@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
-import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
+import { ArrowLeft, Download, FileUp, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
+import { download } from '@/lib/dashboard-json'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip, Switch } from '@/components/kit'
 import { Field } from '@/components/query-fields'
 import { CodeBlock } from '@/components/setup'
@@ -187,6 +188,7 @@ export function UptimePage() {
   return (
     <>
       <PageBar title="Uptime">
+        {canEdit && <Transfer onImported={() => queryClient.invalidateQueries({ queryKey: ['/v1/uptime'] })} />}
         {canEdit && (
           <Button size="sm" className="h-7 gap-1.5" onClick={() => setEditing({ spec: BLANK })}>
             <Plus className="size-3.5" /> New check
@@ -1198,5 +1200,52 @@ function PingAddress({ token }: { token: string | null }) {
         <p className="text-[12.5px] text-muted-foreground">The job calls a private address; people who can change checks see it here.</p>
       )}
     </Panel>
+  )
+}
+
+/**
+ * Every check as JSON, to review or keep in a repository, and back: an import creates checks, or updates those
+ * with the same name, all or none. Heartbeats keep their addresses; new ones get their own.
+ */
+function Transfer({ onImported }: { onImported: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const exportAll = async () => {
+    try {
+      download('uptime-checks', JSON.stringify(await api('/v1/uptime/export'), null, 2))
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+  const importFile = async (file: File) => {
+    try {
+      const body = JSON.parse(await file.text())
+      const r = await api<{ created: number; updated: number; missing_secrets: string[] }>('/v1/uptime/import', {}, { method: 'POST', body })
+      toast.success(`${r.created} created, ${r.updated} updated`)
+      if (r.missing_secrets.length) toast.warning(`Add ${r.missing_secrets.length === 1 ? 'this secret' : 'these secrets'} under Settings, Secrets, or the checks that use them fail: ${r.missing_secrets.join(', ')}`)
+      onImported()
+    } catch (e) {
+      toast.error(e instanceof SyntaxError ? `Not valid JSON: ${e.message}` : (e as Error).message, { duration: 12_000 })
+    }
+  }
+  return (
+    <>
+      <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={exportAll} title="Every check's settings as JSON">
+        <Download className="size-3.5" /> Export
+      </Button>
+      <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => input.current?.click()} title="Checks from an export: new names are created, the same names updated">
+        <FileUp className="size-3.5" /> Import
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void importFile(file)
+        }}
+      />
+    </>
   )
 }

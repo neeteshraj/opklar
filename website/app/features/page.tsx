@@ -120,7 +120,7 @@ const AREAS: Area[] = [
           'HTTP with TLS certificate warnings, multi-step API checks, TCP ports and DNS records',
           'Browser checks in a real Chrome: journeys you write or record by clicking, with web vitals and a screenshot when they fail',
           'Heartbeats from cron jobs and backups: late, failed, and how long runs take',
-          'Probe agents in other regions; secrets kept encrypted; tags to filter and pause together',
+          'Probe agents in other regions; secrets kept encrypted; tags to filter and pause together; export and import as JSON',
           'Public status pages, on your own domain too, with incidents, maintenance and email subscribers',
         ],
         shot: <Shot.UptimeShot />,

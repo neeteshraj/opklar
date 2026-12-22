@@ -116,6 +116,18 @@ export class UptimeController extends BaseController<UptimeService> {
   }
 
   // Probing an address the person chose is a change-level power: it reaches whatever this server can.
+  /** Every check as JSON: for people who can change checks, as it carries their channels and steps. */
+  @Get('/export', { scope: 'alerts:write' })
+  exportAll(req: FastifyRequest) {
+    return this.service.exportAll(req.project)
+  }
+
+  /** Checks from an export: created, or updated when one has the same name; all or none. */
+  @Post('/import', { scope: 'alerts:write', bodyLimit: 4 * 1024 * 1024 })
+  importAll(req: FastifyRequest) {
+    return this.service.importAll(req.project, req.body)
+  }
+
   /** Pauses or resumes all checks with a tag at once. */
   @Post('/enabled', { scope: 'alerts:write' })
   setEnabled(req: FastifyRequest) {

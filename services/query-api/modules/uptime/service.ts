@@ -19,6 +19,7 @@ import type { Rule } from '../alerts/schema.ts'
 import { AlertRepository } from '../alerts/repository.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from '../alerts/oncall.ts'
 import { UptimeRepository } from './repository.ts'
+import { exportChecks, planImport } from './transfer.ts'
 import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 import { advance, type Change, SERVER, toAnnounce } from './state.ts'
 import { StatusRepository } from '../status/repository.ts'
@@ -393,6 +394,28 @@ export class UptimeService extends BaseService<UptimeRepository> {
     await this.repo.save(project, id, spec)
     if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
     return { id, project, ...spec }
+  }
+
+  /** Every check's settings as JSON, for review or another project. */
+  async exportAll(project: string) {
+    return exportChecks(await this.repo.list(project))
+  }
+
+  /** Creates and updates checks from an export, all or none; says which secrets the project still lacks. */
+  async importAll(project: string, raw: unknown) {
+    const [existing, locations, secrets] = await Promise.all([this.repo.list(project), this.repo.locations(project), this.secrets.list(project).catch(() => [])])
+    const plan = planImport(raw, existing, locations.map((l) => l.id), secrets.map((s) => s.name))
+    if ('errors' in plan) throw fail(400, plan.errors.join('; '))
+    for (const spec of plan.creates) {
+      const id = crypto.randomUUID()
+      await this.repo.save(project, id, spec)
+      if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
+    }
+    for (const { id, spec } of plan.updates) {
+      await this.repo.save(project, id, spec)
+      if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
+    }
+    return { created: plan.creates.length, updated: plan.updates.length, missing_secrets: plan.missingSecrets }
   }
 
   /** Pauses or resumes every check with a tag; returns how many changed. */
