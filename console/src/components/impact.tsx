@@ -36,7 +36,7 @@ export function ImpactPanel({ from, to, services = [], fingerprint, title = 'Who
         <>
           <p className="text-[12.5px] text-muted-foreground">
             <span className="text-foreground">{compact(data.people)} {data.people === 1 ? 'person' : 'people'}</span> hit {compact(data.failures)} {data.failures === 1 ? 'failure' : 'failures'}
-            {data.doing[0] && <> — most were in the middle of <span className="num text-foreground">{data.doing[0].event_name}</span></>}.
+            {data.doing[0] && data.doing[0].people * 2 > data.people && <>, most in the middle of <span className="num text-foreground">{data.doing[0].event_name}</span></>}.
           </p>
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="grid content-start gap-1.5 rounded-md border bg-background p-3">

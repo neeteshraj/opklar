@@ -1,7 +1,7 @@
 import { Link, useSearch } from '@tanstack/react-router'
 import { Activity, AlertTriangle, ArrowRight, BellRing, Bug, CheckCircle2, Gauge, Plug, ScrollText, Target, Waypoints } from '@/components/icons'
 import type { ReactNode } from 'react'
-import { DataTable, Delta, Empty, Panel, ServiceName, Sparkline } from '@/components/kit'
+import { DataTable, Delta, Empty, ErrorBox, Loading, Panel, ServiceName, Sparkline } from '@/components/kit'
 import { useMetric } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { SetupChecklist } from '@/components/setup-checklist'
@@ -45,7 +45,7 @@ export function OverviewPage() {
           <>
             <Headlines range={range} previous={previous} />
             <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <ServiceHealth range={range} services={services.data?.services ?? []} keep={search} />
+              <ServiceHealth range={range} services={services} keep={search} />
               <Attention range={range} />
             </div>
             <Operations range={range} />
@@ -53,6 +53,18 @@ export function OverviewPage() {
           </>
         )}
       </div>
+    </>
+  )
+}
+
+type Answer<T = unknown> = { data?: T; error: unknown }
+/** What a panel says once its answers are in. Until then nothing is "clear" or "none": it loads, or says what failed. */
+function Once({ of, children }: { of: Answer[]; children: ReactNode }) {
+  const failed = of.find((a) => a.error)
+  return (
+    <>
+      {failed && <div className="p-1"><ErrorBox error={failed.error} /></div>}
+      {of.every((a) => a.data) ? children : !failed && <Loading rows={5} />}
     </>
   )
 }
@@ -145,7 +157,7 @@ function Headline({
   )
 }
 
-function ServiceHealth({ range, services, keep }: { range: Range; services: ServiceSummary[]; keep: Record<string, unknown> }) {
+function ServiceHealth({ range, services, keep }: { range: Range; services: Answer<{ services: ServiceSummary[] }>; keep: Record<string, unknown> }) {
   const traffic = useMetric({ source: 'traces', measure: 'rate', group_by: 'service' }, range)
   // Services that only call out (a browser app) receive no requests: their trend is all their spans.
   const outgoing = useMetric({ source: 'traces', measure: 'rate', group_by: 'service', kind: 'all' }, range)
@@ -160,39 +172,41 @@ function ServiceHealth({ range, services, keep }: { range: Range; services: Serv
       }
       bodyClassName="p-1"
     >
-      <DataTable
-        rows={services}
-        rowKey={(s) => s.service}
-        initialSort={{ key: 'health', desc: true }}
-        empty={<Empty icon={<Waypoints className="size-5" />} title="No requests in this range">Services appear once they send traces.</Empty>}
-        columns={[
-          {
-            key: 'health',
-            header: '',
-            cell: (s) => (
-              <span
-                className={cn('block size-2 rounded-full', health(s) === 'error' ? 'bg-error' : health(s) === 'warn' ? 'bg-warn' : 'bg-ok')}
-                title={health(s) === 'ok' ? 'healthy' : `${percent(s.error_rate)} of requests fail`}
-              />
-            ),
-            sort: (s) => s.error_rate,
-          },
-          {
-            key: 'service',
-            header: 'Service',
-            cell: (s) => (
-              <Link to="/services/$service" params={{ service: s.service }} search={keep as never} className="hover:underline">
-                <ServiceName name={s.service} />
-              </Link>
-            ),
-            sort: (s) => s.service,
-          },
-          { key: 'trend', header: 'Traffic', cell: (s) => <Sparkline values={trend.get(s.service) ?? []} height={20} className="w-28" /> },
-          { key: 'rate', header: 'Requests', align: 'right', cell: (s) => rate(s.rate_per_second), sort: (s) => s.rate_per_second },
-          { key: 'errors', header: 'Errors', align: 'right', cell: (s) => <span className={cn(health(s) === 'error' && 'text-error', health(s) === 'warn' && 'text-warn')}>{percent(s.error_rate)}</span>, sort: (s) => s.error_rate },
-          { key: 'p95', header: 'p95', align: 'right', cell: (s) => duration(s.p95_ms), sort: (s) => s.p95_ms },
-        ]}
-      />
+      <Once of={[services]}>
+        <DataTable
+          rows={services.data?.services ?? []}
+          rowKey={(s) => s.service}
+          initialSort={{ key: 'health', desc: true }}
+          empty={<Empty icon={<Waypoints className="size-5" />} title="No requests in this range">Services appear once they send traces.</Empty>}
+          columns={[
+            {
+              key: 'health',
+              header: '',
+              cell: (s) => (
+                <span
+                  className={cn('block size-2 rounded-full', health(s) === 'error' ? 'bg-error' : health(s) === 'warn' ? 'bg-warn' : 'bg-ok')}
+                  title={health(s) === 'ok' ? 'healthy' : `${percent(s.error_rate)} of requests fail`}
+                />
+              ),
+              sort: (s) => s.error_rate,
+            },
+            {
+              key: 'service',
+              header: 'Service',
+              cell: (s) => (
+                <Link to="/services/$service" params={{ service: s.service }} search={keep as never} className="hover:underline">
+                  <ServiceName name={s.service} />
+                </Link>
+              ),
+              sort: (s) => s.service,
+            },
+            { key: 'trend', header: 'Traffic', cell: (s) => <Sparkline values={trend.get(s.service) ?? []} height={20} className="w-28" /> },
+            { key: 'rate', header: 'Requests', align: 'right', cell: (s) => rate(s.rate_per_second), sort: (s) => s.rate_per_second },
+            { key: 'errors', header: 'Errors', align: 'right', cell: (s) => <span className={cn(health(s) === 'error' && 'text-error', health(s) === 'warn' && 'text-warn')}>{percent(s.error_rate)}</span>, sort: (s) => s.error_rate },
+            { key: 'p95', header: 'p95', align: 'right', cell: (s) => duration(s.p95_ms), sort: (s) => s.p95_ms },
+          ]}
+        />
+      </Once>
     </Panel>
   )
 }
@@ -207,53 +221,56 @@ function Attention({ range }: { range: Range }) {
   const troubled = (slos.data?.slos ?? []).filter((o) => ['breached', 'burning fast', 'at risk'].includes(o.status)).sort((a, b) => (a.remaining ?? 0) - (b.remaining ?? 0))
   const day = Date.now() - 86_400_000
   const fresh = (exceptions.data?.groups ?? []).filter((g) => Date.parse(g.first_seen) > day || g.status === 'regressed').slice(0, 5)
-  const calm = firing.length === 0 && fresh.length === 0 && troubled.length === 0
+  // A failed refresh leaves the last answer in place: that is no longer "clear".
+  const calm = firing.length === 0 && fresh.length === 0 && troubled.length === 0 && ![alerts, exceptions, slos].some((a) => a.error)
   return (
     <Panel title="Needs attention" bodyClassName="grid content-start gap-1 p-2">
-      {calm && (
-        <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
-          <CheckCircle2 className="size-6 text-ok" />
-          <p className="text-[13px] font-medium">All clear</p>
-          <p className="text-[12px] text-muted-foreground">No alerts firing, every SLO on track, no new or returning exceptions.</p>
-        </div>
-      )}
-      {firing.map((r) => (
-        <Link key={r.id} to="/alerts/$id" params={{ id: r.id }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
-          <span className="flex items-center gap-2 text-[12.5px] font-medium">
-            <BellRing className="size-3.5 text-error" />
-            <span className="truncate">{r.name}</span>
-            {r.state && <span className="ml-auto shrink-0 text-[11px] font-normal text-faint">{ago(r.state.since)}</span>}
-          </span>
-          <span className="line-clamp-2 pl-5.5 text-[11.5px] text-muted-foreground">{r.state?.message}</span>
-        </Link>
-      ))}
-      {troubled.map((o) => (
-        <Link key={o.id} to="/slos/$id" params={{ id: o.id }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
-          <span className="flex items-center gap-2 text-[12.5px] font-medium">
-            <Target className={cn('size-3.5', o.status === 'at risk' ? 'text-warn' : 'text-error')} />
-            <span className="truncate">{o.name}</span>
-            <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', o.status === 'at risk' ? 'bg-warn/15 text-warn' : 'bg-error/15 text-error')}>{o.status}</span>
-          </span>
-          <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
-            {o.check !== undefined ? (o.check?.name ?? 'deleted check') : o.service} · {o.remaining === null ? '' : o.remaining <= 0 ? 'error budget spent' : `${Math.round(o.remaining * 100)}% of the error budget left`}
-            {o.burn_1h !== null && ` · burning ${o.burn_1h.toFixed(1)}× over the last hour`}
-          </span>
-        </Link>
-      ))}
-      {fresh.map((g) => (
-        <Link key={g.fingerprint} to="/exceptions/$fingerprint" params={{ fingerprint: g.fingerprint }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
-          <span className="flex items-center gap-2 text-[12.5px] font-medium">
-            <Bug className={cn('size-3.5', g.status === 'regressed' ? 'text-error' : 'text-primary')} />
-            <span className="truncate">{g.type}</span>
-            <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', g.status === 'regressed' ? 'bg-error/15 text-error' : 'bg-primary/15 text-primary')}>
-              {g.status === 'regressed' ? 'regressed' : 'new'}
+      <Once of={[alerts, exceptions, slos]}>
+        {calm && (
+          <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
+            <CheckCircle2 className="size-6 text-ok" />
+            <p className="text-[13px] font-medium">All clear</p>
+            <p className="text-[12px] text-muted-foreground">No alerts firing, every SLO on track, no new or returning exceptions.</p>
+          </div>
+        )}
+        {firing.map((r) => (
+          <Link key={r.id} to="/alerts/$id" params={{ id: r.id }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
+            <span className="flex items-center gap-2 text-[12.5px] font-medium">
+              <BellRing className="size-3.5 text-error" />
+              <span className="truncate">{r.name}</span>
+              {r.state && <span className="ml-auto shrink-0 text-[11px] font-normal text-faint">{ago(r.state.since)}</span>}
             </span>
-          </span>
-          <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
-            {g.services[0]} · {compact(g.events)} events · {g.message}
-          </span>
-        </Link>
-      ))}
+            <span className="line-clamp-2 pl-5.5 text-[11.5px] text-muted-foreground">{r.state?.message}</span>
+          </Link>
+        ))}
+        {troubled.map((o) => (
+          <Link key={o.id} to="/slos/$id" params={{ id: o.id }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
+            <span className="flex items-center gap-2 text-[12.5px] font-medium">
+              <Target className={cn('size-3.5', o.status === 'at risk' ? 'text-warn' : 'text-error')} />
+              <span className="truncate">{o.name}</span>
+              <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', o.status === 'at risk' ? 'bg-warn/15 text-warn' : 'bg-error/15 text-error')}>{o.status}</span>
+            </span>
+            <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
+              {o.check !== undefined ? (o.check?.name ?? 'deleted check') : o.service} · {o.remaining === null ? '' : o.remaining <= 0 ? 'error budget spent' : `${Math.round(o.remaining * 100)}% of the error budget left`}
+              {o.burn_1h !== null && ` · burning ${o.burn_1h.toFixed(1)}× over the last hour`}
+            </span>
+          </Link>
+        ))}
+        {fresh.map((g) => (
+          <Link key={g.fingerprint} to="/exceptions/$fingerprint" params={{ fingerprint: g.fingerprint }} className="grid gap-0.5 rounded-[4px] px-2 py-2 hover:bg-row-hover">
+            <span className="flex items-center gap-2 text-[12.5px] font-medium">
+              <Bug className={cn('size-3.5', g.status === 'regressed' ? 'text-error' : 'text-primary')} />
+              <span className="truncate">{g.type}</span>
+              <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', g.status === 'regressed' ? 'bg-error/15 text-error' : 'bg-primary/15 text-primary')}>
+                {g.status === 'regressed' ? 'regressed' : 'new'}
+              </span>
+            </span>
+            <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
+              {g.services[0]} · {compact(g.events)} events · {g.message}
+            </span>
+          </Link>
+        ))}
+      </Once>
     </Panel>
   )
 }
@@ -294,10 +311,10 @@ function Operations({ range }: { range: Range }) {
   return (
     <div className="grid gap-3 xl:grid-cols-2">
       <Panel title="Slowest operations" bodyClassName="p-1">
-        {table(slowest, 'p95')}
+        <Once of={[ops]}>{table(slowest, 'p95')}</Once>
       </Panel>
       <Panel title="Most errors" bodyClassName="p-1">
-        {table(failing, 'errors')}
+        <Once of={[ops]}>{table(failing, 'errors')}</Once>
       </Panel>
     </div>
   )
@@ -316,25 +333,27 @@ function RecentErrors({ range }: { range: Range }) {
       }
       bodyClassName="p-1"
     >
-      {lines.length === 0 ? (
-        <Empty icon={<ScrollText className="size-5" />} title="No error logs in this range" />
-      ) : (
-        <ul className="num grid min-w-0 text-[12px]">
-          {lines.map((l) => (
-            <li key={l.id + l.ns} className="flex min-w-0 items-start gap-3 rounded-[3px] px-2.5 py-1.5 hover:bg-row-hover">
-              <span className="min-w-[86px] shrink-0 whitespace-nowrap text-faint">{clock(l.timestamp)}</span>
-              <span className="w-32 shrink-0 truncate font-sans text-muted-foreground">{l.service}</span>
-              {/* Bodies are often one long JSON string: wrap anywhere, two lines at most, the rest on hover. */}
-              <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={l.body}>{l.body}</span>
-              {l.trace_id && (
-                <Link to="/traces/$traceId" params={{ traceId: l.trace_id }} search={{ span: l.span_id || undefined }} className="shrink-0 text-faint hover:text-primary" aria-label="Open its trace">
-                  <Waypoints className="size-3.5" />
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <Once of={[logs]}>
+        {lines.length === 0 ? (
+          <Empty icon={<ScrollText className="size-5" />} title="No error logs in this range" />
+        ) : (
+          <ul className="num grid min-w-0 text-[12px]">
+            {lines.map((l) => (
+              <li key={l.id + l.ns} className="flex min-w-0 items-start gap-3 rounded-[3px] px-2.5 py-1.5 hover:bg-row-hover">
+                <span className="min-w-[86px] shrink-0 whitespace-nowrap text-faint">{clock(l.timestamp)}</span>
+                <span className="w-32 shrink-0 truncate font-sans text-muted-foreground">{l.service}</span>
+                {/* Bodies are often one long JSON string: wrap anywhere, two lines at most, the rest on hover. */}
+                <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={l.body}>{l.body}</span>
+                {l.trace_id && (
+                  <Link to="/traces/$traceId" params={{ traceId: l.trace_id }} search={{ span: l.span_id || undefined }} className="shrink-0 text-faint hover:text-primary" aria-label="Open its trace">
+                    <Waypoints className="size-3.5" />
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Once>
     </Panel>
   )
 }

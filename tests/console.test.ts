@@ -379,6 +379,11 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     }
 
     assert.deepEqual(errors, [])
+    // The overview calls nothing clear on an answer it did not get: it says what failed.
+    await send('Network.enable')
+    await send('Network.setBlockedURLs', { urls: ['*/v1/alerts*'] })
+    await send('Page.navigate', { url: `${BASE}/overview` })
+    await until(`!!document.querySelector('[role=alert]')`, 'the failed alerts, said on the overview', 20_000)
     ws.close()
   } finally {
     chrome.kill()

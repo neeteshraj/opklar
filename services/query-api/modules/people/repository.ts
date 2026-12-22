@@ -7,6 +7,8 @@ import type { Window } from '../../lib/http.ts'
 
 const BETWEEN = (col: string, p = 3) => `${col} >= toDateTime64({from:Float64}, ${p}, 'UTC') AND ${col} < toDateTime64({to:Float64}, ${p}, 'UTC')`
 const ISO = (col: string) => `formatDateTime(${col}, '%FT%T.%fZ', 'UTC')`
+/** Events the app sent, not the ones Oriel's own scripts send about a visit. */
+const APPS = (name: string) => `${name} NOT IN ('$identify', '$web_vital')`
 // An event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.
 const LINKED = `ids AS (SELECT anonymous_id, argMax(user_id, seen_at) AS linked FROM identities WHERE project_id = {project:String} GROUP BY anonymous_id)`
 
@@ -24,8 +26,8 @@ export class PeopleRepository extends BaseRepository {
     return this.rows<PersonRow>(
       `WITH ${LINKED}
        SELECT if(e.user_id != '', e.user_id, if(ids.linked != '', ids.linked, e.anonymous_id)) AS person,
-              count() AS events, ${ISO('min(e.timestamp)')} AS first_seen, ${ISO('max(e.timestamp)')} AS last_seen,
-              uniqExact(e.anonymous_id) AS devices, argMax(e.event_name, e.timestamp) AS last_event
+              countIf(${APPS('e.event_name')}) AS events, ${ISO('min(e.timestamp)')} AS first_seen, ${ISO('max(e.timestamp)')} AS last_seen,
+              uniqExact(e.anonymous_id) AS devices, argMaxIf(e.event_name, e.timestamp, ${APPS('e.event_name')}) AS last_event
        FROM raw_events AS e LEFT JOIN ids ON e.anonymous_id = ids.anonymous_id
        WHERE e.project_id = {project:String} AND ${BETWEEN('e.timestamp')} AND (e.user_id != '' OR e.anonymous_id != '')
        GROUP BY person HAVING {q:String} = '' OR positionCaseInsensitive(person, {q:String}) > 0
@@ -59,7 +61,7 @@ export class PeopleRepository extends BaseRepository {
     return Promise.all([
       this.rows<Item>(
         `SELECT 'event' AS kind, ${ISO('timestamp')} AS at, event_name AS title, properties AS detail, ${empty}
-         FROM raw_events WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND (user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)})
+         FROM raw_events WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND (user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}) AND event_name != '$web_vital'
          ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
         params,
       ),
@@ -123,7 +125,7 @@ export class PeopleRepository extends BaseRepository {
         `WITH ${people},
            before AS (SELECT if(e.user_id != '', e.user_id, e.anonymous_id) AS person, e.event_name, e.timestamp FROM raw_events AS e
                       WHERE e.project_id = {project:String} AND e.timestamp >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND e.timestamp < toDateTime64({to:Float64}, 3, 'UTC')
-                        AND (e.user_id IN (SELECT person FROM affected) OR e.anonymous_id IN (SELECT person FROM affected)))
+                        AND (e.user_id IN (SELECT person FROM affected) OR e.anonymous_id IN (SELECT person FROM affected)) AND ${APPS('e.event_name')})
          SELECT a.person AS person, toUInt64(a.failures) AS failures, ${ISO('a.first_at')} AS first_at, ${ISO('a.last_at')} AS last_at, a.ops AS ops,
                 argMaxIf(b.event_name, b.timestamp, b.timestamp <= a.first_at) AS doing
          FROM affected AS a LEFT JOIN before AS b ON b.person = a.person
@@ -140,7 +142,7 @@ export class PeopleRepository extends BaseRepository {
         `WITH ${people}
          SELECT event_name, toUInt64(uniqExact(if(user_id != '', user_id, anonymous_id))) AS people FROM raw_events
          WHERE project_id = {project:String} AND timestamp >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND timestamp < toDateTime64({to:Float64}, 3, 'UTC')
-           AND (user_id IN (SELECT person FROM affected) OR anonymous_id IN (SELECT person FROM affected)) AND event_name != '$identify'
+           AND (user_id IN (SELECT person FROM affected) OR anonymous_id IN (SELECT person FROM affected)) AND ${APPS('event_name')}
          GROUP BY event_name ORDER BY people DESC LIMIT 8`,
         params,
       ),

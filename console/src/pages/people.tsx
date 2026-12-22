@@ -78,7 +78,7 @@ export function PeoplePage() {
                 },
                 { key: 'events', header: 'Events', align: 'right', cell: (p) => compact(p.events), sort: (p) => p.events },
                 { key: 'devices', header: 'Devices', align: 'right', cell: (p) => p.devices, sort: (p) => p.devices },
-                { key: 'lastEvent', header: 'Last event', cell: (p) => <span className="num text-muted-foreground">{p.last_event}</span>, sort: (p) => p.last_event },
+                { key: 'lastEvent', header: 'Last event', cell: (p) => <span className="num text-muted-foreground">{p.last_event || '–'}</span>, sort: (p) => p.last_event },
                 { key: 'last', header: 'Last seen', align: 'right', cell: (p) => <span title={p.last_seen}>{ago(p.last_seen)}</span>, sort: (p) => p.last_seen },
                 { key: 'first', header: 'First seen', align: 'right', cell: (p) => <span className="text-muted-foreground" title={p.first_seen}>{ago(p.first_seen)}</span>, sort: (p) => p.first_seen },
               ]}

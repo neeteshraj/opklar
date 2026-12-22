@@ -433,11 +433,13 @@ test('console endpoints: whoami, event list, properties, recent events, dead let
   assert.match(csp, /script-src 'self';/)
   assert.doesNotMatch(csp, /unsafe-inline'[^;]*;.*script|script-src[^;]*unsafe/)
   assert.match(await page.text(), /\/console\/assets\//)
-  // Client-side routes get the app (with the same policy); missing files are still 404.
-  const route = await fetch(`${QUERY_URL}/console/traces/0123456789abcdef0123456789abcdef`)
-  assert.equal(route.status, 200)
-  assert.match(route.headers.get('content-security-policy') ?? '', /script-src 'self';/)
-  assert.equal((await fetch(`${QUERY_URL}/console/nope.js`)).status, 404)
+  // Client-side routes get the app (with the same policy), names with a dot in them too; missing files are still 404.
+  for (const path of ['traces/0123456789abcdef0123456789abcdef', 'people/ann@shop.example?range=1h']) {
+    const route = await fetch(`${QUERY_URL}/console/${path}`)
+    assert.equal(route.status, 200, path)
+    assert.match(route.headers.get('content-security-policy') ?? '', /script-src 'self';/)
+  }
+  for (const file of ['nope.js', 'assets/nope-1a2b.js']) assert.equal((await fetch(`${QUERY_URL}/console/${file}`)).status, 404, file)
   // The console needs no key to load; its data does.
   assert.equal((await fetch(`${QUERY_URL}/v1/whoami`)).status, 401)
 })
@@ -1383,6 +1385,31 @@ test("a person's timeline has what their replays noted: rage and dead clicks and
     ])
   })
   assert.equal((await read(`/v1/people/bo_${run}?range=1h`)).body.counts.page_errors, 1)
+})
+
+test("who an incident touched, and what they were doing: the app's events, not the browser script's own", async () => {
+  const [service, at] = [`touched_${run}`, Date.now() - 30_000]
+  const [ann, bo] = [`ann_${service}`, `bo_${service}`]
+  const hex = () => crypto.randomUUID().replaceAll('-', '')
+  const kv = (key: string, stringValue: string) => ({ key, value: { stringValue } })
+  const ns = `${at}000000`
+  const failed = (person: string) => ({ traceId: hex(), spanId: hex().slice(0, 16), name: 'POST /pay', kind: 2, startTimeUnixNano: ns, endTimeUnixNano: ns, status: { code: 2 }, attributes: [kv('enduser.id', person)] })
+  const spans = await fetch(`${INGEST_URL}/v1/traces`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' },
+    body: JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv('service.name', service)] }, scopeSpans: [{ spans: [failed(ann), failed(bo)] }] }] }),
+  })
+  assert.equal(spans.status, 200)
+  const did = (name: string, person: string, ago: number) => event(name, { user_id: person, anonymous_id: `device_${person}`, timestamp: new Date(at - ago).toISOString() })
+  assert.equal((await post(batch([did('checkout_started', ann, 3000), did('$web_vital', ann, 1000), did('$web_vital', bo, 1000)]))).status, 202)
+  await eventually(async () => {
+    const touched = (await read(`/v1/people/impact?range=1h&service=${service}`)).body
+    assert.deepEqual([touched.people, touched.doing], [2, [{ event_name: 'checkout_started', people: 1 }]])
+    assert.deepEqual(touched.affected.map((a: any) => [a.person, a.doing]).sort(), [[ann, 'checkout_started'], [bo, null]])
+    const { people } = (await read(`/v1/people?range=1h&q=${service}`)).body
+    assert.deepEqual(people.map((p: any) => [p.person, p.events, p.last_event]).sort(), [[ann, 1, 'checkout_started'], [bo, 0, '']])
+  })
+  assert.deepEqual((await read(`/v1/people/${ann}?range=1h`)).body.items.filter((i: any) => i.kind === 'event').map((i: any) => i.title), ['checkout_started'])
 })
 
 test('errors thrown in the page are exceptions, one group across builds by their source maps, each with its replay', async () => {

@@ -161,7 +161,7 @@ export type Funnel = { window_seconds: number; steps: { event_name: string; peop
 export type Retention = { unit: 'day' | 'week' | 'month'; periods: number; cohorts: { cohort: string; people: number; returned: (number | null)[] }[] }
 export type DeadLetter = { failed_at: string; error_type: string; error_message: string; stack_hash: string; source: string; payload: string }
 
-export const RESERVED = new Set(['$identify'])
+export const RESERVED = new Set(['$identify', '$web_vital'])
 
 export type LogLine = {
   id: string
