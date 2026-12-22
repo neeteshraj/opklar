@@ -998,10 +998,12 @@ curl "${CONSOLE}/v1/services?from=2026-12-21T00:00:00Z" -H 'x-api-key: <query ke
         </p>
         <H2 id="setup-as-code">A project&apos;s setup as code</H2>
         <p>
-          A project&apos;s dashboards, alert rules, on-call schedules and routes, uptime checks, SLOs and status pages export as one JSON file, and import back into it or another project (Settings, Setup as a file, or the API). Where they point at each other the file names them: a route names its schedule, an SLO or a status page names its uptime checks. Import matches by name (dashboards by title, status pages by address), checks everything first, references too, and saves nothing if anything is wrong; a kind the file leaves out is left as it is. Keep the file in a repository and import it from CI:
+          A project&apos;s dashboards, alert rules, on-call schedules and routes, uptime checks, SLOs and status pages export as one JSON file, and import back into it or another project (Settings, Setup as a file, or the API). Where they point at each other the file names them: a route names its schedule, an SLO or a status page names its uptime checks. Import matches by name (dashboards by title, status pages by address), checks everything first, references too, and saves nothing if anything is wrong; a part already as the file has it is left alone, and a kind the file leaves out is left as it is. Add <code>?dry_run=true</code> to see what would be created, changed and left alone without saving anything; the console shows that before it imports. Keep the file in a repository and import it from CI, checking the dry run in a pull request:
         </p>
         <Code lang="sh">{`
 curl -fsS "${CONSOLE}/v1/configuration/export" -H 'x-api-key: <query key>' > oriel.json
+curl -fsS -X POST "${CONSOLE}/v1/configuration/import?dry_run=true" -H 'x-api-key: <query key>' \\
+  -H 'content-type: application/json' --data-binary @oriel.json
 curl -fsS -X POST "${CONSOLE}/v1/configuration/import" -H 'x-api-key: <query key>' \\
   -H 'content-type: application/json' --data-binary @oriel.json
 `}</Code>

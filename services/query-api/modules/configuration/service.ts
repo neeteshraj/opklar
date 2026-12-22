@@ -17,6 +17,8 @@ import { pageSchema, type PageSpec } from '../status/schema.ts'
 import { StatusService } from '../status/service.ts'
 import { UptimeService } from '../uptime/service.ts'
 import { exportChecks } from '../uptime/transfer.ts'
+import { checkSchema, type CheckSpec } from '../uptime/schema.ts'
+import { ruleSchema } from '../alerts/schema.ts'
 import { UptimeRepository } from '../uptime/repository.ts'
 import { idsToNames, Refs } from './references.ts'
 
@@ -75,8 +77,11 @@ export class ConfigurationService extends BaseService<DashboardService> {
     }
   }
 
-  /** Checks every part of the file and every reference in it, then saves; nothing is saved if anything is wrong. */
-  async import(project: string, raw: unknown) {
+  /**
+   * Checks every part of the file and every reference in it, then saves; nothing is saved if anything is wrong.
+   * A part the same as the one there is left as it is. A dry run says what would happen, and saves nothing.
+   */
+  async import(project: string, raw: unknown, dryRun = false) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw fail(400, `expected an object with ${KINDS.join(', ')}, as export writes it`)
     const file = raw as Record<string, unknown>
     if (!KINDS.some((k) => k in file)) throw fail(400, `nothing to import: the file has none of ${KINDS.join(', ')}`)
@@ -123,46 +128,81 @@ export class ConfigurationService extends BaseService<DashboardService> {
     }
     if (errors.length) throw fail(400, errors.slice(0, 20).join('; '))
 
+    // What is already as the file has it: the project's own parts, as export writes them, through the same
+    // schemas and the same reference marks, compared with the file's.
+    const current = await this.export(project)
+    const canon = (schema: { parse: (v: unknown) => unknown }, item: unknown) => JSON.stringify(schema.parse(item))
+    const swapped = (item: unknown, from: string, to: string) => refs.swap(item, from, to)
+    const pageSwapped = (p: { components: unknown[] }) => ({ ...p, components: p.components.map((c) => refs.swap(c, 'check', 'check_id')) })
+    const sameAs = <S>(p: Ok<S> | null, items: unknown[], nameOf: (x: Record<string, unknown>) => string, toCanon: (x: unknown) => string) => {
+      if (!p) return p
+      const now = new Map(items.map((x) => [nameOf(x as Record<string, unknown>), toCanon(x)]))
+      const kept = p.updates.filter((u) => now.get(nameOf(u.spec as Record<string, unknown>)) !== JSON.stringify(u.spec))
+      return { ...p, updates: kept, unchanged: p.updates.filter((u) => !kept.includes(u)).map((u) => nameOf(u.spec as Record<string, unknown>)) }
+    }
+    const byName = (x: Record<string, unknown>) => String(x.name)
+    const work = {
+      dashboards: sameAs(ok(plans.dashboards), current.dashboards, (x) => String(x.title), (x) => canon(dashboardSchema, x)),
+      alert_rules: sameAs(ok(plans.alert_rules), current.alert_rules, byName, (x) => canon(ruleSchema, x)),
+      schedules: sameAs(ok(plans.schedules), current.schedules, byName, (x) => canon(scheduleSchema, x)),
+      routes: sameAs(ok(plans.routes), current.routes, byName, (x) => canon(routeSchema, swapped(x, 'schedule', 'schedule_id'))),
+      uptime_checks: sameAs(ok(plans.uptime_checks) as Ok<CheckSpec> | null, current.uptime_checks, byName, (x) => canon(checkSchema, x)),
+      slos: sameAs(ok(plans.slos), current.slos, byName, (x) => canon(sloSchema, swapped(x, 'check', 'check_id'))),
+      status_pages: sameAs(pagePlan, current.status_pages, (x) => String(x.slug), (x) => canon(pageSchema, pageSwapped(x as { components: unknown[] }))),
+    }
+    const missingSecrets = (ok(plans.uptime_checks) as { missingSecrets?: string[] } | null)?.missingSecrets ?? []
+
+    if (dryRun) {
+      const names = (k: (typeof KINDS)[number], list: unknown[]) => list.map((x) => String((x as Record<string, unknown>)[k === 'dashboards' ? 'title' : k === 'status_pages' ? 'slug' : 'name']))
+      const report: Record<string, unknown> = {}
+      for (const k of KINDS) {
+        const w = work[k] as { creates: unknown[]; updates: { spec: unknown }[]; unchanged: string[] } | null
+        if (w) report[k] = { create: names(k, w.creates), update: names(k, w.updates.map((u) => u.spec)), unchanged: w.unchanged }
+      }
+      return { dry_run: true, ...report, left_alone: KINDS.filter((k) => !has(k)), missing_secrets: missingSecrets }
+    }
+
     // Saved in the order references need: schedules before routes, checks before SLOs and pages.
     const out: Record<string, unknown> = {}
-    const s = ok(plans.schedules)
+    const counted = (w: { creates: unknown[]; updates: unknown[]; unchanged: string[] }) => ({ ...counts(w), unchanged: w.unchanged.length })
+    const s = work.schedules
     if (s) {
       for (const spec of s.creates) await this.oncall.saveSchedule(project, null, spec as ScheduleSpec)
       for (const u of s.updates) await this.oncall.saveSchedule(project, u.id, u.spec as ScheduleSpec)
-      out.schedules = counts(s)
+      out.schedules = counted(s)
     }
     const scheduleIds = new Map((await this.alertRepo.oncall(project, 'schedule')).map((x) => [x.name, x.id]))
-    const r = ok(plans.routes)
+    const r = work.routes
     if (r) {
       const fix = (spec: RouteSpec) => ({ ...spec, schedule_id: refs.resolve(spec.schedule_id, scheduleIds) })
       for (const spec of r.creates) await this.oncall.saveRoute(project, null, fix(spec))
       for (const u of r.updates) await this.oncall.saveRoute(project, u.id, fix(u.spec))
-      out.routes = counts(r)
+      out.routes = counted(r)
     }
-    const c = ok(plans.uptime_checks)
-    if (c) out.uptime_checks = await this.uptime.applyImport(project, c as Parameters<UptimeService['applyImport']>[1])
+    const c = work.uptime_checks
+    if (c) out.uptime_checks = { ...(await this.uptime.applyImport(project, { ...c, missingSecrets })), unchanged: c.unchanged.length }
     const checkIds = new Map((await this.uptimeRepo.list(project)).map((x) => [x.name, x.id]))
-    const a = ok(plans.alert_rules)
-    if (a) out.alert_rules = await this.alerts.applyImport(project, a)
-    const d = ok(plans.dashboards)
+    const a = work.alert_rules
+    if (a) out.alert_rules = { ...(await this.alerts.applyImport(project, a)), unchanged: a.unchanged.length }
+    const d = work.dashboards
     if (d) {
       for (const spec of d.creates) await this.repo.create(project, spec as DashboardSpec)
       for (const u of d.updates) await this.repo.update(project, u.id, u.spec as DashboardSpec)
-      out.dashboards = counts(d)
+      out.dashboards = counted(d)
     }
-    const o = ok(plans.slos)
+    const o = work.slos
     if (o) {
       const fix = (spec: SloSpec) => (spec.kind === 'uptime' ? { ...spec, check_id: refs.resolve(spec.check_id, checkIds) ?? undefined } : spec)
       for (const spec of o.creates) await this.slos.create(project, fix(spec))
       for (const u of o.updates) await this.slos.update(project, u.id, fix(u.spec))
-      out.slos = counts(o)
+      out.slos = counted(o)
     }
-    const p = pagePlan
+    const p = work.status_pages
     if (p) {
       const fix = (spec: PageSpec) => ({ ...spec, components: spec.components.map((x) => ({ ...x, check_id: refs.resolve(x.check_id, checkIds) ?? x.check_id })) })
       for (const spec of p.creates) await this.status.save(project, null, fix(spec))
       for (const u of p.updates) await this.status.save(project, u.id, fix(u.spec))
-      out.status_pages = counts(p)
+      out.status_pages = counted(p)
     }
     return out
   }

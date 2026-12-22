@@ -17,9 +17,9 @@ export class ConfigurationController extends BaseController<ConfigurationService
   }
 
   @Post('/import', { scope: 'alerts:write', bodyLimit: 8 * 1024 * 1024 })
-  async import(req: FastifyRequest) {
+  async import(req: FastifyRequest<{ Querystring: { dry_run?: string } }>) {
     await this.mayChangeAll(req)
-    return this.service.import(req.project, req.body)
+    return this.service.import(req.project, req.body, req.query.dry_run === 'true')
   }
 
   /** Dashboards and SLOs have permissions of their own: the whole setup needs all three. */

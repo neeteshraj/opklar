@@ -98,7 +98,7 @@ const AREAS: Area[] = [
       {
         title: 'Dashboards',
         text: 'Line, bar, stat, pie, top-list and table panels over metrics, traces, logs and exceptions, with variables that filter every panel at once.',
-        points: ['Panels on any source, uptime checks included', 'Eight presets to start from', 'A project’s whole setup as one JSON file, for a repository and CI', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
+        points: ['Panels on any source, uptime checks included', 'Eight presets to start from', 'A project’s whole setup as one JSON file, for a repository and CI, with a dry run first', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
         shot: <Shot.DashboardShot />,
       },
       {
