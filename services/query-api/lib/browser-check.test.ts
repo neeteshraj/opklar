@@ -20,9 +20,12 @@ const pages: Record<string, [number, string]> = {
   '/broken': [500, '<h1>Something went wrong</h1>'],
   '/noisy': [200, '<body>Hello<script>console.error("boom"); fetch("/missing.json")</script><img src="http://127.0.0.1:1/x.png"></body>'],
   '/slow': [200, '<body>Slow<img src="/slow.png"></body>'],
+  // A sign-in form, handled in the page as a framework would: a click or Enter submits; the right password leads on.
+  '/login': [200, '<body><input id="user"><input id="pass" type="password"><button id="go">Sign in</button><p id="msg"></p><script>const go = () => { if (document.getElementById("pass").value === "hunter2!") location.href = "/home?u=" + encodeURIComponent(document.getElementById("user").value); else document.getElementById("msg").textContent = "Wrong password" }; document.getElementById("go").addEventListener("click", go); document.getElementById("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") go() })</script></body>'],
 }
 const server = createServer((req, res) => {
   if (req.url === '/slow.png') return setTimeout(() => res.writeHead(200, { 'content-type': 'image/png' }).end(), 1200)
+  if (req.url?.startsWith('/home?u=')) return res.writeHead(200, { 'content-type': 'text/html' }).end(`<h1>Welcome, ${decodeURIComponent(req.url.slice(8)).replace(/[<&]/g, '')}</h1>`)
   const [status, html] = pages[req.url ?? ''] ?? [404, 'not found']
   res.writeHead(status, { 'content-type': 'text/html' }).end(html)
 })
@@ -73,4 +76,36 @@ test('console errors and failed requests are counted; no browser, or a wrong one
   assert.ok(noisy.timings!.failed_requests >= 1, `failed requests: ${noisy.timings!.failed_requests}`)
   assert.match((await browserCheck(undefined, spec('/'))).error, /set BROWSER_URL/)
   assert.equal((await browserCheck(`http://127.0.0.1:1`, spec('/'))).ok, false)
+})
+
+test('a journey: typing (a secret too), a click, a key, and what the next page shows', { skip }, async () => {
+  const secret = { 'secret.pw': 'hunter2!' }
+  const signIn = (password: string, submit: 'click' | 'press') =>
+    browserCheck(
+      browserUrl,
+      spec('/login', {
+        actions: [
+          { action: 'type', selector: '#user', value: 'ann' },
+          { action: 'type', selector: '#pass', value: password },
+          submit === 'click' ? { action: 'click', selector: '#go' } : { action: 'press', value: 'Enter' },
+          { action: 'expect_text', value: 'Welcome, ann' },
+        ],
+        timeout_ms: 5000,
+      }),
+      secret,
+    )
+  const ok = await signIn('{{secret.pw}}', 'click')
+  assert.equal(ok.error, '')
+  assert.deepEqual(ok.actions!.map((a) => [a.action, a.ok]), [['type', true], ['type', true], ['click', true], ['expect_text', true]])
+  assert.equal((await signIn('{{secret.pw}}', 'press')).ok, true)
+  // The wrong password: the journey stops where the page did not show what it should, with a screenshot.
+  const wrong = await signIn('nope', 'click')
+  assert.equal(wrong.error, 'action 4 (expect_text Welcome, ann): the page does not show “Welcome, ann”')
+  assert.ok(wrong.screenshot)
+  // A secret typed and then shown by the page is masked in the report.
+  const shown = await browserCheck(browserUrl, spec('/', { actions: [{ action: 'expect_text', value: 'shop {{secret.pw}}' }], timeout_ms: 1500 }), secret)
+  // The action is shown as written ({{secret.pw}}); the value it stood for is masked.
+  assert.equal(shown.error, 'action 1 (expect_text shop {{secret.pw}}): the page does not show “shop ••••••”')
+  const gone = await browserCheck(browserUrl, spec('/', { actions: [{ action: 'goto', value: `${site}/broken` }, { action: 'click', selector: '#nowhere' }], timeout_ms: 2500 }))
+  assert.equal(gone.error, 'action 2 (click #nowhere): #nowhere did not appear')
 })

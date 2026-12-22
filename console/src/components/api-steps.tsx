@@ -191,3 +191,64 @@ export function StepResults({ steps }: { steps: StepResult[] }) {
     </ol>
   )
 }
+
+// ---------- browser journeys ----------
+
+export type BrowserAction = { action: 'goto' | 'click' | 'type' | 'press' | 'wait_for' | 'expect_text' | 'wait_ms'; selector?: string; value?: string }
+export type ActionResult = { action: string; target: string; ok: boolean; duration_ms: number; error: string }
+
+const ACTIONS: [BrowserAction['action'], string][] = [
+  ['click', 'Click'],
+  ['type', 'Type into'],
+  ['press', 'Press key'],
+  ['wait_for', 'Wait for'],
+  ['expect_text', 'Expect text'],
+  ['goto', 'Go to'],
+  ['wait_ms', 'Pause (ms)'],
+]
+const needsSelector = (a: BrowserAction['action']) => a === 'click' || a === 'type' || a === 'wait_for'
+const needsValue = (a: BrowserAction['action']) => a !== 'click' && a !== 'wait_for'
+const PLACEHOLDER: Partial<Record<BrowserAction['action'], string>> = { type: 'ann@acme.example, or {{secret.password}}', goto: 'https://shop.example/cart', expect_text: 'Order confirmed', press: 'Enter', wait_ms: '500' }
+
+/** A browser check's journey after the page loads: what a person does, in order. */
+export function JourneyEditor({ actions, onChange }: { actions: BrowserAction[]; onChange: (a: BrowserAction[]) => void }) {
+  const put = (i: number, c: Partial<BrowserAction>) => onChange(actions.map((x, j) => (j === i ? { ...x, ...c } : x)))
+  return (
+    <div className="grid gap-2">
+      {actions.map((a, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: actions have no id; their position is their identity while editing.
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <span className="num w-5 text-[12px] text-faint">{i + 1}</span>
+          <Pick value={a.action} options={ACTIONS} onChange={(action) => put(i, { action, selector: needsSelector(action) ? (a.selector ?? '') : undefined, value: needsValue(action) ? (a.value ?? (action === 'press' ? 'Enter' : '')) : undefined })} label="Action" className="w-32" />
+          {needsSelector(a.action) && <Input value={a.selector ?? ''} onChange={(e) => put(i, { selector: e.target.value })} placeholder="#email, button[type=submit]" aria-label="Element" className={cn(small, 'num w-56')} />}
+          {needsValue(a.action) && <Input value={a.value ?? ''} onChange={(e) => put(i, { value: e.target.value })} placeholder={PLACEHOLDER[a.action]} aria-label="Value" className={cn(small, 'min-w-0 flex-1')} />}
+          <span className="ml-auto flex items-center">
+            <Button variant="ghost" size="sm" className="h-8 px-2" disabled={i === 0} onClick={() => onChange(actions.map((x, j) => (j === i - 1 ? actions[i]! : j === i ? actions[i - 1]! : x)))} aria-label="Move up"><ArrowUp className="size-3.5" /></Button>
+            <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground hover:text-error" onClick={() => onChange(actions.filter((_, j) => j !== i))} aria-label="Remove this action"><Trash2 className="size-3.5" /></Button>
+          </span>
+        </div>
+      ))}
+      <Button variant="ghost" size="sm" className="h-7 w-fit gap-1 text-[12px] text-muted-foreground" disabled={actions.length >= 20} onClick={() => onChange([...actions, { action: 'click', selector: '' }])}>
+        <Plus className="size-3" /> Action
+      </Button>
+    </div>
+  )
+}
+
+/** What each action did when tried. */
+export function ActionResults({ actions }: { actions: ActionResult[] }) {
+  return (
+    <ol className="grid gap-1 text-[12px]">
+      {actions.map((a, i) => (
+        <li key={i} className="flex items-start gap-2">
+          <i className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', a.ok ? 'bg-ok' : 'bg-error')} />
+          <span className="min-w-0">
+            <span className="font-medium">{ACTIONS.find(([v]) => v === a.action)?.[1] ?? a.action}</span> <span className="num text-muted-foreground">{a.target}</span>{' '}
+            <span className="num text-faint">{a.duration_ms} ms</span>
+            {a.error && <span className="block text-error">{a.error}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}

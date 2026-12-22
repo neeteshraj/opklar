@@ -545,6 +545,9 @@ done
         <p>
           A check can also load its page in a real browser (<strong>Browser</strong> in its editor): it waits for an element (a CSS selector) and text you name, fails on a bad status or a load slower than you allow, and records the time to first byte, page ready, load and largest paint, with how many console errors and failed requests there were. When it fails, a screenshot of the page is kept for a week and shown on the check&apos;s page. Oriel does not bundle a browser: run a headless Chrome beside it and set <code>BROWSER_URL</code> to its DevTools endpoint. The Docker Compose file has one ready (<code>docker compose --profile browser up -d</code>, then <code>BROWSER_URL=http://chrome:9222</code>). Browser checks run from the server, not from probe agents.
         </p>
+        <p>
+          After the page loads, a browser check can go through a journey: click, type into a field, press Enter (or Tab, Escape), wait for an element, expect text, go to another address, or pause, in order. Clicks and typing are real mouse and keyboard events, as a person&apos;s would be. Typed values can be secrets (<code>{'{{secret.password}}'}</code>), masked in what is reported; a failing action is named, with a screenshot of the page.
+        </p>
         <H2 id="locations">From more than one place</H2>
         <p>
           Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:

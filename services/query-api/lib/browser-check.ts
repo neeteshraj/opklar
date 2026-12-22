@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { statusAccepted } from './probe.ts'
+import { fill } from './template.ts'
 
 // A browser check: a real Chrome (reached over its DevTools protocol at BROWSER_URL) loads the page, waits for
 // what must be there, and reports how long it took, what broke, and a screenshot when it fails. No browser is
@@ -16,9 +17,14 @@ export type BrowserSpec = {
   text_contains: string
   /** Fails when the page takes longer than this to load; 0: no limit beyond the timeout. */
   max_load_ms: number
+  /** A journey after the page loads: clicks, typing and more, in order. */
+  actions?: Action[]
 }
+/** One thing a person would do on the page. value may hold {{secret.name}} (a password to type, say). */
+export type Action = { action: 'goto' | 'click' | 'type' | 'press' | 'wait_for' | 'expect_text' | 'wait_ms'; selector?: string; value?: string }
+export type ActionResult = { action: string; target: string; ok: boolean; duration_ms: number; error: string }
 export type BrowserTimings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; console_errors: number; failed_requests: number }
-export type BrowserResult = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: null; timings: BrowserTimings | null; screenshot: string | null }
+export type BrowserResult = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: null; timings: BrowserTimings | null; screenshot: string | null; actions?: ActionResult[] }
 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string }
 
@@ -84,17 +90,22 @@ async function connect(browserUrl: string, signal: AbortSignal) {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Runs one browser check. Never throws: a failure is a result with the reason, and a screenshot when there is a page. */
-export async function browserCheck(browserUrl: string | undefined, spec: BrowserSpec): Promise<BrowserResult> {
+export async function browserCheck(browserUrl: string | undefined, spec: BrowserSpec, secrets: Record<string, string> = {}): Promise<BrowserResult> {
+  // Secrets fill {{secret.name}}; their values never appear in what is reported.
+  const hidden = Object.values(secrets).filter((v) => v.length >= 4)
+  const masked = (text: string) => hidden.reduce((t, v) => t.split(v).join('••••••'), text)
+  const actions: ActionResult[] = []
   const start = performance.now()
   const deadline = Date.now() + spec.timeout_ms
   const result = (ok: boolean, status: number, error: string, timings: BrowserTimings | null = null, screenshot: string | null = null): BrowserResult => ({
     ok,
     status,
     duration_ms: Math.round((performance.now() - start) * 10) / 10,
-    error,
+    error: masked(error),
     cert_expires_at: null,
     timings,
     screenshot,
+    ...(spec.actions?.length ? { actions: actions.map((a) => ({ ...a, error: masked(a.error) })) } : {}),
   })
   if (!browserUrl) return result(false, 0, 'browser checks need a browser: set BROWSER_URL to a Chrome DevTools endpoint')
   let ws: WebSocket | undefined
@@ -102,6 +113,7 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
   let cdp: Cdp | undefined
   const counts = { console_errors: 0, failed_requests: 0 }
   let status = 0
+  const vars = { ...secrets }
   // A tab in the background paints no frames, so its screenshot would wait for ever: brought forward first, and
   // given a few seconds at most, so a screenshot never holds a check up.
   const shot = async () => {
@@ -135,7 +147,13 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') counts.console_errors++
     })
-    const loaded = new Promise<void>((ok) => cdp!.on('Page.loadEventFired', () => ok()))
+    // Each navigation's load, for the first page and for any a journey goes to.
+    const waiting: (() => void)[] = []
+    cdp.on('Page.loadEventFired', () => {
+      for (const w of waiting.splice(0)) w()
+    })
+    const nextLoad = () => new Promise<void>((ok) => waiting.push(ok))
+    const loaded = nextLoad()
     await Promise.all([cdp.send('Page.enable'), cdp.send('Network.enable'), cdp.send('Runtime.enable')])
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     // Largest paint, buffered: read after load.
@@ -166,11 +184,89 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
     if (spec.text_contains && !(await cdp.evaluate<boolean>(`(document.body?.innerText ?? '').includes(${JSON.stringify(spec.text_contains)})`))) return await fail(`the page does not show “${spec.text_contains}”`)
     const t = await timings()
     if (spec.max_load_ms && t.load_ms !== null && t.load_ms > spec.max_load_ms) return result(false, status, `the page took ${t.load_ms} ms to load, over ${spec.max_load_ms} ms`, t, await shot())
+    for (const [i, a] of (spec.actions ?? []).entries()) {
+      const started = performance.now()
+      const target = a.action === 'goto' || a.action === 'expect_text' || a.action === 'wait_ms' || a.action === 'press' ? (a.value ?? '') : (a.selector ?? '')
+      const r: ActionResult = { action: a.action, target: masked(target), ok: false, duration_ms: 0, error: '' }
+      actions.push(r)
+      try {
+        await act(cdp, a, vars, remaining, nextLoad)
+        r.ok = true
+      } catch (err) {
+        r.error = (err as Error).message
+      }
+      r.duration_ms = Math.round(performance.now() - started)
+      if (!r.ok) return result(false, status, `action ${i + 1} (${a.action}${target ? ` ${masked(target)}` : ''}): ${r.error}`, t, await shot())
+    }
     return result(true, status, '', t)
   } catch (err) {
     return result(false, status, (err as Error).message, null, cdp?.session ? await shot() : null)
   } finally {
     if (cdp && target) await cdp.send('Target.closeTarget', { targetId: target }, false).catch(() => {})
     ws?.close()
+  }
+}
+
+/** Waits for an element, within the time left; its centre, once it is there and has a size. */
+async function element(cdp: Cdp, selector: string, remaining: () => number) {
+  const find = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null })()`
+  for (;;) {
+    const at = await cdp.evaluate<{ x: number; y: number } | null>(find).catch(() => null)
+    if (at) return at
+    if (remaining() <= 0) throw new Error(`${selector} did not appear`)
+    await sleep(150)
+  }
+}
+
+const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
+  Enter: { code: 'Enter', keyCode: 13, text: '\r' },
+  Tab: { code: 'Tab', keyCode: 9 },
+  Escape: { code: 'Escape', keyCode: 27 },
+}
+
+/** One action, as a person would do it: real mouse and keyboard events, so frameworks see what they expect. */
+async function act(cdp: Cdp, a: Action, vars: Record<string, string>, remaining: () => number, nextLoad: () => Promise<void>) {
+  const value = fill(a.value ?? '', vars)
+  switch (a.action) {
+    case 'goto': {
+      const load = nextLoad()
+      const nav = (await cdp.send('Page.navigate', { url: value })) as { errorText?: string }
+      if (nav.errorText) throw new Error(`could not load: ${nav.errorText}`)
+      const late = await Promise.race([load.then(() => false), sleep(Math.max(0, remaining())).then(() => true)])
+      if (late) throw new Error('the page did not finish loading in time')
+      return
+    }
+    case 'click': {
+      const { x, y } = await element(cdp, a.selector ?? '', remaining)
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 })
+      return
+    }
+    case 'type': {
+      await element(cdp, a.selector ?? '', remaining)
+      await cdp.evaluate(`document.querySelector(${JSON.stringify(a.selector ?? '')}).focus()`)
+      await cdp.send('Input.insertText', { text: value })
+      return
+    }
+    case 'press': {
+      const key = KEYS[value]
+      if (!key) throw new Error(`unknown key ${value}: Enter, Tab or Escape`)
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: value, code: key.code, windowsVirtualKeyCode: key.keyCode, ...(key.text ? { text: key.text } : {}) })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: value, code: key.code, windowsVirtualKeyCode: key.keyCode })
+      return
+    }
+    case 'wait_for':
+      await element(cdp, a.selector ?? '', remaining)
+      return
+    case 'expect_text': {
+      for (;;) {
+        if (await cdp.evaluate<boolean>(`(document.body?.innerText ?? '').includes(${JSON.stringify(value)})`).catch(() => false)) return
+        if (remaining() <= 0) throw new Error(`the page does not show “${value}”`)
+        await sleep(150)
+      }
+    }
+    case 'wait_ms':
+      await sleep(Math.min(Number(value) || 0, 10_000, Math.max(0, remaining())))
+      return
   }
 }

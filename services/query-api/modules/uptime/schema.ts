@@ -42,6 +42,17 @@ export const checkSchema = z.object({
       wait_for: z.string().trim().max(500).default(''),
       text_contains: z.string().max(200).default(''),
       max_load_ms: z.number().int().min(0).max(60_000).default(0),
+      /** A journey after the page loads, in order; values may use {{secret.name}}. */
+      actions: z
+        .array(
+          z.strictObject({
+            action: z.enum(['goto', 'click', 'type', 'press', 'wait_for', 'expect_text', 'wait_ms']),
+            selector: z.string().trim().max(500).optional(),
+            value: z.string().max(2000).optional(),
+          }),
+        )
+        .max(20)
+        .default([]),
     })
     .nullable()
     .default(null),

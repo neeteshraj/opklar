@@ -16,7 +16,7 @@ import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { ago, clock, duration, percent } from '@/lib/format'
 import { useCan, useProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
-import { newStep, type Step, type StepResult, StepResults, StepsEditor } from '@/components/api-steps'
+import { type ActionResult, ActionResults, type BrowserAction, JourneyEditor, newStep, type Step, type StepResult, StepResults, StepsEditor } from '@/components/api-steps'
 import { ChannelRow } from './alerts'
 
 type Spec = {
@@ -31,7 +31,7 @@ type Spec = {
   /** A multi-step API check: these requests in order instead of one to the URL. */
   steps?: Step[]
   /** A browser check: a real browser loads the page. */
-  browser?: { wait_for: string; text_contains: string; max_load_ms: number } | null
+  browser?: { wait_for: string; text_contains: string; max_load_ms: number; actions?: BrowserAction[] } | null
   failures: number
   cert_warn_days: number
   severity: Severity
@@ -51,7 +51,7 @@ type Check = Spec & {
   bars: Bar[]
 }
 type Timings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; console_errors: number; failed_requests: number }
-type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[]; timings?: Timings | null; screenshot?: string | null }
+type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[]; timings?: Timings | null; screenshot?: string | null; actions?: ActionResult[] }
 type Detail = Check & {
   recent: (Probe & { at: string; location: string })[]
   by_location: { location: string; at: string; ok: boolean; status: number; duration_ms: number | null; error: string; avg_ms: number | null; n: number; failed: number; fails: number }[]
@@ -788,7 +788,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
                 onChange={(v) =>
                   set({
                     steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(s.url) ? s.url : 'https://')] : [],
-                    browser: v === 'browser' ? { wait_for: '', text_contains: '', max_load_ms: 0 } : null,
+                    browser: v === 'browser' ? { wait_for: '', text_contains: '', max_load_ms: 0, actions: [] } : null,
                     ...(v === 'browser' ? { timeout_ms: Math.max(s.timeout_ms, 20_000) } : {}),
                   })
                 }
@@ -823,6 +823,9 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
                 </Field>
                 {num('Slow past, ms (0: off)', s.browser!.max_load_ms, (max_load_ms) => set({ browser: { ...s.browser!, max_load_ms } }), 0, 60_000)}
               </div>
+              <Field label="Then (optional): a journey through the site">
+                <JourneyEditor actions={s.browser!.actions ?? []} onChange={(actions) => set({ browser: { ...s.browser!, actions } })} />
+              </Field>
               <p className="text-[11.5px] text-faint">A real browser loads the page as a visitor would. It records how long it took, counts console errors and failed requests, and keeps a screenshot when it fails. Runs from this server only.</p>
             </div>
           )}
@@ -904,6 +907,11 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             <p className="num rounded-md border px-3 py-2 text-[12px] text-muted-foreground">
               First byte {tried.timings.ttfb_ms ?? '–'} ms · page ready {tried.timings.dom_ms ?? '–'} ms · loaded {tried.timings.load_ms ?? '–'} ms · largest paint {tried.timings.lcp_ms ?? '–'} ms · {tried.timings.console_errors} console errors · {tried.timings.failed_requests} failed requests
             </p>
+          )}
+          {tried?.actions && (
+            <div className="rounded-md border px-3 py-2">
+              <ActionResults actions={tried.actions} />
+            </div>
           )}
           {tried?.screenshot && <img src={`data:image/jpeg;base64,${tried.screenshot}`} alt="The page when the check failed" className="w-full rounded-md border" />}
           {tried?.steps && (

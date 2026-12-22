@@ -1,7 +1,9 @@
 // A multi-step API check: requests in order, each with assertions on what came back, and values taken from one
 // response ({{name}} in later URLs, headers and bodies). The check is up only if every step passes.
-import { randomUUID } from 'node:crypto'
 import { browserCheck, type BrowserResult } from './browser-check.ts'
+import { fill } from './template.ts'
+
+export { fill }
 import { probe, type ProbeResult, type ProbeSpec, statusAccepted } from './probe.ts'
 
 export type Assertion = {
@@ -29,14 +31,6 @@ export type ApiCheckResult = { ok: boolean; status: number; duration_ms: number;
 
 const MAX_BODY = 256 * 1024
 
-/** {{name}} from earlier steps; {{$uuid}} and {{$timestamp}} made fresh. Unknown names are left as they are. */
-export function fill(template: string, vars: Record<string, string>) {
-  return template.replace(/\{\{\s*([$\w.-]+)\s*\}\}/g, (whole, name: string) => {
-    if (name === '$uuid') return randomUUID()
-    if (name === '$timestamp') return String(Math.floor(Date.now() / 1000))
-    return vars[name] ?? whole
-  })
-}
 
 /** A value at a dotted path, with [n] for array items: data.items[0].id. Undefined when absent. */
 export function at(value: unknown, path: string): unknown {
@@ -166,12 +160,12 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
 }
 
 /** A check as uptime runs it: its steps when it has some, else the single request to its URL. */
-export type BrowserOptions = { wait_for: string; text_contains: string; max_load_ms: number }
+export type BrowserOptions = { wait_for: string; text_contains: string; max_load_ms: number; actions?: import('./browser-check.ts').Action[] }
 export function runCheck(
   spec: ProbeSpec & { steps?: Step[]; browser?: BrowserOptions | null },
   secrets: Record<string, string> = {},
   browserUrl?: string,
 ): Promise<ProbeResult & { steps?: StepResult[]; timings?: BrowserResult['timings']; screenshot?: string | null }> {
-  if (spec.browser) return browserCheck(browserUrl, { url: spec.url, timeout_ms: spec.timeout_ms, expect_status: spec.expect_status, ...spec.browser })
+  if (spec.browser) return browserCheck(browserUrl, { url: spec.url, timeout_ms: spec.timeout_ms, expect_status: spec.expect_status, ...spec.browser }, secrets)
   return spec.steps?.length ? runSteps(spec.steps, spec.timeout_ms, spec.follow_redirects, secrets) : probe(spec)
 }

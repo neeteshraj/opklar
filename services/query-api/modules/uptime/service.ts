@@ -45,8 +45,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
   }
 
   /** The secrets a check's steps use ({{secret.name}}), opened: only those, for its project. */
-  private secretsFor(project: string, spec: { steps?: unknown[] }) {
-    return spec.steps?.length ? this.secrets.values(project, secretNames(JSON.stringify(spec.steps))) : Promise.resolve({})
+  private secretsFor(project: string, spec: { steps?: unknown[]; browser?: { actions?: unknown[] } | null }) {
+    const used = secretNames(JSON.stringify([spec.steps ?? [], spec.browser?.actions ?? []]))
+    return used.length ? this.secrets.values(project, used) : Promise.resolve({})
   }
 
   // ---------- running ----------
