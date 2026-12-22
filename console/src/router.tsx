@@ -81,6 +81,8 @@ export const alertsRoute = createRoute({
 })
 const slos = createRoute({ getParentRoute: () => root, path: '/slos', component: page(() => import('@/pages/slos'), 'SlosPage') })
 const slo = createRoute({ getParentRoute: () => root, path: '/slos/$id', component: page(() => import('@/pages/slos'), 'SloPage') })
+const incidents = createRoute({ getParentRoute: () => root, path: '/incidents', component: page(() => import('@/pages/incidents'), 'IncidentsPage'), validateSearch: timeSearch })
+const incident = createRoute({ getParentRoute: () => root, path: '/incidents/$id', component: page(() => import('@/pages/incidents'), 'IncidentPage') })
 const alert = createRoute({ getParentRoute: () => root, path: '/alerts/$id', component: page(() => import('@/pages/alerts'), 'AlertPage'), validateSearch: timeSearch })
 export const exceptionsRoute = createRoute({
   getParentRoute: () => root,
@@ -161,7 +163,7 @@ const oncall = createRoute({ getParentRoute: () => root, path: '/oncall', compon
 const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })
 const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-letters', component: page(() => import('@/pages/dead-letters'), 'DeadLettersPage') })
 
-const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, oncall, uptime, uptimeCheck, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, replays, replay, profiles, webVitals, deployments, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
+const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, incidents, incident, oncall, uptime, uptimeCheck, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, replays, replay, profiles, webVitals, deployments, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
 
 export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
 

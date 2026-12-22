@@ -557,3 +557,19 @@ ENGINE = MergeTree
 PARTITION BY toDate(at)
 ORDER BY (project_id, service, type, at)
 TTL toDateTime(at) + INTERVAL 15 DAY;
+
+-- ---------- Incidents ----------
+
+-- Notes people add to an incident (an alert rule's firing episode, "{rule}~{start ms}"), shown in its timeline.
+CREATE TABLE IF NOT EXISTS oriel.incident_notes
+(
+    project_id   LowCardinality(String),
+    incident     String,
+    at           DateTime64(3, 'UTC'),
+    author_id    String,
+    author_email String,
+    text         String
+)
+ENGINE = MergeTree
+ORDER BY (project_id, incident, at)
+TTL toDateTime(at) + INTERVAL 400 DAY;

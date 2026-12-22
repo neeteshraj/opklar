@@ -1,0 +1,48 @@
+// Incidents: alert events over a window, a rule's audit entries (acks, silences, edits), and people's notes.
+import { chTime, type Db } from '../../lib/clickhouse.ts'
+import { BaseRepository, DB } from '../../lib/core.ts'
+import type { Window } from '../../lib/http.ts'
+import { Repository } from '../../../shared/di.ts'
+import type { AlertEvent } from './episodes.ts'
+
+const AT = `formatDateTime(at, '%FT%T.%fZ', 'UTC')`
+
+@Repository(DB)
+export class IncidentRepository extends BaseRepository {
+  constructor(db: Db) {
+    super(db, { max_execution_time: 30, output_format_json_quote_64bit_integers: 0, prefer_column_name_to_alias: 1 })
+  }
+
+  events(project: string, w: Window, rule?: string) {
+    return this.rows<AlertEvent>(
+      `SELECT rule_id, ${AT} AS at, state, value, message FROM alert_events
+       WHERE project_id = {project:String} AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+         ${rule ? 'AND rule_id = {rule:String}' : ''}
+       ORDER BY at LIMIT 20000`,
+      { project, from: w.from, to: w.to, rule: rule ?? '' },
+    )
+  }
+
+  /** What people did to the rule meanwhile: acknowledged, silenced, changed, tested. */
+  actions(project: string, rule: string, w: Window) {
+    return this.rows<{ at: string; actor: string; action: string; outcome: string }>(
+      `SELECT ${AT} AS at, if(actor_email != '', actor_email, actor_kind) AS actor, action, outcome FROM audit_log
+       WHERE project_id = {project:String} AND target = {target:String} AND action LIKE '% /v1/alerts/:id%' AND action NOT LIKE 'GET %'
+         AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+       ORDER BY at LIMIT 500`,
+      { project, target: JSON.stringify({ id: rule }), from: w.from, to: w.to },
+    )
+  }
+
+  notes(project: string, incident: string) {
+    return this.rows<{ at: string; author: string; text: string }>(
+      `SELECT ${AT} AS at, author_email AS author, text FROM incident_notes
+       WHERE project_id = {project:String} AND incident = {incident:String} ORDER BY at LIMIT 500`,
+      { project, incident },
+    )
+  }
+
+  addNote(project: string, incident: string, author: { id: string; email: string }, text: string) {
+    return this.insert('incident_notes', [{ project_id: project, incident, at: chTime(Date.now()), author_id: author.id, author_email: author.email, text }])
+  }
+}

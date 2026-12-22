@@ -259,15 +259,27 @@ export class AlertService extends BaseService<AlertRepository> {
 
   async update(project: string, id: string, spec: RuleSpec) {
     this.check(spec)
-    await this.find(project, id)
+    const before = await this.find(project, id)
     await this.repo.save(project, id, spec)
-    // A changed rule starts over: its next evaluation compares against "ok".
+    // A changed rule starts over: its next evaluation compares against "ok". If it was firing, that firing
+    // ends here, in its history too, or its incident would never close.
+    await this.closeFiring(before, 'The rule was changed; it is evaluated afresh')
     await this.repo.clearState(project, id)
     return { id, ...spec }
   }
 
+  /** Records the end of a firing that a change or deletion cuts short. */
+  private async closeFiring(rule: Rule, message: string) {
+    const [state] = await this.repo.states(rule.project, [rule.id])
+    if (state?.state !== 'firing') return
+    const now = new Date().toISOString()
+    await this.repo.record(rule, { state: 'ok', value: null, breaches: [], message, since: now, evaluated_at: now })
+  }
+
   async remove(project: string, id: string) {
-    const { id: _, project: __, ...spec } = await this.find(project, id)
+    const rule = await this.find(project, id)
+    const { id: _, project: __, ...spec } = rule
+    await this.closeFiring(rule, 'The rule was deleted')
     await this.repo.save(project, id, spec, true)
     await this.repo.clearState(project, id)
     await this.repo.silence(project, id, null)

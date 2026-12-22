@@ -24,6 +24,7 @@ import { ProfileController } from './modules/profiles/controller.ts'
 import { AuthController, ProjectController, SamlAnswerController, sessionToken } from './modules/auth/controller.ts'
 import { ScimController } from './modules/scim/controller.ts'
 import { ProvisioningController } from './modules/scim/admin-controller.ts'
+import { IncidentController } from './modules/incidents/controller.ts'
 import { ERROR_SCHEMA, ScimError, ScimService } from './modules/scim/service.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -84,6 +85,7 @@ const CONTROLLERS = [
   DeploymentController,
   ProfileController,
   ProvisioningController,
+  IncidentController,
 ]
 
 declare module 'fastify' {

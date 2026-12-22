@@ -1,0 +1,99 @@
+// Incidents: each firing of an alert rule, with what happened around it in order: the alert's own events,
+// what people did (acknowledged, silenced, changed the rule), deploys just before, new kinds of exception, and notes.
+import { BaseService } from '../../lib/core.ts'
+import { fail, type Window } from '../../lib/http.ts'
+import { Service } from '../../../shared/di.ts'
+import { AlertService } from '../alerts/service.ts'
+import { DeploymentService } from '../deployments/service.ts'
+import { ExceptionService } from '../exceptions/service.ts'
+import { episodes } from './episodes.ts'
+import { IncidentRepository } from './repository.ts'
+
+const MINUTE = 60_000
+/** An episode may have begun before the window and still be firing: look back this far for its start. */
+const LOOK_BACK = 7 * 24 * 60 * MINUTE
+
+export type TimelineItem = { at: string; kind: 'fired' | 'grew' | 'resolved' | 'nodata' | 'action' | 'deploy' | 'exception' | 'note'; text: string; actor?: string; link?: Record<string, string>; bad?: boolean }
+
+/** What an audit entry on the rule means, in words. */
+function actionText(action: string) {
+  const [method, path] = action.split(' ')
+  if (path?.endsWith('/ack')) return 'acknowledged it'
+  if (path?.endsWith('/silence')) return method === 'DELETE' ? 'ended the silence' : 'silenced it'
+  if (path?.endsWith('/test')) return 'sent a test notification'
+  if (method === 'PUT') return 'changed the rule'
+  if (method === 'DELETE') return 'deleted the rule'
+  return action
+}
+
+@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService)
+export class IncidentService extends BaseService<IncidentRepository> {
+  private readonly alerts: AlertService
+  private readonly deployments: DeploymentService
+  private readonly exceptions: ExceptionService
+
+  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService) {
+    super(repo)
+    this.alerts = alerts
+    this.deployments = deployments
+    this.exceptions = exceptions
+  }
+
+  /** Incidents open in the window or that touched it: still firing first, then newest. */
+  async list(project: string, w: Window) {
+    const [events, rules] = await Promise.all([this.repo.events(project, { from: w.from - LOOK_BACK, to: w.to }), this.alerts.list(project)])
+    const byId = new Map(rules.map((r) => [r.id, r]))
+    return episodes(events)
+      .filter((e) => Date.parse(e.started) < w.to && (!e.ended || Date.parse(e.ended) >= w.from))
+      .slice(0, 500)
+      .map((e) => {
+        const r = byId.get(e.rule_id)
+        return { ...e, rule: r ? { id: r.id, name: r.name, severity: r.severity ?? 'warning' } : null, acked_by: !e.ended && r?.state?.acked_by ? r.state.acked_by : undefined }
+      })
+  }
+
+  /** One incident, and its timeline. */
+  async get(project: string, id: string) {
+    const m = /^(.+)~(\d{10,16})$/.exec(id)
+    if (!m) throw fail(404, 'no such incident')
+    const [rule, started] = [m[1]!, Number(m[2])]
+    const now = Date.now()
+    const ep = episodes(await this.repo.events(project, { from: started, to: now + MINUTE }, rule)).find((e) => Date.parse(e.started) === started)
+    if (!ep) throw fail(404, 'no such incident')
+    const end = ep.ended ? Date.parse(ep.ended) : now
+    const [events, actions, deploys, fresh, notes, ruleView] = await Promise.all([
+      this.repo.events(project, { from: started, to: end + 1 }, rule),
+      this.repo.actions(project, rule, { from: started - 10 * MINUTE, to: end + 10 * MINUTE }),
+      // Deploys in the hour before are the usual suspects.
+      this.deployments.list(project, { from: started - 60 * MINUTE, to: end }).catch(() => []),
+      this.exceptions.newGroups(project, { from: started - 30 * MINUTE, to: end }, {}).catch(() => []),
+      this.repo.notes(project, id),
+      this.alerts.get(project, rule).catch(() => null),
+    ])
+    const timeline: TimelineItem[] = []
+    let firstSeen = false
+    for (const e of events) {
+      if (e.state === 'firing') {
+        timeline.push({ at: e.at, kind: firstSeen ? 'grew' : 'fired', text: e.message, bad: true })
+        firstSeen = true
+      } else timeline.push({ at: e.at, kind: e.state === 'ok' ? 'resolved' : 'nodata', text: e.message })
+    }
+    for (const a of actions) timeline.push({ at: a.at, kind: 'action', text: `${actionText(a.action)}${a.outcome === 'ok' ? '' : ` (${a.outcome})`}`, actor: a.actor })
+    for (const d of deploys)
+      timeline.push({ at: d.at, kind: 'deploy', text: `${d.service} ${d.version} deployed${d.verdict?.verdict === 'worse' ? ', and made things worse' : ''}`, link: { service: d.service }, bad: d.verdict?.verdict === 'worse' })
+    for (const g of fresh) timeline.push({ at: g.first_seen, kind: 'exception', text: `New: ${g.g_type} in ${g.g_service} (${g.events}): ${g.last_message.slice(0, 200)}`, link: { fingerprint: g.fingerprint }, bad: true })
+    for (const n of notes) timeline.push({ at: n.at, kind: 'note', text: n.text, actor: n.author })
+    timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    const r = ruleView
+    return {
+      incident: { ...ep, rule: r ? { id: r.id, name: r.name, severity: r.severity ?? 'warning', query: r.query, condition: r.condition } : null, acked_by: !ep.ended ? r?.state?.acked_by : undefined },
+      timeline,
+    }
+  }
+
+  async addNote(project: string, id: string, author: { id: string; email: string }, text: string) {
+    await this.get(project, id)
+    await this.repo.addNote(project, id, author, text)
+    return { at: new Date().toISOString(), kind: 'note' as const, text, actor: author.email }
+  }
+}
