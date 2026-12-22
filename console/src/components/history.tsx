@@ -1,6 +1,8 @@
 // The setup history: who changed which alert rule, check, dashboard, SLO, status page or on-call schedule or
 // route, and what changed, field by field. For the whole project (Settings) or one item (its page).
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api, useApi } from '@/lib/api'
 import { brief, fieldChanges } from '@/lib/diff'
@@ -47,6 +49,7 @@ function ChangeRow({ c, showName }: { c: Change; showName: boolean }) {
           {c.action} {showName ? <>the {KIND_LABEL[c.kind] ?? c.kind} <span className="text-foreground">{c.name}</span></> : 'it'}
         </span>
         <span className="num ml-auto text-faint" title={clock(c.at)}>{ago(c.at)}</span>
+        <Restore c={c} />
       </div>
       {fields.length > 0 && (
         <ul className="grid gap-0.5 pl-3">
@@ -62,5 +65,35 @@ function ChangeRow({ c, showName }: { c: Change; showName: boolean }) {
         </ul>
       )}
     </div>
+  )
+}
+
+/**
+ * Saves the version this change recorded (for a deletion, what it removed), after a second click: as an edit,
+ * which is itself a change in the history. A rule restored starts over, as an edited one does.
+ */
+function Restore({ c }: { c: Change }) {
+  const queryClient = useQueryClient()
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const label = c.action === 'deleted' ? 'Bring it back' : 'Restore this version'
+  const run = async () => {
+    if (!sure) return setSure(true)
+    setBusy(true)
+    try {
+      await api('/v1/history/restore', {}, { method: 'POST', body: { kind: c.kind, id: c.item_id, at: c.at } })
+      toast.success(c.action === 'deleted' ? `${c.name} is back` : `${c.name} restored to this version`)
+      await queryClient.invalidateQueries()
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 12_000 })
+    } finally {
+      setBusy(false)
+      setSure(false)
+    }
+  }
+  return (
+    <Button size="sm" variant={sure ? 'default' : 'ghost'} className="h-6 px-2 text-[11.5px]" disabled={busy} onBlur={() => setSure(false)} onClick={run} title={c.action === 'deleted' ? 'Create it again as it was, under the same id' : 'Save these settings again, as an edit'}>
+      {sure ? 'Click again to confirm' : label}
+    </Button>
   )
 }

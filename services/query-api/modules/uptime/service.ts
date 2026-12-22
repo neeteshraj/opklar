@@ -381,9 +381,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   // ---------- changing ----------
 
-  async create(project: string, spec: CheckSpec) {
+  /** A new check; `id` only when one comes back from the history under the id it had. */
+  async create(project: string, spec: CheckSpec, id: string = crypto.randomUUID()) {
     if ((await this.repo.list(project)).length >= 200) throw fail(400, 'at most 200 uptime checks per project')
-    const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
     if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
     return { id, project, ...spec }

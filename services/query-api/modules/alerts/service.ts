@@ -298,9 +298,9 @@ export class AlertService extends BaseService<AlertRepository> {
     return { ...this.view(rule, state ?? null, silence ?? null, windows), events }
   }
 
-  async create(project: string, spec: RuleSpec) {
+  /** A new rule; `id` only when one comes back from the history under the id it had. */
+  async create(project: string, spec: RuleSpec, id: string = crypto.randomUUID()) {
     this.check(spec)
-    const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
     return { id, ...spec }
   }

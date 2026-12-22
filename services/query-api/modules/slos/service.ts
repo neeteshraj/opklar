@@ -67,9 +67,9 @@ export class SloService extends BaseService<SloRepository> {
     return this.measure(project, slo, slo.kind === 'uptime' ? await this.uptime.list(project) : [])
   }
 
-  async create(project: string, spec: SloSpec) {
+  /** A new SLO; `id` only when one comes back from the history under the id it had. */
+  async create(project: string, spec: SloSpec, id: string = crypto.randomUUID()) {
     await this.checkExists(project, spec)
-    const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
     return { id, ...spec }
   }

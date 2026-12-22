@@ -16,8 +16,9 @@ export class DashboardService extends BaseService<DashboardRepository> {
     return d
   }
 
-  create(project: string, spec: DashboardSpec) {
-    return this.repo.save(project, crypto.randomUUID(), spec)
+  /** A new dashboard; `id` only when one comes back from the history under the id it had. */
+  create(project: string, spec: DashboardSpec, id: string = crypto.randomUUID()) {
+    return this.repo.save(project, id, spec)
   }
 
   async update(project: string, id: string, spec: DashboardSpec) {

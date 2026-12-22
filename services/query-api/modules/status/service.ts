@@ -129,10 +129,11 @@ export class StatusService extends BaseService<StatusRepository> {
     return null
   }
 
-  async save(project: string, id: string | null, spec: PageSpec) {
+  /** `revive`: a deleted page comes back from the history under the id it had. */
+  async save(project: string, id: string | null, spec: PageSpec, revive = false) {
     const pages = await this.repo.list(project)
-    if (id && !pages.some((p) => p.id === id)) throw fail(404, 'no such status page')
-    if (!id && pages.length >= 20) throw fail(400, 'at most 20 status pages per project')
+    if (id && !revive && !pages.some((p) => p.id === id)) throw fail(404, 'no such status page')
+    if ((!id || revive) && pages.length >= 20) throw fail(400, 'at most 20 status pages per project')
     const problem = await this.addressProblem(pages, id, spec)
     if (problem) throw fail(problem.startsWith('that is') ? 400 : 409, problem)
     const checks = new Set((await this.uptime.list(project)).map((c) => c.id))

@@ -15,15 +15,16 @@ export class OncallService extends BaseService<AlertRepository> {
     }
   }
 
-  async saveSchedule(project: string, id: string | null, spec: ScheduleSpec) {
-    if (id) await this.must(project, 'schedule', id)
+  /** `revive`: a deleted schedule or route comes back from the history under the id it had. */
+  async saveSchedule(project: string, id: string | null, spec: ScheduleSpec, revive = false) {
+    if (id && !revive) await this.must(project, 'schedule', id)
     const key = id ?? crypto.randomUUID()
     await this.repo.saveOncall(project, 'schedule', key, spec)
     return { id: key, ...spec, now: onCall(spec) }
   }
 
-  async saveRoute(project: string, id: string | null, spec: RouteSpec) {
-    if (id) await this.must(project, 'route', id)
+  async saveRoute(project: string, id: string | null, spec: RouteSpec, revive = false) {
+    if (id && !revive) await this.must(project, 'route', id)
     if (spec.schedule_id && !(await this.repo.oncall(project, 'schedule')).some((s) => s.id === spec.schedule_id)) throw fail(400, 'no schedule with that id')
     const key = id ?? crypto.randomUUID()
     // New routes go last unless placed.
