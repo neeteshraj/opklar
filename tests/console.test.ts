@@ -58,7 +58,7 @@ async function sendReplay(run: string) {
     events: [
       { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
       { type: 2, timestamp: at + 1, data: { node: page, initialOffset: { top: 0, left: 0 } } },
-      note(2, 'oriel.privacy', { text: 'all', mask: '', block: '', console: 'errors' }),
+      note(2, 'oriel.privacy', { masking: 'strict', text: 'all', mask: '', block: '', console: 'errors' }),
       note(1500, 'oriel.click', { target: 'button#pay', text: '' }),
       note(2500, 'oriel.console', { level: 'warn', message: 'retrying' }),
       note(5000, 'oriel.page', { href: 'https://shop.test/cart' }),
@@ -291,7 +291,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
 
     // The recording says what it hides, and lists what happened in it.
     await send('Page.navigate', { url: `${BASE}/replays/${replayId}` })
-    await until(`document.body.textContent.includes('All text masked') && document.body.textContent.includes('/api/pay')`, 'the replay, its masking and its requests')
+    await until(`document.body.textContent.includes('Strict masking') && document.body.textContent.includes('/api/pay')`, 'the replay, its masking and its requests')
 
     // Numbers on screen match the data: 40 viewed, 10 bought; the trace has two spans, one failed.
     await send('Page.navigate', { url: `${BASE}/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h` })

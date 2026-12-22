@@ -258,10 +258,34 @@ service:
         data-endpoint="${INGEST}" defer></script>
 `}</Code>
         <p>
-          The script records what the page shows (with rrweb) and the requests it makes, and sends both every few seconds, compressed. It is private by default:
+          The script records what the page shows (with rrweb) and the requests it makes, and sends both every few seconds, compressed.
+        </p>
+        <H2 id="masking">Masking</H2>
+        <p>
+          You choose how much is hidden, with <code>data-masking</code> on the script tag. It happens in the browser, before anything is sent.
         </p>
         <ul>
-          <li>Every form field is masked in the browser, before anything is sent.</li>
+          <li>
+            <code>strict</code>, for pages that show health or other personal data: all text, form fields and choices, images and media, custom attributes, query strings, ids in addresses, and error messages. Console lines are not recorded unless you ask for them.
+          </li>
+          <li>
+            <code>fields</code>, the default: form fields and choices, rich text editors included.
+          </li>
+          <li>
+            <code>off</code>: people&apos;s input is recorded as typed. Passwords, card numbers, one-time codes and similar fields stay masked, recognised by their type, <code>autocomplete</code> and name.
+          </li>
+        </ul>
+        <p>
+          <code>true</code> and <code>on</code> also mean strict, and <code>false</code> means off. An empty value is the default and an unknown one is strict, so it can come from an environment variable. In Next.js, for example:
+        </p>
+        <Code lang="html">{`
+<Script src="${CONSOLE}/console/oriel-replay.js"
+        data-key={process.env.NEXT_PUBLIC_ORIEL_KEY}
+        data-endpoint="${INGEST}"
+        data-masking={process.env.NEXT_PUBLIC_ORIEL_MASKING} />
+`}</Code>
+        <p>In every mode you can hide more:</p>
+        <ul>
           <li>
             Nothing inside an element with <code>class=&quot;oriel-block&quot;</code> is recorded, and text inside <code>oriel-mask</code> is masked.
           </li>
@@ -269,14 +293,11 @@ service:
             <code>data-mask</code> and <code>data-block</code> on the script tag do the same by CSS selector, with no change to your markup: <code>data-mask=&quot;.address, .phone&quot;</code>. If a selector is not valid, nothing is recorded.
           </li>
           <li>
-            <code>data-mask-text=&quot;true&quot;</code> masks all text on the page, for pages that show health or other personal data. Tooltips, image descriptions and labels are masked with it.
-          </li>
-          <li>
-            Console warnings and errors are recorded, unless all text is masked. <code>data-console</code> changes that: <code>all</code>, <code>errors</code> or <code>false</code>.
+            Console warnings and errors are recorded, unless masking is strict. <code>data-console</code> changes that: <code>all</code>, <code>errors</code> or <code>false</code>.
           </li>
         </ul>
         <p>
-          Not masked: page and request addresses, the messages of uncaught errors, images, and custom <code>data-</code> attributes. Keep personal data out of addresses and error messages, and block images that show it.
+          Strict still records host names, words in address paths, element ids and class names, where people click, and the user id you give to <code>identify</code>. Keep personal data out of those. In the other modes, addresses, error messages and images are recorded as they are.
         </p>
         <p>Name the person once they sign in, so their replays show on their page:</p>
         <Code lang="ts">{`window.oriel.replay.identify(user.id)`}</Code>
@@ -686,7 +707,7 @@ curl -X POST ${CONSOLE}/v1/deployments \
         </ul>
         <H2 id="masking">What is masked</H2>
         <p>
-          Masking happens in the visitor&apos;s browser, before anything is sent, so hidden text never reaches your server and cannot be shown later. The player says above the page whether form fields or all text were masked. Choose what to hide on the script tag: see <Link href="/docs/browser#replay">Web apps</Link>.
+          Masking happens in the visitor&apos;s browser, before anything is sent, so hidden text never reaches your server and cannot be shown later. The player says above the page how it was masked, and its Details tab lists what was hidden. Choose strict, form fields only, or off on the script tag: see <Link href="/docs/browser#replay">Web apps</Link>.
         </p>
         <H2 id="frustration">Rage clicks and dead clicks</H2>
         <ul>

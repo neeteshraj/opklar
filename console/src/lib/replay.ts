@@ -7,7 +7,9 @@ export type PageError = { at: number; message: string }
 export type Frustration = { at: number; kind: 'rage' | 'dead'; target: string; text: string; url: string }
 export type Chunk = { started_at?: number; url?: string; events: RecordedEvent[]; requests?: Request[]; errors?: PageError[]; frustrations?: Frustration[] }
 export type Line = { at: number; level: string; message: string }
-export type Privacy = { text: 'all' | 'marked'; mask: string; block: string; console: string }
+/** How much a page hid. "text" is a recording from before strict: all text masked, but not images or addresses. */
+export type Masking = 'strict' | 'text' | 'fields' | 'off'
+export type Privacy = { masking: Masking; mask: string; block: string; console: string }
 export type CrumbKind = 'page' | 'click' | 'rage' | 'dead' | 'error' | 'console' | 'request'
 export type Crumb = { at: number; kind: CrumbKind; title: string; detail: string; trace_id?: string }
 export type Recording = {
@@ -46,6 +48,8 @@ export function pathOf(url: string) {
   }
 }
 
+const maskingIn = (note: Record<string, string>): Masking => (note.masking === 'strict' || note.masking === 'off' ? note.masking : note.text === 'all' ? 'text' : 'fields')
+
 export function readRecording(chunks: Chunk[]): Recording {
   const byTime = <T extends { at: number }>(items: T[]) => items.sort((a, b) => a.at - b.at)
   const events = chunks.flatMap((c) => c.events).sort((a, b) => a.timestamp - b.timestamp)
@@ -55,7 +59,7 @@ export function readRecording(chunks: Chunk[]): Recording {
   const notes = (tag: string) => events.filter((e) => e.type === CUSTOM && e.data?.tag === tag).map((e) => ({ at: e.timestamp, ...e.data!.payload }) as { at: number } & Record<string, string>)
 
   const privacyNote = notes('oriel.privacy').at(-1)
-  const privacy = privacyNote ? { text: privacyNote.text === 'all' ? ('all' as const) : ('marked' as const), mask: privacyNote.mask ?? '', block: privacyNote.block ?? '', console: privacyNote.console ?? '' } : null
+  const privacy = privacyNote ? { masking: maskingIn(privacyNote), mask: privacyNote.mask ?? '', block: privacyNote.block ?? '', console: privacyNote.console ?? '' } : null
   const pages = byTime([
     ...events.filter((e) => e.type === META && e.data?.href).map((e) => ({ at: e.timestamp, href: e.data!.href! })),
     ...notes('oriel.page').map((n) => ({ at: n.at, href: n.href ?? '' })),

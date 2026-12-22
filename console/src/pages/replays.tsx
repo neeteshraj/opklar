@@ -119,7 +119,7 @@ export function ReplaysPage() {
               onRowClick={(s) => navigate({ to: '/replays/$id', params: { id: s.session_id } })}
               empty={
                 <Empty icon={<Play className="size-5" />} title="No recordings in this period">
-                  Add Oriel&apos;s replay script to your web app (Settings, Connect data, Session replay) and each visit is recorded, with every form field masked, and linked to the traces of the requests it made.
+                  Add Oriel&apos;s replay script to your web app (Settings, Connect data, Session replay) and each visit is recorded, with form fields masked unless you choose otherwise, and linked to the traces of the requests it made.
                 </Empty>
               }
             />

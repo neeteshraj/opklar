@@ -207,8 +207,8 @@ function Player({ recording, session, startAt }: { recording: Recording; session
           </span>
           <CopyButton value={page} label="page address" />
           <button type="button" onClick={() => setTab('details')} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-muted-foreground hover:bg-secondary hover:text-foreground" title="What was hidden from this recording">
-            <ShieldCheck className="size-3.5 text-ok" />
-            {privacy?.text === 'all' ? 'All text masked' : 'Form fields masked'}
+            <ShieldCheck className={cn('size-3.5', privacy?.masking === 'off' ? 'text-warn' : 'text-ok')} />
+            {MASKED_AS[privacy?.masking ?? 'fields']}
           </button>
         </div>
         <div ref={stage} className="relative h-[52vh] min-h-0 overflow-hidden bg-secondary/40 xl:h-auto xl:flex-1" />
@@ -395,7 +395,7 @@ const ConsoleTab = memo(function ConsoleTab({ lines, start, past, onSeek, off }:
   if (!lines.length)
     return (
       <Empty icon={<ScrollText className="size-5" />} title={off ? 'Console lines were not recorded' : 'Nothing in the console'}>
-        {off === 'old' ? 'This session was recorded before the script kept them. New ones have warnings and errors.' : off === 'off' ? 'The page turned them off, or masks all its text.' : 'No warnings or errors were written. To record every line, add data-console="all" to the script tag.'}
+        {off === 'old' ? 'This session was recorded before the script kept them. New ones have warnings and errors.' : off === 'off' ? 'The page turned them off, or uses strict masking.' : 'No warnings or errors were written. To record every line, add data-console="all" to the script tag.'}
       </Empty>
     )
   return (
@@ -474,6 +474,8 @@ const NetworkTab = memo(function NetworkTab({ requests, start, past, onSeek }: {
   )
 })
 
+const MASKED_AS = { strict: 'Strict masking', text: 'All text masked', fields: 'Form fields masked', off: 'Masking off' }
+
 function Details({ session, recording, total }: { session: Session; recording: Recording; total: number }) {
   const { privacy, pages, requests } = recording
   const size = recording.events.find((e) => e.type === 4)?.data
@@ -490,11 +492,16 @@ function Details({ session, recording, total }: { session: Session; recording: R
     ['Recording', `${bytes(weight)} compressed`],
     ['Session', session.session_id],
   ]
+  const masking = privacy?.masking ?? 'fields'
+  const strict = masking === 'strict'
+  const allText = strict || masking === 'text'
   const hidden: [string, boolean, ReactNode][] = [
-    ['Form fields', true, 'Always masked.'],
-    ['Page text', privacy?.text === 'all', privacy?.text === 'all' ? 'All of it is masked.' : <>Recorded as shown{privacy?.mask && <>, except in <Code>{privacy.mask}</Code></>}. To mask it all, add <Code>data-mask-text=&quot;true&quot;</Code> to the script tag; for one part, <Code>class=&quot;oriel-mask&quot;</Code>.</>],
+    ['Form fields', masking !== 'off', masking === 'off' ? 'Recorded as typed, except passwords, card numbers and the like, which never are.' : 'Everything typed or chosen is masked.'],
+    ['Page text', allText, allText ? 'All of it is masked.' : <>Recorded as shown{privacy?.mask && <>, except in <Code>{privacy.mask}</Code></>}. For one part, use <Code>class=&quot;oriel-mask&quot;</Code>.</>],
+    ['Images, media', strict, strict ? 'Left out, and shown here as striped boxes.' : 'Shown from their address, as on the page.'],
+    ['Addresses', strict, strict ? 'Kept without query strings, and with ids replaced by :id.' : 'Page and request addresses are recorded in full, with their query strings.'],
+    ['Error messages', strict, strict ? 'Only the kind of error is kept.' : 'Recorded in full.'],
     ['Chosen elements', true, <>Anything in <Code>class=&quot;oriel-block&quot;</Code>{privacy?.block && <> or <Code>{privacy.block}</Code></>} is left out, and shown here as a striped box.</>],
-    ['Addresses', false, 'Page and request addresses are recorded in full, with their query strings.'],
   ]
   return (
     <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
@@ -511,7 +518,7 @@ function Details({ session, recording, total }: { session: Session; recording: R
           <h3 className="flex items-center gap-1.5 text-[13px] font-medium">
             <ShieldCheck className="size-4 text-ok" /> What this recording hides
           </h3>
-          <p className="text-[12px] text-muted-foreground">Masking happens in the visitor&apos;s browser, before anything is sent: what is hidden never reached Oriel and cannot be shown. Changes apply to new recordings.</p>
+          <p className="text-[12px] text-muted-foreground">Masking happens in the visitor&apos;s browser, before anything is sent: what is hidden never reached Oriel and cannot be shown. Set it with <Code>data-masking</Code> on the script tag (<Code>strict</Code>, <Code>fields</Code> or <Code>off</Code>). Changes apply to new recordings.</p>
         </div>
         <ul className="grid gap-2.5">
           {hidden.map(([what, on, how]) => (

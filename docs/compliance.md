@@ -224,12 +224,15 @@ Who reads it:
 
   ClickHouse deletes older data in the background. Older data can instead move to an S3-compatible bucket
   first, and be deleted there when its time is up.
-- **Session replay:** the replay script masks every form field in the browser, before anything is sent, and
-  records nothing inside an element with class `oriel-block`; `data-mask` and `data-block` choose
-  what to mask or leave out by CSS selector. `data-mask-text="true"` masks all text too, tooltips, image
-  descriptions and labels included, for pages that show health or other personal data. Page and request
-  addresses, error messages, images and custom `data-` attributes are not masked. The player shows what each
-  recording hides. Recordings are kept 30 days, reading them is audited when reads are recorded, and erasing a
+- **Session replay:** masking happens in the visitor's browser, before anything is sent, and `data-masking` on
+  the script tag sets how much. Use `strict` for pages that show health or other personal data: all text, form
+  fields and choices, images and media, custom attributes, query strings, ids in addresses, and error messages
+  are hidden. `fields`, the default, hides form fields and choices only. `off` records what people type, except
+  passwords, card numbers and similar fields, recognised by their type, autocomplete and name; do not use it
+  where personal data is entered. Nothing inside an element with class `oriel-block` is recorded, and
+  `data-mask` and `data-block` choose more by CSS selector. Strict still records host names, words in address
+  paths, element ids and class names, clicks, and the user id given to `identify`: keep personal data out of
+  those. The player shows what each recording hides. Recordings are kept 30 days, reading them is audited when reads are recorded, and erasing a
   person erases their recordings.
 - **Masking before storage:** log pipelines run before a log is stored. They can replace pattern matches in
   the message and attributes, remove attributes, or drop the record.

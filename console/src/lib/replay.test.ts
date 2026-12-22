@@ -27,7 +27,7 @@ test('a recording becomes breadcrumbs in order: pages, clicks, frustration, erro
       ['console', 'Console error', 'boom'],
     ],
   )
-  assert.deepEqual(r.privacy, { text: 'all', mask: '', block: '.card', console: '' })
+  assert.deepEqual(r.privacy, { masking: 'text', mask: '', block: '.card', console: '' })
   assert.equal(r.lines.length, 2)
   assert.equal(r.crumbs.find((c) => c.kind === 'request')?.trace_id, 't1')
 })

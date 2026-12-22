@@ -5,12 +5,16 @@
 //           data-key="<ingest key>" data-endpoint="https://ingest.oriel.example.com" defer></script>
 //
 // Private by default: every form field is masked, and nothing marked class="oriel-block" is recorded.
-//   data-mask-text="true"   mask all text on the page as well (for pages that show health or other personal data),
-//                           with the text in tooltips, image descriptions and labels
+//   data-masking="..."      how much is hidden, for an environment variable to fill:
+//                           "strict"  all text, form fields, images and media, the details in addresses, and error
+//                                     messages (for pages that show health or other personal data)
+//                           "fields"  form fields only (the default)
+//                           "off"     nothing but passwords, card numbers and the like, and what the page marks
+//   data-mask-text="true"   the older name for data-masking="strict"
 //   data-mask="..."         a CSS selector: text inside what it matches is masked, as with class="oriel-mask"
 //   data-block="..."        a CSS selector: what it matches is not recorded, as with class="oriel-block"
 //   data-console="..."      console lines to record: "errors" (warnings and errors, the default), "all" or "false".
-//                           With data-mask-text nothing is, unless this says so: a message can hold personal data
+//                           With strict masking nothing is, unless this says so: a message can hold personal data
 //   data-propagate="..."    space-separated origins whose requests get a traceparent header (default: this page's
 //                           origin), so the backend's trace continues the one recorded here
 //   data-vitals="false"     do not send Core Web Vitals (sent by default, as $web_vital events)
@@ -18,7 +22,7 @@
 import { record } from 'rrweb'
 import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
 import { consoleLevelsOf, printable } from './console-lines.ts'
-import { maskAttributes } from './mask-attributes.ts'
+import { isSecret, MEDIA, maskEvent, maskingOf, plainError, plainUrl, stars } from './privacy.ts'
 import { startVitals } from './vitals.ts'
 
 type Request = { at: number; method: string; url: string; status: number; duration_ms: number; trace_id?: string }
@@ -26,7 +30,11 @@ type Request = { at: number; method: string; url: string; status: number; durati
 const script = document.currentScript as HTMLScriptElement | null
 const key = script?.dataset.key ?? ''
 const endpoint = (script?.dataset.endpoint ?? '').replace(/\/$/, '')
-const maskText = script?.dataset.maskText === 'true'
+const masking = maskingOf(script?.dataset.masking, script?.dataset.maskText === 'true')
+const strict = masking === 'strict'
+/** Addresses and error messages, as they may be recorded. */
+const urlOf = (url: string) => (strict ? plainUrl(url, location.href) : url)
+const errorOf = (message: string) => (strict ? plainError(message) : message.slice(0, 2000))
 let invalid = ''
 /** A selector from the tag, or none when it is not valid CSS (and then nothing is recorded: see start). */
 function selectorOf(value: string | undefined, name: string) {
@@ -41,7 +49,7 @@ function selectorOf(value: string | undefined, name: string) {
 }
 const maskSelector = selectorOf(script?.dataset.mask, 'data-mask')
 const blockSelector = selectorOf(script?.dataset.block, 'data-block')
-const consoleLevels = consoleLevelsOf(script?.dataset.console, maskText)
+const consoleLevels = consoleLevelsOf(script?.dataset.console, strict)
 const propagate = new Set((script?.dataset.propagate ?? location.origin).split(/\s+/).filter(Boolean))
 const target = `${endpoint}/v1/replay`
 /** What Oriel's own scripts send is not the page's traffic. */
@@ -92,7 +100,7 @@ async function gzip(text: string) {
 
 async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number; frustrations: Frustration[] }, from: number, to: number, leaving: boolean) {
   const { id, n } = nextChunk()
-  const body = await gzip(JSON.stringify({ session_id: id, chunk: n, started_at: from, ended_at: to, url: location.href, user_id: userId, anonymous_id: anonymousId, events: batch, ...extra }))
+  const body = await gzip(JSON.stringify({ session_id: id, chunk: n, started_at: from, ended_at: to, url: urlOf(location.href), user_id: userId, anonymous_id: anonymousId, events: batch, ...extra }))
   // Too big for one chunk: halve it (the extras go with the first half).
   if (body.length > MAX_BYTES && batch.length > 1) {
     const half = Math.ceil(batch.length / 2)
@@ -156,10 +164,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const at = Date.now()
   try {
     const res = await originalFetch(input instanceof Request ? new Request(input, { headers }) : input, { ...init, headers })
-    requests.push({ at, method, url, status: res.status, duration_ms: Date.now() - at, trace_id: trace })
+    requests.push({ at, method, url: urlOf(url), status: res.status, duration_ms: Date.now() - at, trace_id: trace })
     return res
   } catch (err) {
-    requests.push({ at, method, url, status: 0, duration_ms: Date.now() - at, trace_id: trace })
+    requests.push({ at, method, url: urlOf(url), status: 0, duration_ms: Date.now() - at, trace_id: trace })
     throw err
   }
 }
@@ -182,7 +190,7 @@ XMLHttpRequest.prototype.send = function (this: Noted, body?: Document | XMLHttp
     requestCount++
     const trace = traceFor(n.url, (h) => n.headers.get(h), (h, v) => setHeader.call(this, h, v))
     const at = Date.now()
-    this.addEventListener('loadend', () => requests.push({ at, method: n.method, url: n.url, status: this.status, duration_ms: Date.now() - at, trace_id: trace }))
+    this.addEventListener('loadend', () => requests.push({ at, method: n.method, url: urlOf(n.url), status: this.status, duration_ms: Date.now() - at, trace_id: trace }))
   }
   return sendXhr.call(this, body)
 }
@@ -221,7 +229,7 @@ let lastHref = location.href
 function moved() {
   if (location.href === lastHref) return
   lastHref = location.href
-  note('oriel.page', { href: lastHref.slice(0, 2048) })
+  note('oriel.page', { href: urlOf(lastHref).slice(0, 2048) })
 }
 for (const name of ['pushState', 'replaceState'] as const) {
   const original = history[name]
@@ -243,18 +251,20 @@ for (const level of consoleLevels) {
   }
 }
 
-addEventListener('error', (e) => errors.push({ at: Date.now(), message: String(e.message || e.error).slice(0, 2000) }))
-addEventListener('unhandledrejection', (e) => errors.push({ at: Date.now(), message: String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason).slice(0, 2000) }))
+addEventListener('error', (e) => errors.push({ at: Date.now(), message: errorOf(String(e.message || e.error)) }))
+addEventListener('unhandledrejection', (e) => errors.push({ at: Date.now(), message: errorOf(String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason)) }))
 // ---------- frustration: rage clicks and dead clicks ----------
 
 const recentClicks: Click[] = []
-const HIDDEN = ['.oriel-block, .oriel-mask, input, textarea, select', maskSelector, blockSelector].filter(Boolean).join(', ')
+/** A rich text editor is a form field too, whatever it is made of. */
+const textSelector = [masking === 'fields' && '[contenteditable]:not([contenteditable="false"])', maskSelector].filter(Boolean).join(', ')
+const HIDDEN = ['.oriel-block, .oriel-mask, input, textarea, select', textSelector, blockSelector].filter(Boolean).join(', ')
 /** The element's path and, unless text is masked or the element is private, a little of its visible text. */
 function identify(el: Element) {
   const chain: { tag: string; id?: string; classes: string[] }[] = []
   for (let e: Element | null = el; e && e !== document.body && chain.length < 4; e = e.parentElement) chain.push({ tag: e.tagName.toLowerCase(), id: e.id || undefined, classes: [...e.classList].filter((c) => /^[a-zA-Z][\w-]{0,30}$/.test(c)) })
   // Private when inside something hidden, or holding it: the text of a card includes its masked line.
-  const private_ = maskText || !!el.closest(HIDDEN) || !!el.querySelector(HIDDEN)
+  const private_ = strict || !!el.closest(HIDDEN) || !!el.querySelector(HIDDEN)
   const text = private_ ? '' : ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
   return { target: describe(chain), text }
 }
@@ -277,7 +287,7 @@ addEventListener(
     note('oriel.click', { target, text })
     recentClicks.push({ at, x: e.clientX, y: e.clientY, target })
     if (recentClicks.length > 10) recentClicks.shift()
-    if (isRage(recentClicks)) frustrations.push({ at, kind: 'rage', target, text, url: location.href })
+    if (isRage(recentClicks)) frustrations.push({ at, kind: 'rage', target, text, url: urlOf(location.href) })
     // Dead only where a click is expected to do something.
     const clickable = el.closest('a, button, select, summary, label, input, [role], [onclick]') ?? el
     const style = getComputedStyle(clickable)
@@ -286,7 +296,7 @@ addEventListener(
     const urlBefore = location.href
     setTimeout(() => {
       if (lastChange >= at || requestCount !== requestsBefore || location.href !== urlBefore) return
-      frustrations.push({ at, kind: 'dead', target, text, url: urlBefore })
+      frustrations.push({ at, kind: 'dead', target, text, url: urlOf(urlBefore) })
     }, DEAD_MS)
   },
   { capture: true },
@@ -295,13 +305,14 @@ addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void flush(true)
 })
 
-const MASKED = ['.oriel-mask', maskSelector].filter(Boolean).join(', ')
-/** Whether the text of an element is masked. One no longer on the page counts as masked: it cannot be checked. */
-function isMasked(id: number) {
-  if (maskText) return true
-  const node = record.mirror.getNode(id)
-  return !(node instanceof Element) || !!node.closest(MASKED)
+const MASKED = ['.oriel-mask', textSelector].filter(Boolean).join(', ')
+const marked = (el: Element) => !!el.closest(MASKED)
+/** By tag name, not instanceof: an element in a frame belongs to another window. */
+function elementOf(id: number) {
+  const node = record.mirror.getNode(id) as Element | null
+  return node?.tagName ? node : null
 }
+const blocked = [blockSelector, strict && MEDIA].filter(Boolean).join(', ')
 
 function start() {
   if (!key || !endpoint) {
@@ -314,20 +325,21 @@ function start() {
     return
   }
   // What was hidden, kept with the recording: the player says so to whoever watches it.
-  note('oriel.privacy', { text: maskText ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
+  note('oriel.privacy', { masking, text: strict ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
   stop = record({
     emit(event) {
       if (!recording && event.type === FULL_SNAPSHOT) begun()
-      maskAttributes(event, isMasked)
+      maskEvent(event, { masking, base: location.href, element: elementOf, marked })
       events.push(event)
       size += JSON.stringify(event).length
       if (size > FLUSH_CHARS) void flush()
     },
     maskAllInputs: true,
+    ...(masking === 'off' ? { maskInputFn: (text: string, el: HTMLElement) => (marked(el) || isSecret(el) ? stars(text) : text) } : {}),
     blockClass: 'oriel-block',
     maskTextClass: 'oriel-mask',
-    ...(maskText ? { maskTextSelector: '*' } : maskSelector ? { maskTextSelector: maskSelector } : {}),
-    ...(blockSelector ? { blockSelector } : {}),
+    ...(strict ? { maskTextSelector: '*' } : textSelector ? { maskTextSelector: textSelector } : {}),
+    ...(blocked ? { blockSelector: blocked } : {}),
     sampling: { mousemove: 50, scroll: 150, input: 'last' },
     inlineImages: false,
     recordCanvas: false,

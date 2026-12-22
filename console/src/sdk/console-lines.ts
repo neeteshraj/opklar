@@ -2,7 +2,7 @@ export type Level = 'error' | 'warn' | 'info' | 'log'
 
 /** Which console calls to record: warnings and errors by default; none on a page whose text is all masked. */
 export function consoleLevelsOf(setting: string | undefined, maskText: boolean): Level[] {
-  const value = setting ?? (maskText ? 'false' : 'errors')
+  const value = setting || (maskText ? 'false' : 'errors')
   if (value === 'all') return ['error', 'warn', 'info', 'log']
   return value === 'errors' ? ['error', 'warn'] : []
 }
