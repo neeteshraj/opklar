@@ -234,6 +234,12 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       body: JSON.stringify({ name: `Memory ${run}`, query: { source: 'metrics', metric: 'process.memory.usage', agg: 'max', where: [`service:api_${run}`] }, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold: 1 } }),
     })
     const alertId = ((await alertRes.json()) as any).id
+    const rageRes = await fetch(`${QUERY_URL}/v1/alerts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': keys.query },
+      body: JSON.stringify({ name: `Rage ${run}`, query: { source: 'replays', kind: 'rage', group_by: 'element' }, condition: { type: 'threshold', reduce: 'sum', window_minutes: 15, op: 'above', threshold: 0 } }),
+    })
+    const rageId = ((await rageRes.json()) as any).id
     let fingerprint = ''
     for (let i = 0; i < 50 && !fingerprint; i++) {
       const res = await fetch(`${QUERY_URL}/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': keys.query } })
@@ -280,6 +286,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/replays/${replayId}?at=${encodeURIComponent(new Date(Date.now() - 57_000).toISOString())}`, '.replayer-wrapper iframe'],
       ['/replays?view=frustration', 'table a[href*="/alerts?create"]'],
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
+      [`/alerts/${rageId}`, `a[href*="/replays/${replayId}?at="]`], // the replay to watch, once it fires
       ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {

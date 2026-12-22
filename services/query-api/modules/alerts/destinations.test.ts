@@ -51,6 +51,23 @@ test('Teams, Discord and Telegram get their own message shapes', () => {
   assert.equal((tg.body as any).chat_id, '-100123')
 })
 
+test('a replay to watch reaches every kind of channel', () => {
+  const replay = 'https://oriel.example/console/replays/s_1?at=2026-12-21T09%3A59%3A00.000Z'
+  const url = 'https://example.com/hook'
+  for (const ch of [
+    { type: 'webhook' as const, url },
+    { type: 'slack' as const, url },
+    { type: 'teams' as const, url },
+    { type: 'discord' as const, url },
+    { type: 'pagerduty' as const, routing_key: KEY, region: 'us' as const },
+    { type: 'opsgenie' as const, api_key: 'k', region: 'us' as const },
+    { type: 'telegram' as const, bot_token: 't', chat_id: '1' },
+  ]) {
+    assert.ok(JSON.stringify(outgoing(ch, { ...m('firing'), replay }).body).includes(replay), ch.type)
+    assert.ok(!JSON.stringify(outgoing(ch, m('firing')).body).includes('Watch a replay'), ch.type)
+  }
+})
+
 test('channel settings are checked', () => {
   assert.ok(channelSchema.safeParse({ type: 'pagerduty', routing_key: KEY }).success)
   assert.deepEqual(channelSchema.parse({ type: 'pagerduty', routing_key: KEY }), { type: 'pagerduty', routing_key: KEY, region: 'us' })

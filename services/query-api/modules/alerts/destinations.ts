@@ -12,6 +12,8 @@ export type Message = {
   breaches: Breach[]
   at: string
   link?: string
+  /** A session replay of what the alert is about. */
+  replay?: string
 }
 export type Outgoing = { url: string; headers: Record<string, string>; body: unknown }
 
@@ -22,16 +24,17 @@ const JSON_TYPE = { 'content-type': 'application/json' }
 const COLOUR = { firing: 0xe5484d, resolved: 0x30a46c, test: 0x7262ff }
 
 export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): Outgoing {
+  const links = [...(m.link ? [{ text: 'Open in Oriel', url: m.link }] : []), ...(m.replay ? [{ text: 'Watch a replay', url: m.replay }] : [])]
   switch (ch.type) {
     case 'webhook':
       return {
         url: ch.url,
         headers: JSON_TYPE,
-        body: { rule: { id: m.rule.id, name: m.rule.name }, project: m.rule.project, state: m.kind === 'resolved' ? 'ok' : 'firing', test: m.kind === 'test', severity: m.rule.severity, value: m.value, breaches: m.breaches, message: m.message, at: m.at, link: m.link },
+        body: { rule: { id: m.rule.id, name: m.rule.name }, project: m.rule.project, state: m.kind === 'resolved' ? 'ok' : 'firing', test: m.kind === 'test', severity: m.rule.severity, value: m.value, breaches: m.breaches, message: m.message, at: m.at, link: m.link, replay: m.replay },
       }
     case 'slack': {
       const icon = m.kind === 'test' ? ':test_tube:' : m.kind === 'firing' ? ':red_circle:' : ':large_green_circle:'
-      return { url: ch.url, headers: JSON_TYPE, body: { text: `${icon} *${m.headline}*\n${m.message}${m.link ? `\n<${m.link}|Open in Oriel>` : ''}` } }
+      return { url: ch.url, headers: JSON_TYPE, body: { text: `${icon} *${m.headline}*\n${m.message}${m.link ? `\n<${m.link}|Open in Oriel>` : ''}${m.replay ? `\n<${m.replay}|Watch a replay>` : ''}` } }
     }
     case 'pagerduty': {
       const url = `https://events.${ch.region === 'eu' ? 'eu.' : ''}pagerduty.com/v2/enqueue`
@@ -51,7 +54,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
             component: m.rule.name,
             custom_details: { message: m.message, value: m.value, breaches: m.breaches.slice(0, 20) },
           },
-          ...(m.link ? { links: [{ href: m.link, text: 'Open in Oriel' }] } : {}),
+          ...(links.length ? { links: links.map((l) => ({ href: l.url, text: l.text })) } : {}),
           client: 'Oriel',
           ...(m.link ? { client_url: m.link } : {}),
         },
@@ -69,7 +72,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
         body: {
           message: m.headline.slice(0, 130),
           alias,
-          description: `${m.message}${m.link ? `\n\nOpen in Oriel: ${m.link}` : ''}`.slice(0, 15000),
+          description: `${m.message}${m.link ? `\n\nOpen in Oriel: ${m.link}` : ''}${m.replay ? `\nWatch a replay: ${m.replay}` : ''}`.slice(0, 15000),
           priority,
           source: 'Oriel',
           tags: ['oriel', ...(m.rule.severity ? [m.rule.severity] : [])],
@@ -94,7 +97,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
                   { type: 'TextBlock', text: m.headline, weight: 'Bolder', size: 'Medium', wrap: true, color: m.kind === 'firing' ? 'Attention' : m.kind === 'resolved' ? 'Good' : 'Accent' },
                   { type: 'TextBlock', text: m.message, wrap: true },
                 ],
-                ...(m.link ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Oriel', url: m.link }] } : {}),
+                ...(links.length ? { actions: links.map((l) => ({ type: 'Action.OpenUrl', title: l.text, url: l.url })) } : {}),
               },
             },
           ],
@@ -108,7 +111,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
           username: 'Oriel',
           // Plain text only: no one gets pinged by a metric label that happens to say @everyone.
           allowed_mentions: { parse: [] },
-          embeds: [{ title: m.headline.slice(0, 256), description: m.message.slice(0, 4000), color: COLOUR[m.kind], timestamp: m.at, ...(m.link ? { url: m.link } : {}) }],
+          embeds: [{ title: m.headline.slice(0, 256), description: `${m.message.slice(0, 3000)}${m.replay ? `\n[Watch a replay](${m.replay})` : ''}`, color: COLOUR[m.kind], timestamp: m.at, ...(m.link ? { url: m.link } : {}) }],
         },
       }
     case 'telegram':
@@ -116,7 +119,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
         url: `https://api.telegram.org/bot${ch.bot_token}/sendMessage`,
         headers: JSON_TYPE,
         // Plain text: alert messages are not escaped for Telegram's markup.
-        body: { chat_id: ch.chat_id, text: `${m.headline}\n${m.message}${m.link ? `\n${m.link}` : ''}`.slice(0, 4096), disable_web_page_preview: true },
+        body: { chat_id: ch.chat_id, text: `${m.headline}\n${m.message}${m.link ? `\n${m.link}` : ''}${m.replay ? `\nWatch a replay: ${m.replay}` : ''}`.slice(0, 4096), disable_web_page_preview: true },
       }
   }
 }

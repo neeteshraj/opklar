@@ -1275,5 +1275,22 @@ test('rage and dead clicks from replays: counted, by sessions, filtered, and wat
   const firing = await preview(2)
   assert.deepEqual([firing.state, firing.value], ['firing', 3], JSON.stringify(firing))
   assert.match(firing.message, /^rage clicks on button#pay at \/cart-/)
+  // The latest such click: the session to watch, and when.
+  assert.deepEqual(firing.breaches[0].replay, { session_id: `clicks_${run}_1`, at: new Date(at + 61_000).toISOString().replace('Z', '000Z') })
   assert.equal((await preview(3)).state, 'ok')
+
+  // The notification links to it.
+  const inbox = `rage-${run}@example.com`
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${QUERY_URL}${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return res.status === 204 ? null : ((await res.json()) as any)
+  }
+  const rule = await send('POST', '/v1/alerts', { name: `Rage ${run}`, enabled: false, query: { source: 'replays', kind: 'rage', page, group_by: 'kind' }, condition: { type: 'threshold', reduce: 'sum', window_minutes: 15, op: 'above', threshold: 0 }, channels: [{ type: 'email', to: [inbox] }] })
+  assert.deepEqual((await send('POST', `/v1/alerts/${rule.id}/test`)).channels, [{ type: 'email', ok: true }])
+  await eventually(async () => {
+    const { messages } = (await (await fetch(`${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:${inbox}`)}`)).json()) as any
+    const mail = (await (await fetch(`${MAIL_URL}/api/v1/message/${messages[0].ID}`)).json()) as any
+    assert.ok(mail.Text.includes(`${QUERY_URL}/console/replays/clicks_${run}_1?at=`), mail.Text)
+  })
+  await send('DELETE', `/v1/alerts/${rule.id}`)
 })

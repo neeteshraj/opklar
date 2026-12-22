@@ -68,7 +68,8 @@ export type Rule = RuleSpec & {
   path?: string
   words?: { firing: string; resolved: string }
 }
-export type Breach = { labels: Record<string, string>; value: number; expected?: number }
+/** replay: for rage and dead clicks, the latest one's session and moment. */
+export type Breach = { labels: Record<string, string>; value: number; expected?: number; replay?: { session_id: string; at: string } }
 /** What an evaluation found. */
 export type Result = { state: 'firing' | 'ok' | 'nodata'; value: number | null; breaches: Breach[]; message: string }
 /** A rule's current state: the last result, since when it has held, and when it was checked. */

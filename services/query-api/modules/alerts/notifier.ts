@@ -19,15 +19,15 @@ export type Delivery = { type: Channel['type']; ok: boolean; status?: number; er
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /** A plain-text email, and the same as simple HTML that mail clients render without remote content. */
-export function emailBody(headline: string, state: Pick<State, 'state' | 'message' | 'breaches' | 'evaluated_at'>, link?: string) {
+export function emailBody(headline: string, state: Pick<State, 'state' | 'message' | 'breaches' | 'evaluated_at'>, link?: string, replay?: string) {
   const rows = state.breaches.slice(0, 20).map((b) => [Object.entries(b.labels).map(([k, v]) => `${k}=${v}`).join(', ') || 'all', String(b.value)])
-  const text = [headline, '', state.message, ...(rows.length ? ['', ...rows.map(([l, v]) => `  ${l}: ${v}`)] : []), '', `Checked at ${state.evaluated_at}`, ...(link ? [link] : [])].join('\n')
+  const text = [headline, '', state.message, ...(rows.length ? ['', ...rows.map(([l, v]) => `  ${l}: ${v}`)] : []), '', `Checked at ${state.evaluated_at}`, ...(link ? [link] : []), ...(replay ? [`Watch a replay: ${replay}`] : [])].join('\n')
   const color = state.state === 'firing' ? '#d03a52' : '#1f9d63'
   const html = `<div style="font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#1c1d21;max-width:560px">
 <p style="margin:0 0 4px;font-weight:600;color:${color}">${esc(headline)}</p>
 <p style="margin:0 0 12px">${esc(state.message)}</p>
 ${rows.length ? `<table style="border-collapse:collapse;font:13px ui-monospace,Menlo,monospace">${rows.map(([l, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#5b5f6b">${esc(l!)}</td><td style="padding:2px 0">${esc(v!)}</td></tr>`).join('')}</table>` : ''}
-<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Oriel</a>` : ''}</p>
+<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Oriel</a>` : ''}${replay ? ` · <a href="${esc(replay)}" style="color:#4e74f8">Watch a replay</a>` : ''}</p>
 </div>`
   return { text, html }
 }
@@ -86,12 +86,15 @@ export class Notifier {
   // followed and responses are never shown; put an egress proxy in front if that is not acceptable.
   private async deliver(ch: Channel, rule: Rule, state: State, test: boolean, note = ''): Promise<{ ok: boolean; status?: number }> {
     const link = this.publicUrl ? `${this.publicUrl}/console${rule.path ?? `/alerts/${rule.id}`}` : undefined
+    // Of the series that breached most: breaches come worst first.
+    const watch = state.breaches.find((b) => b.replay)?.replay
+    const replay = this.publicUrl && watch ? `${this.publicUrl}/console/replays/${encodeURIComponent(watch.session_id)}?at=${encodeURIComponent(watch.at)}` : undefined
     const base = test ? `Test notification for ${rule.name}` : state.state === 'firing' ? `${rule.name} ${rule.words?.firing ?? 'is firing'}` : `${rule.name} ${rule.words?.resolved ?? 'resolved'}`
     const headline = `${note ? `${note}: ` : ''}${base}${rule.severity && !test && state.state === 'firing' ? ` (${rule.severity})` : ''}`
     if (ch.type === 'email') {
       if (!this.mailer) throw new Error('email is not set up on this server (SMTP_URL)')
       const tag = test ? 'Test' : note || (state.state === 'firing' ? `Firing${rule.severity ? ` · ${rule.severity}` : ''}` : 'Resolved')
-      await this.mailer.sendMail({ from: this.from, to: ch.to, subject: `[${tag}] ${rule.name}`, ...emailBody(headline, state, link) })
+      await this.mailer.sendMail({ from: this.from, to: ch.to, subject: `[${tag}] ${rule.name}`, ...emailBody(headline, state, link, replay) })
       return { ok: true }
     }
     const kind = test ? 'test' : state.state === 'firing' ? 'firing' : 'resolved'
@@ -104,6 +107,7 @@ export class Notifier {
         breaches: state.breaches,
         at: state.evaluated_at,
         link,
+        replay,
     })
     const res = await fetch(r.url, {
       method: 'POST',

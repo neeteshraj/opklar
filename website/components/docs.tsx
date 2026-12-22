@@ -827,7 +827,7 @@ curl -X POST ${CONSOLE}/v1/deployments \
         </ul>
         <p>The Frustration view ranks the elements people fight with most, by page, each with a replay opened a second before the click.</p>
         <p>
-          They are also a source for alert rules and dashboard panels, named <strong>Replays</strong>: how many rage clicks, dead clicks or both, or how many sessions had one, on every page or one, on every element or one, together, by kind, by page or by element. For example, alert when a page gets more than five rage clicks in 15 minutes. In the Frustration view, <strong>Alert me</strong> starts a rule for that element. A session counts once, at its first such click in the period.
+          They are also a source for alert rules and dashboard panels, named <strong>Replays</strong>: how many rage clicks, dead clicks or both, or how many sessions had one, on every page or one, on every element or one, together, by kind, by page or by element. For example, alert when a page gets more than five rage clicks in 15 minutes. In the Frustration view, <strong>Alert me</strong> starts a rule for that element. When it fires, the notification links to a replay, opened just before the latest click, and the rule&apos;s page has one to watch for each page, element or kind that breached. A session counts once, at its first such click in the period.
         </p>
         <p>
           Recordings are kept 30 days. Erasing a person (Product, People) erases their recordings with the rest of their data. Set up: <Link href="/docs/browser#replay">Web apps</Link>.

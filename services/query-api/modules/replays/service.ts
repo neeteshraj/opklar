@@ -10,6 +10,8 @@ const MAX_SESSION_BYTES = 60 * 1024 * 1024
 const STEPS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400]
 const MAX_SERIES = 20
 const KIND: Record<string, string> = { rage: 'Rage clicks', dead: 'Dead clicks' }
+/** A series' label as people see it. */
+const shown = (q: ReplaysQuery, label: string) => (q.group_by === 'kind' ? (KIND[label] ?? label) : label)
 
 @Service(ReplayRepository, PeopleRepository)
 export class ReplayService extends BaseService<ReplayRepository> {
@@ -53,7 +55,7 @@ export class ReplayService extends BaseService<ReplayRepository> {
     const s = step ?? STEPS.find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
     const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
     for (const r of await this.repo.series(project, q, w, s)) {
-      const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: q.group_by === 'kind' ? (KIND[r.label] ?? r.label) : r.label } : {}, points: [], total: 0 }
+      const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: shown(q, r.label) } : {}, points: [], total: 0 }
       one.points.push([Number(r.bucket), Number(r.n)])
       one.total += Number(r.n)
       series.set(r.label, one)
@@ -67,6 +69,11 @@ export class ReplayService extends BaseService<ReplayRepository> {
       truncated: sorted.length > MAX_SERIES,
       series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
     }
+  }
+
+  /** The latest click behind each series, by its label ('' when there is one series): which replay to watch, and when. */
+  async latest(project: string, q: ReplaysQuery, w: Window) {
+    return new Map((await this.repo.latest(project, q, w)).map((r) => [shown(q, r.label), { session_id: r.session_id, at: r.at }]))
   }
 
   async byTrace(project: string, trace: string) {

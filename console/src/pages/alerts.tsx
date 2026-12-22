@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellOff, BellRing, Check, MoreHorizontal, Pencil, Plus, Power, Send, Trash2, X } from '@/components/icons'
+import { ArrowLeft, BellOff, BellRing, Check, MoreHorizontal, Pencil, Play, Plus, Power, Send, Trash2, X } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
@@ -331,13 +331,26 @@ export function AlertPage() {
                 { key: 'series', header: 'Series', cell: (b) => <span className="num">{Object.entries(b.labels).map(([k, v]) => `${k}=${v}`).join(', ') || 'all'}</span> },
                 { key: 'value', header: 'Value', align: 'right', cell: (b) => <span className="text-error">{format(b.value)}</span>, sort: (b) => b.value },
                 ...(r.condition.type === 'anomaly' ? [{ key: 'normal', header: 'Normal', align: 'right' as const, cell: (b: AlertState['breaches'][number]) => format(b.expected) }] : []),
+                ...(r.state.breaches.some((b) => b.replay)
+                  ? [{
+                      key: 'watch',
+                      header: '',
+                      width: '90px',
+                      cell: (b: AlertState['breaches'][number]) => b.replay && (
+                        <Link to="/replays/$id" params={{ id: b.replay.session_id }} search={{ at: b.replay.at }} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground">
+                          <Play className="size-3" /> Watch
+                        </Link>
+                      ),
+                    }]
+                  : []),
               ]}
             />
           </Panel>
         )}
         {(() => {
           const incident = incidentOf(r)
-          if (!incident) return null
+          // Who was affected is told from failed requests, which rage and dead clicks are not: their replays tell it.
+          if (!incident || r.query.source === 'replays') return null
           const q = r.query as { service?: string[]; fingerprint?: string; source: string }
           const services = q.service?.length ? q.service : [...new Set((r.state?.breaches ?? []).map((b) => b.labels.service).filter((s): s is string => !!s))]
           return (

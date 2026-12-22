@@ -191,6 +191,14 @@ export class AlertService extends BaseService<AlertRepository> {
     const worst = c.type === 'threshold' && c.op === 'below' ? breaches.at(-1) : breaches[0]
     if (!seen) return { state: 'nodata', value: null, breaches, message: `No data for ${what} in the last ${c.window_minutes}m` }
     if (!breaches.length) return { state: 'ok', value: null, breaches, message: `${what} is not ${rule}` }
+    if (r.query.source === 'replays') {
+      // What to watch is a help, not the alert: without it the rule still fires.
+      const latest = await this.replays.latest(project, r.query, { from: windowFrom, to: now }).catch((err: Error) => {
+        log.warn({ err: err.message }, 'no replay found for an alert')
+        return new Map<string, Breach['replay']>()
+      })
+      for (const b of breaches) b.replay = latest.get(Object.values(b.labels)[0] ?? '')
+    }
     const list = breaches.slice(0, 5).map((b) => `${labelText(b.labels)} ${u(b.value)}${b.expected === undefined ? '' : ` (normal ${u(b.expected)})`}`).join(', ')
     return { state: 'firing', value: worst!.value, breaches: breaches.slice(0, 50), message: `${what} ${rule}: ${list}${breaches.length > 5 ? ` and ${breaches.length - 5} more` : ''}` }
   }
