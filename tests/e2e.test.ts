@@ -1238,3 +1238,42 @@ test('on-call calendar: a feed anyone with its address can read, until a new add
   assert.equal(await listed(), false)
   await call('DELETE', `/v1/oncall/schedules/${schedule.id}`)
 })
+
+test('rage and dead clicks from replays: counted, by sessions, filtered, and watched by an alert rule', async () => {
+  const at = Math.floor(Date.now() / 60_000) * 60_000 - 180_000
+  const page = `/cart-${run}`
+  const click = (kind: string, target: string, dt: number, path = page) => ({ at: at + dt, kind, target, text: 'Pay', url: `https://shop.test${path}?x=1` })
+  const record = async (n: number, chunk: number, frustrations: object[]) => {
+    const body = { session_id: `clicks_${run}_${n}`, chunk, started_at: at + chunk * 60_000, ended_at: at + chunk * 60_000 + 5000, url: `https://shop.test${page}`, anonymous_id: `clicks_${run}_${n}`, clicks: 3, frustrations, errors: [], requests: [], events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    assert.ok(res.ok, `the recording was refused: ${res.status}`)
+  }
+  // One session clicks in two different minutes, on two elements; another once, and once on another page.
+  await record(1, 0, [click('rage', 'button#pay', 1000), click('dead', 'a.help', 2000)])
+  await record(1, 1, [click('rage', 'button#pay', 61_000)])
+  await record(2, 0, [click('rage', 'button#pay', 3000), click('dead', 'a.home', 4000, `/other-${run}`)])
+  const totals = async (params: string) => {
+    const r = await read(`/v1/replays/series?range=15m&page=${encodeURIComponent(page)}&${params}`)
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    return Object.fromEntries(r.body.series.map((s: any) => [Object.values(s.labels)[0] ?? 'all', s.points.reduce((n: number, [, v]: [number, number]) => n + v, 0)]))
+  }
+  await eventually(async () => assert.deepEqual(await totals(''), { all: 4 }))
+  assert.deepEqual(await totals('group_by=kind'), { 'Rage clicks': 3, 'Dead clicks': 1 })
+  assert.deepEqual(await totals('group_by=element'), { 'button#pay': 3, 'a.help': 1 })
+  assert.deepEqual(await totals('group_by=page'), { [page]: 4 })
+  assert.deepEqual(await totals('kind=dead'), { all: 1 })
+  // The session that clicked in two minutes counts once.
+  assert.deepEqual(await totals('measure=sessions'), { all: 2 })
+  assert.deepEqual(await totals('measure=sessions&group_by=element'), { 'button#pay': 2, 'a.help': 1 })
+  assert.equal((await read('/v1/replays/series?kind=angry')).status, 400)
+
+  const preview = async (threshold: number) => {
+    const rule = { name: 'Rage', query: { source: 'replays', measure: 'clicks', kind: 'rage', page, element: 'button#pay' }, condition: { type: 'threshold', reduce: 'sum', window_minutes: 15, op: 'above', threshold } }
+    const res = await fetch(`${QUERY_URL}/v1/alerts/preview`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' }, body: JSON.stringify(rule) })
+    return (await res.json()) as any
+  }
+  const firing = await preview(2)
+  assert.deepEqual([firing.state, firing.value], ['firing', 3], JSON.stringify(firing))
+  assert.match(firing.message, /^rage clicks on button#pay at \/cart-/)
+  assert.equal((await preview(3)).state, 'ok')
+})

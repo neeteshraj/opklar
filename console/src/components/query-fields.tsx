@@ -14,6 +14,7 @@ import {
   type VitalsPanelQuery,
   type UptimePanelQuery,
   type ProfilesPanelQuery,
+  type ReplaysPanelQuery,
   type LogFacets,
   type LogPanelQuery,
   type MetricInfo,
@@ -35,6 +36,7 @@ export const SOURCES: { value: PanelQuery['source']; label: string }[] = [
   { value: 'vitals', label: 'Web vitals' },
   { value: 'profiles', label: 'Profiles' },
   { value: 'uptime', label: 'Uptime' },
+  { value: 'replays', label: 'Replays' },
 ]
 /** What a panel starts with when its source is picked. */
 export const START: Record<PanelQuery['source'], PanelQuery> = {
@@ -45,6 +47,7 @@ export const START: Record<PanelQuery['source'], PanelQuery> = {
   vitals: { source: 'vitals', metric: 'LCP', stat: 'p75' },
   profiles: { source: 'profiles', service: '', type: 'cpu', measure: 'total_share' },
   uptime: { source: 'uptime', measure: 'duration_ms', stat: 'p95', group_by: 'check' },
+  replays: { source: 'replays', measure: 'clicks', group_by: 'kind' },
 }
 
 /** Whether a query is complete enough to run: a metric needs its name and aggregation. */
@@ -69,6 +72,7 @@ export function QueryEditor({
       {query.source === 'vitals' && <VitalsFields query={query} range={range} onChange={onChange} />}
       {query.source === 'profiles' && <ProfileFields query={query} range={range} onChange={onChange} />}
       {query.source === 'uptime' && <UptimeFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'replays' && <ReplaysFields query={query} range={range} onChange={onChange} />}
     </>
   )
 }
@@ -303,8 +307,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 function VitalsFields({ query: q, range, onChange }: FieldsProps<VitalsPanelQuery>) {
   // The pages that report, to pick from.
   const pages = useApi<{ pages: { page: string }[] }>('/v1/web-vitals', { from: iso(range.from), to: iso(range.to) })
-  const [page, setPage] = useState(q.page ?? '')
-  const id = useId()
   return (
     <>
       <div className="flex flex-wrap items-end gap-2">
@@ -322,21 +324,7 @@ function VitalsFields({ query: q, range, onChange }: FieldsProps<VitalsPanelQuer
         />
       </div>
       <div className="flex flex-wrap items-end gap-2">
-        <Input
-          value={page}
-          list={id}
-          onChange={(e) => setPage(e.target.value)}
-          onBlur={() => onChange({ ...q, page: page.trim() || undefined })}
-          onKeyDown={(e) => e.key === 'Enter' && onChange({ ...q, page: page.trim() || undefined })}
-          placeholder="Every page, or one: /checkout"
-          aria-label="Page"
-          className="num h-8 w-56 rounded-md text-[12px]"
-        />
-        <datalist id={id}>
-          {(pages.data?.pages ?? []).map((p) => (
-            <option key={p.page} value={p.page} />
-          ))}
-        </datalist>
+        <Suggested label="Page" placeholder="Every page, or one: /checkout" value={q.page} options={(pages.data?.pages ?? []).map((p) => p.page)} onCommit={(page) => onChange({ ...q, page })} />
         <Segmented
           label="Device"
           value={q.device ?? ''}
@@ -420,6 +408,68 @@ function ProfileFields({ query: q, range, onChange }: FieldsProps<ProfilesPanelQ
 }
 
 /** Which uptime checks, how long they took or how often they failed, or a browser check's vitals. */
+function ReplaysFields({ query: q, range, onChange }: FieldsProps<ReplaysPanelQuery>) {
+  // What people clicked in vain or in anger in this period, to pick from.
+  const elements = useApi<{ elements: { target: string; path: string }[] }>('/v1/replays/frustration', { from: iso(range.from), to: iso(range.to) }).data?.elements ?? []
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented
+          label="Clicks"
+          value={q.kind ?? ''}
+          onChange={(kind) => onChange({ ...q, kind: orNone(kind) })}
+          options={[
+            { value: '', label: 'Rage and dead' },
+            { value: 'rage', label: 'Rage clicks' },
+            { value: 'dead', label: 'Dead clicks' },
+          ]}
+        />
+        <Segmented
+          label="Measure"
+          value={q.measure ?? 'clicks'}
+          onChange={(measure) => onChange({ ...q, measure })}
+          options={[
+            { value: 'clicks', label: 'How many' },
+            { value: 'sessions', label: 'Sessions affected' },
+          ]}
+        />
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Suggested label="Page" placeholder="Every page, or one: /checkout" value={q.page} options={elements.map((e) => e.path || '/')} onCommit={(page) => onChange({ ...q, page })} />
+        <Suggested label="Element" placeholder="Every element, or one: button#pay" value={q.element} options={elements.map((e) => e.target)} onCommit={(element) => onChange({ ...q, element })} />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'kind', label: 'By kind' },
+            { value: 'page', label: 'By page' },
+            { value: 'element', label: 'By element' },
+          ]}
+        />
+      </div>
+    </>
+  )
+}
+
+/** Free text with suggestions, taken on Enter or on leaving the field; empty means any. */
+function Suggested({ label, placeholder, value, options, onCommit }: { label: string; placeholder: string; value?: string; options: string[]; onCommit: (v: string | undefined) => void }) {
+  const [text, setText] = useState(value ?? '')
+  const id = useId()
+  const commit = () => onCommit(text.trim() || undefined)
+  return (
+    <>
+      <Input value={text} list={id} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} placeholder={placeholder} aria-label={label} className="num h-8 w-60 rounded-md text-[12px]" />
+      <datalist id={id}>
+        {[...new Set(options)].map((o) => (
+          <option key={o} value={o} />
+        ))}
+      </datalist>
+    </>
+  )
+}
+
 function UptimeFields({ query: q, onChange }: FieldsProps<UptimePanelQuery>) {
   const checks = useApi<{ checks: { id: string; name: string; tags?: string[] }[] }>('/v1/uptime').data?.checks ?? []
   const tags = [...new Set(checks.flatMap((c) => c.tags ?? []))].sort()

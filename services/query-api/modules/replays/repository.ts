@@ -2,6 +2,7 @@
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
+import type { ReplaysQuery } from '../dashboards/schema.ts'
 import { Repository } from '../../../shared/di.ts'
 
 const ISO = (c: string) => `formatDateTime(${c}, '%FT%T.%fZ', 'UTC')`
@@ -70,6 +71,29 @@ export class ReplayRepository extends BaseRepository {
        GROUP BY kind, target, path
        ORDER BY n DESC LIMIT 100`,
       { project, from: w.from, to: w.to },
+    )
+  }
+
+  /** Rage and dead clicks per bucket, or the sessions that had one, each at its first click in the window. */
+  series(project: string, q: ReplaysQuery, w: Window, step: number) {
+    const page = `if(path(f_url) = '', '/', path(f_url))`
+    const label = { page, element: 'f_target', kind: 'f_kind', none: `''` }[q.group_by ?? 'none']
+    const at = q.measure === 'sessions' ? 'min(f_at)' : 'f_at'
+    return this.rows<{ bucket: number; label: string; n: number }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(click_at, toIntervalSecond({step:UInt32}))) AS bucket, series_label AS label, count() AS n
+       FROM (
+         SELECT ${at} AS click_at, ${label} AS series_label
+         FROM replay_chunks FINAL
+         ARRAY JOIN frust_kind AS f_kind, frust_target AS f_target, frust_url AS f_url, frust_at AS f_at
+         -- A chunk holds a few seconds: an hour either side of the window finds every click in it.
+         WHERE project_id = {project:String}
+           AND started_at >= fromUnixTimestamp64Milli({from:Int64}) - INTERVAL 1 HOUR AND started_at < fromUnixTimestamp64Milli({to:Int64}) + INTERVAL 1 HOUR
+           AND f_at >= fromUnixTimestamp64Milli({from:Int64}) AND f_at < fromUnixTimestamp64Milli({to:Int64})
+           AND ({kind:String} = '' OR f_kind = {kind:String}) AND ({page:String} = '' OR ${page} = {page:String}) AND ({element:String} = '' OR f_target = {element:String})
+         ${q.measure === 'sessions' ? 'GROUP BY session_id, series_label' : ''}
+       )
+       GROUP BY bucket, label ORDER BY bucket`,
+      { project, from: w.from, to: w.to, step, kind: q.kind ?? '', page: q.page ?? '', element: q.element ?? '' },
     )
   }
 

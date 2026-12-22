@@ -68,6 +68,20 @@ export const uptimeQuerySchema = z.object({
   group_by: z.enum(['check', 'location']).optional(),
 })
 /**
+ * Rage clicks and dead clicks from session replays: how many, or how many sessions had one (each counted once, at
+ * its first in the period). Of one page or element, or all.
+ */
+export const replaysQuerySchema = z.object({
+  source: z.literal('replays'),
+  measure: z.enum(['clicks', 'sessions']).default('clicks'),
+  /** Both kinds when left out. */
+  kind: z.enum(['rage', 'dead']).optional(),
+  page: z.string().max(2048).optional(),
+  /** The element's selector, as the Frustration view shows it. */
+  element: z.string().max(300).optional(),
+  group_by: z.enum(['page', 'element', 'kind']).optional(),
+})
+/**
  * Continuous profiles: one function's share of a service's profile (CPU, allocations...), with what it calls
  * (total_share) or on its own (self_share); or the amount itself (value), of the function or the whole service.
  */
@@ -78,7 +92,7 @@ export const profilesQuerySchema = z.object({
   function: z.string().min(1).max(1024).optional(),
   measure: z.enum(['total_share', 'self_share', 'value']).default('total_share'),
 })
-export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema, vitalsQuerySchema, profilesQuerySchema, uptimeQuerySchema])
+export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema, vitalsQuerySchema, profilesQuerySchema, uptimeQuerySchema, replaysQuerySchema])
 export const panelSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   title: z.string().max(200),
@@ -113,4 +127,5 @@ export type Panel = z.infer<typeof panelSchema>
 export type PanelQuery = z.infer<typeof panelQuerySchema>
 export type VitalsQuery = z.infer<typeof vitalsQuerySchema>
 export type UptimeQuery = z.infer<typeof uptimeQuerySchema>
+export type ReplaysQuery = z.infer<typeof replaysQuerySchema>
 export type ProfilesQuery = z.infer<typeof profilesQuerySchema>

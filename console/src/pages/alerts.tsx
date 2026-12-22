@@ -58,6 +58,7 @@ function formatOf(q: PanelQuery, metricUnit?: string) {
   if (q.source === 'exceptions') return metricFormat(q.measure === 'rate' ? '{exception}/s' : '{exception}', q.measure)
   if (q.source === 'vitals') return metricFormat(q.stat === 'poor_share' || q.metric === 'CLS' ? '1' : 'ms', q.stat ?? 'p75')
   if (q.source === 'uptime') return metricFormat(q.measure === 'failed_share' || q.measure === 'cls' ? '1' : 'ms', q.stat ?? 'avg')
+  if (q.source === 'replays') return metricFormat('', 'count')
   if (q.source === 'profiles') return metricFormat(q.function && q.measure !== 'value' ? '1' : /space|bytes/.test(q.type ?? '') ? 'By' : '', '')
   return metricFormat(q.measure === 'rate' ? '{log}/s' : '{log}', q.measure)
 }
@@ -414,6 +415,7 @@ const ALERT_START: Record<PanelQuery['source'], PanelQuery> = {
   traces: { source: 'traces', measure: 'p95', group_by: 'service' },
   logs: { source: 'logs', measure: 'count', level: ['error'] },
   exceptions: { source: 'exceptions', measure: 'count', origin: true },
+  replays: { source: 'replays', measure: 'clicks', kind: 'rage' },
 }
 function draftFrom(s: { query?: PanelQuery; name?: string; deploy?: boolean; metric?: string; agg?: string; group_by?: string[]; where?: string[] }): Draft {
   const query: PanelQuery = s.query ?? { source: 'metrics', metric: s.metric ?? '', agg: s.agg, group_by: s.group_by, where: s.where }
@@ -428,6 +430,8 @@ function startCondition(q: PanelQuery, window_minutes = 5): AlertCondition {
   if (q.source === 'exceptions') return q.fingerprint ? { ...THRESHOLD, window_minutes, reduce: 'sum', threshold: 0 } : { type: 'new', window_minutes }
   // A function's share: a quarter of the whole, held for ten minutes, is a start most services want to hear about.
   if (q.source === 'profiles' && q.function && q.measure !== 'value') return { ...THRESHOLD, window_minutes: 10, reduce: 'avg', threshold: 0.25 }
+  // Few and far between next to requests: five in a quarter of an hour is worth a look.
+  if (q.source === 'replays') return { ...THRESHOLD, window_minutes: 15, reduce: 'sum', threshold: 5 }
   return { ...THRESHOLD, window_minutes, reduce: q.source === 'logs' && q.measure === 'count' ? 'sum' : 'avg' }
 }
 
@@ -440,7 +444,7 @@ function thresholdUnit(q: PanelQuery, metricUnit: string | undefined, reduce?: s
   if (q.source === 'vitals') return q.stat === 'poor_share' ? 'a fraction of visits: 0.25 is 25%' : q.metric === 'CLS' ? 'a score: 0.1 is good' : 'ms'
   if (q.source === 'uptime') return q.measure === 'failed_share' ? 'a fraction of checks: 0.1 is 10%' : q.measure === 'cls' ? 'a score: 0.1 is good' : 'ms'
   if (q.measure === 'rate') return 'per second'
-  const what = q.source === 'logs' ? 'logs' : 'exceptions'
+  const what = q.source === 'logs' ? 'logs' : q.source === 'replays' ? (q.measure === 'sessions' ? 'sessions' : 'clicks') : 'exceptions'
   return reduce === 'sum' ? `${what} in the window` : `${what} per bucket`
 }
 
@@ -496,7 +500,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{id ? 'Edit alert rule' : 'New alert rule'}</DialogTitle>
-          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals, profiles or uptime results. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
+          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals, profiles, uptime results, or rage and dead clicks. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name">

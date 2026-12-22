@@ -12,7 +12,7 @@ function setup(email = false) {
     save: async (_p: string, id: string, spec: { name: string }) => void saved.push({ id, spec }),
   }
   const notifier = { email }
-  const service = new AlertService(repo as never, {} as never, {} as never, {} as never, {} as never, notifier as never, {} as never, {} as never, {} as never, {} as never)
+  const service = new AlertService(repo as never, {} as never, {} as never, {} as never, {} as never, notifier as never, {} as never, {} as never, {} as never, {} as never, {} as never)
   return { service, saved }
 }
 

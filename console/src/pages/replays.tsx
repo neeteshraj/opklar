@@ -1,15 +1,17 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
-import { Play } from '@/components/icons'
+import { BellRing, Play } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Switch } from '@/components/kit'
+import { AddToDashboard } from '@/components/add-to-dashboard'
 import { Input } from '@/components/ui/input'
 import { useApi } from '@/lib/api'
 import { Avatar, browserOf, mmss } from '@/components/replay-kit'
 import { ago, clock } from '@/lib/format'
 import { activity, pathOf } from '@/lib/replay'
+import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -167,6 +169,7 @@ function MostFought({ kind, from, to, onAll }: { kind: 'rage' | 'dead'; from: nu
 /** The elements people fought with: rage clicks and dead clicks, most first, each with a replay to watch. */
 function FrustrationView({ from, to }: { from: number; to: number }) {
   const { data, error, isLoading } = useApi<{ elements: FrustratedElement[] }>('/v1/replays/frustration', { from: iso(from), to: iso(to) })
+  const canAlert = useCan('alerts:write')
   const columns: Column<FrustratedElement>[] = [
     {
       key: 'kind',
@@ -199,11 +202,31 @@ function FrustrationView({ from, to }: { from: number; to: number }) {
       ),
       width: '90px',
     },
+    ...(canAlert
+      ? [{
+          key: 'alert',
+          header: '',
+          cell: (e: FrustratedElement) => (
+            <Link
+              to="/alerts"
+              search={{ create: true, name: `${e.kind === 'rage' ? 'Rage' : 'Dead'} clicks on ${e.text || e.target}`, query: { source: 'replays', measure: 'clicks', kind: e.kind, element: e.target, page: e.path || '/' } }}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+            >
+              <BellRing className="size-3" /> Alert me
+            </Link>
+          ),
+          width: '100px',
+        }]
+      : []),
   ]
   return (
     <>
       <ErrorBox error={error} />
-      <Panel bodyClassName="p-0">
+      <Panel
+        title="Elements"
+        actions={<AddToDashboard panel={{ title: 'Rage and dead clicks', view: 'bar', width: 6, query: { source: 'replays', measure: 'clicks', group_by: 'kind' } }} />}
+        bodyClassName="p-0"
+      >
         {isLoading ? (
           <Loading rows={6} />
         ) : (

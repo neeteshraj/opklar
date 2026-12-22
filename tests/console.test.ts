@@ -52,7 +52,7 @@ async function sendReplay(run: string) {
   const page = { type: 0, id: 1, childNodes: [element(2, 'html', [element(3, 'head', []), element(4, 'body', [element(5, 'h1', [text(6, 'Checkout')])])])] }
   const note = (dt: number, tag: string, payload: object) => ({ type: 5, timestamp: at + dt, data: { tag, payload } })
   const body = {
-    session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [],
+    session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [{ at: at + 1500, kind: 'rage', target: 'button#pay', text: 'Pay', url: 'https://shop.test/checkout' }],
     errors: [{ at: at + 3000, message: 'payment failed' }],
     requests: [{ at: at + 2000, method: 'POST', url: 'https://shop.test/api/pay', status: 502, duration_ms: 120 }],
     events: [
@@ -278,6 +278,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/live?event=view_${run}`, 'button[aria-expanded]'],
       ['/replays', 'table tbody tr'],
       [`/replays/${replayId}?at=${encodeURIComponent(new Date(Date.now() - 57_000).toISOString())}`, '.replayer-wrapper iframe'],
+      ['/replays?view=frustration', 'table a[href*="/alerts?create"]'],
+      [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
       ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {

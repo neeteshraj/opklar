@@ -574,7 +574,7 @@ remote_write:
           The metrics explorer keeps each metric&apos;s type (gauge, counter, histogram) and offers the aggregations that fit it. Group by any attribute; save what you find to a dashboard or turn it into an alert.
         </p>
         <p>
-          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions, web vitals, profiles or uptime checks. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
+          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions, web vitals, profiles, uptime checks, or rage and dead clicks. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
         </p>
       </>
     ),
@@ -606,7 +606,7 @@ done
     slug: 'alerts',
     group: 'Using Oriel',
     title: 'Alerts and on-call',
-    lead: 'Rules on metrics, traces, logs, exceptions, web vitals, profiles and uptime results, sent where your team is, to whoever is on call.',
+    lead: 'Rules on metrics, traces, logs, exceptions, web vitals, profiles, uptime results, and rage and dead clicks, sent where your team is, to whoever is on call.',
     body: (
       <>
         <H2 id="rules">Rules</H2>
@@ -826,6 +826,9 @@ curl -X POST ${CONSOLE}/v1/deployments \
           </li>
         </ul>
         <p>The Frustration view ranks the elements people fight with most, by page, each with a replay opened a second before the click.</p>
+        <p>
+          They are also a source for alert rules and dashboard panels, named <strong>Replays</strong>: how many rage clicks, dead clicks or both, or how many sessions had one, on every page or one, on every element or one, together, by kind, by page or by element. For example, alert when a page gets more than five rage clicks in 15 minutes. In the Frustration view, <strong>Alert me</strong> starts a rule for that element. A session counts once, at its first such click in the period.
+        </p>
         <p>
           Recordings are kept 30 days. Erasing a person (Product, People) erases their recordings with the rest of their data. Set up: <Link href="/docs/browser#replay">Web apps</Link>.
         </p>

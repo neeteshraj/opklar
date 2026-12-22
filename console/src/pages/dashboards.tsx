@@ -415,6 +415,8 @@ function narrow(q: PanelQuery, service: string | undefined, filters: { key: stri
   if (q.source === 'vitals') return q
   // Uptime checks are chosen by check or tag, not by service.
   if (q.source === 'uptime') return q
+  // Clicks happen on pages, not in services.
+  if (q.source === 'replays') return q
   // A profile query is of one service: the dashboard's service, when it has one, takes its place.
   if (q.source === 'profiles') return service ? { ...q, service } : q
   let out = q

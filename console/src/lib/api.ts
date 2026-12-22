@@ -266,7 +266,16 @@ export type UptimePanelQuery = {
   tag?: string
   group_by?: 'check' | 'location'
 }
-export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery | UptimePanelQuery
+/** Rage and dead clicks from session replays, or the sessions that had one; of a page or an element, or all. */
+export type ReplaysPanelQuery = {
+  source: 'replays'
+  measure?: 'clicks' | 'sessions'
+  kind?: 'rage' | 'dead'
+  page?: string
+  element?: string
+  group_by?: 'page' | 'element' | 'kind'
+}
+export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery | UptimePanelQuery | ReplaysPanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }

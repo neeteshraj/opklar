@@ -19,6 +19,7 @@ const cases: [string, { parse: (v: unknown) => unknown }, unknown][] = [
   ['slo', sloSchema, { name: 'Up', kind: 'uptime', check_id: '@1', objective: 0.999, window_days: 30 }],
   ['page', pageSchema, { title: 'Acme', slug: 'acme', components: [{ check_id: '@1', name: 'API' }] }],
   ['dashboard', dashboardSchema, { title: 'D', panels: [{ id: 'p1', title: 'T', view: 'line', width: 12, query: { source: 'uptime', measure: 'duration_ms' } }] }],
+  ['replays rule', ruleSchema, { name: 'Rage', query: { source: 'replays', kind: 'rage', page: '/cart' }, condition: { type: 'threshold', reduce: 'sum', window_minutes: 15, op: 'above', threshold: 5 } }],
 ]
 
 test('every setup schema gives the same thing when given its own output', () => {
