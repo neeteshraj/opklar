@@ -503,6 +503,9 @@ done
         <p>
           Monitor, Incidents lists each time a rule started firing until it resolved, still-firing ones first. An incident&apos;s page shows the rule&apos;s chart from an hour before, and a timeline: when it fired and spread, who acknowledged, silenced or changed the rule, deploys in the hour before, kinds of exception first seen from half an hour before, and notes anyone who can edit alerts adds. Changing or deleting a firing rule ends its incident.
         </p>
+        <p>
+          Below the timeline is the incident&apos;s review. Until someone saves one, it is a draft from the timeline: when it fired, how long it lasted, how fast it was acknowledged, the deploys and new exceptions just before, and the notes taken. Write the root cause, what went well and badly, and action items with owners; <strong>Copy as Markdown</strong> puts the whole review, timeline included, on the clipboard for Slack, a wiki or a ticket.
+        </p>
       </>
     ),
   },
