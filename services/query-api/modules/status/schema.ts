@@ -10,6 +10,17 @@ export const pageSchema = z.object({
     .array(z.object({ check_id: z.string().max(64), name: z.string().trim().min(1).max(120) }))
     .min(1, 'choose at least one check')
     .max(30),
+  /**
+   * A host name of your own that serves this page at its root (status.example.com), once its DNS points at
+   * Oriel; HTTPS for it is your proxy's. Empty: only /status/<slug>.
+   */
+  domain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(253)
+    .regex(/^$|^(?=.*[a-z])([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'a host name such as status.example.com')
+    .default(''),
   /** Whether visitors may subscribe by email to incident and maintenance posts. */
   subscriptions: z.boolean().default(false),
 })

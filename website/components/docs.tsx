@@ -599,7 +599,7 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
         </p>
         <H2 id="status-pages">Status pages</H2>
         <p>
-          A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance; during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>.
+          A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance; during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>. A page can also have a domain of your own (<code>status.example.com</code>): point it at Oriel with a CNAME, give it HTTPS where Oriel&apos;s own address gets it (your proxy or load balancer), and visitors there see the page at the root, its summary at <code>/summary.json</code>, and nothing else of Oriel. A domain serves one page across the server.
         </p>
       </>
     ),

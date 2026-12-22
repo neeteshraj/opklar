@@ -48,7 +48,7 @@ const smtp = createServer((socket: Socket) => {
 })
 
 // ---------- the stores ----------
-const PAGE: Page = { id: 'pg1', project: 'p', title: 'Acme status', slug: 'acme', description: '', components: [{ check_id: 'c1', name: 'API' }], subscriptions: true }
+const PAGE: Page = { id: 'pg1', project: 'p', title: 'Acme status', slug: 'acme', description: '', components: [{ check_id: 'c1', name: 'API' }], domain: '', subscriptions: true }
 const subs = new Map<string, Subscriber>()
 const tokens = new Map<string, string>()
 const notices: Notice[] = []

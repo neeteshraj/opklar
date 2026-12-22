@@ -44,6 +44,11 @@ export class StatusRepository extends BaseRepository {
     const [[, n]] = (await this.redis.multi().incr(`limit:${key}`).expire(`limit:${key}`, seconds, 'NX').exec()) as [[unknown, number]]
     return n
   }
+  /** Every page with a domain of its own, in any project: host name to slug. */
+  async domains(): Promise<Map<string, string>> {
+    const pages = StatusRepository.parse(await this.rows(`SELECT project_id, id, spec FROM status_pages FINAL WHERE NOT deleted AND JSONExtractString(spec, 'domain') != '' LIMIT 10000`))
+    return new Map(pages.map((p) => [p.domain, p.slug]))
+  }
   /** The page by id, in any project (for links in a subscriber's emails). */
   async byId(id: string) {
     return StatusRepository.parse(await this.rows(`SELECT project_id, id, spec FROM status_pages FINAL WHERE id = {id:String} AND NOT deleted LIMIT 1`, { id }))[0] ?? null

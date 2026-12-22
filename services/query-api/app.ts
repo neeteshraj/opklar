@@ -16,6 +16,7 @@ import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
 import { HeartbeatController, ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
+import { StatusService } from './modules/status/service.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
 import { VitalsController } from './modules/vitals/controller.ts'
@@ -154,8 +155,23 @@ const CONSOLE_CSP = [
   "object-src 'none'",
 ].join('; ')
 
+/**
+ * Where a request goes, by its host: a status page's own domain serves that page and nothing else, at its root
+ * and under /status/<slug> (the page's own links). Synchronous, as Fastify needs, so it reads a map kept fresh.
+ */
+export function routeByHost(domains: ReadonlyMap<string, string>, host: string | undefined, url: string) {
+  const slug = domains.get((host ?? '').toLowerCase().replace(/:\d+$/, ''))
+  if (!slug) return url
+  const base = `/status/${slug}`
+  if (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`)) return url
+  return url === '/' ? base : url.startsWith('/?') ? `${base}${url.slice(1)}` : `${base}${url}`
+}
+
 export async function createApp({ clickhouse, redis, authenticate, config }: AppDeps) {
+  // Filled once the status service exists; until then no host is a status page's.
+  let statusDomains: ReadonlyMap<string, string> = new Map()
   const app: FastifyInstance = Fastify({
+    rewriteUrl: (req) => routeByHost(statusDomains, req.headers.host, req.url ?? '/'),
     loggerInstance: log as FastifyBaseLogger,
     logController: new LogController({ disableRequestLogging: true }),
     // Fastify takes a boolean, hop count or addresses; the union trips its overloads, so it is narrowed here.
@@ -256,6 +272,12 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     })
     mount(prov, container, [ScimController])
   })
+
+  // Status pages on their own domains: the map the router reads, kept fresh for pages saved on other replicas.
+  const statusService = container.get(StatusService)
+  statusDomains = statusService.domains
+  await statusService.refreshDomains().catch((err) => log.warn({ err: (err as Error).message }, 'status page domains not loaded yet'))
+  setInterval(() => void statusService.refreshDomains().catch(() => {}), 30_000).unref()
 
   // Public status pages: open to anyone, their forms included (see PublicStatusController), sent as plain HTML forms.
   await app.register(async (pages) => {

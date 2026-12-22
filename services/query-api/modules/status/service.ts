@@ -121,13 +121,29 @@ export class StatusService extends BaseService<StatusRepository> {
     if (!id && pages.length >= 20) throw fail(400, 'at most 20 status pages per project')
     const taken = await this.repo.bySlug(spec.slug)
     if (taken && taken.id !== id) throw fail(409, `/status/${spec.slug} is already in use; choose another address`)
+    if (spec.domain) {
+      const own = this.mailer.link('/')
+      if (own && new URL(own).hostname === spec.domain) throw fail(400, 'that is Oriel’s own address: give the status page a host name of its own')
+      // Taken when it serves a page other than this one (as saved, before any change of address).
+      const holder = (await this.repo.domains()).get(spec.domain)
+      if (holder && holder !== pages.find((p) => p.id === id)?.slug) throw fail(409, `${spec.domain} already serves another status page`)
+    }
     const checks = new Set((await this.uptime.list(project)).map((c) => c.id))
     const missing = spec.components.filter((c) => !checks.has(c.check_id))
     if (missing.length) throw fail(400, 'every component must be one of this project’s uptime checks')
     const key = id ?? crypto.randomUUID()
     await this.repo.save(project, key, spec)
     this.cache.clear()
+    await this.refreshDomains()
     return { id: key, project, ...spec }
+  }
+
+  /** Host names of status pages' own domains, to the slug each serves: read by the server on every request. */
+  readonly domains = new Map<string, string>()
+  async refreshDomains() {
+    const fresh = await this.repo.domains()
+    this.domains.clear()
+    for (const [host, slug] of fresh) this.domains.set(host, slug)
   }
 
   async remove(project: string, id: string) {
@@ -135,6 +151,7 @@ export class StatusService extends BaseService<StatusRepository> {
     if (!page) throw fail(404, 'no such status page')
     await this.repo.save(project, id, page, true)
     this.cache.clear()
+    await this.refreshDomains()
   }
 
   // ---------- the public page ----------

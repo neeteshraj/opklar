@@ -334,7 +334,8 @@ function Locations({ canEdit }: { canEdit: boolean }) {
 
 // ---------- public status pages ----------
 
-type PageSpec = { title: string; slug: string; description: string; components: { check_id: string; name: string }[]; subscriptions: boolean }
+/** domain: a host name of the user's own serving the page at its root; empty for none. */
+type PageSpec = { title: string; slug: string; description: string; components: { check_id: string; name: string }[]; subscriptions: boolean; domain?: string }
 type StatusPage = PageSpec & { id: string; subscribers: number }
 const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50)
 
@@ -368,6 +369,7 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
               <span className="grid min-w-0">
                 <span className="text-[13px] font-medium">{p.title}</span>
                 <a href={address(p.slug)} target="_blank" rel="noopener" className="num truncate text-[12px] text-primary hover:underline">{address(p.slug)}</a>
+                {p.domain && <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="num truncate text-[12px] text-primary hover:underline">https://{p.domain}</a>}
               </span>
               <span className="text-[12px] text-muted-foreground">
                 {p.components.length} {p.components.length === 1 ? 'component' : 'components'}
@@ -378,7 +380,7 @@ function StatusPages({ checks, canEdit }: { checks: Check[]; canEdit: boolean })
                   <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setNoticesFor(p)}>
                     <BellRing className="size-3.5" /> Incidents and maintenance
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components, subscriptions: p.subscriptions } })}>
+                  <Button size="sm" variant="ghost" className="h-7 gap-1.5" onClick={() => setEditing({ id: p.id, spec: { title: p.title, slug: p.slug, description: p.description, components: p.components, subscriptions: p.subscriptions, domain: p.domain ?? '' } })}>
                     <Pencil className="size-3.5" /> Edit
                   </Button>
                   <Button
@@ -443,6 +445,14 @@ function PageDialog({ id, initial, checks, canEmail, onClose }: { id?: string; i
               <span className="num shrink-0 text-[12px] text-muted-foreground">{location.origin}/status/</span>
               <Input value={p.slug} maxLength={50} placeholder="acme" onChange={(e) => { setSlugTouched(true); setP({ ...p, slug: slugOf(e.target.value) }) }} className="num h-8 text-[12.5px]" />
             </div>
+          </Field>
+          <Field label="Your own domain (optional)">
+            <Input value={p.domain ?? ''} maxLength={253} placeholder="status.example.com" onChange={(e) => setP({ ...p, domain: e.target.value.trim().toLowerCase() })} className="num h-8 text-[12.5px]" />
+            {p.domain && (
+              <span className="text-[11.5px] text-faint">
+                Point it at this server (a CNAME to {location.hostname}) and give it HTTPS where Oriel&apos;s own address gets it, at your proxy or load balancer. Visitors there see this page and nothing else of Oriel.
+              </span>
+            )}
           </Field>
           <Field label="Description (optional)">
             <Input value={p.description} maxLength={500} placeholder="Live status of the Acme API and website" onChange={(e) => setP({ ...p, description: e.target.value })} className="h-8 text-[12.5px]" />
