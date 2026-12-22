@@ -702,7 +702,7 @@ export function CheckPage() {
             <span>now</span>
           </div>
         </Panel>
-        <Panel title="Response time" bodyClassName="p-3">
+        <Panel title={beat ? 'Run time' : 'Response time'} bodyClassName="p-3">
           {c.bars.length ? <TimeSeries times={times} series={[{ label: 'average', color: 'var(--s1)', values: times.map((t) => byTime.get(t) ?? null) }]} format={(v) => duration(v)} area height={200} /> : <Empty title="No checks yet" />}
         </Panel>
         {c.by_location.length > 1 && (
@@ -744,7 +744,7 @@ export function CheckPage() {
               },
               { key: 'location', header: 'From', cell: (r) => <span className="text-muted-foreground">{r.location === 'server' ? 'this server' : r.location}</span>, width: '130px' },
               { key: 'status', header: 'Status', cell: (r) => <span className="num">{r.status || '–'}</span>, width: '80px' },
-              { key: 'time', header: 'Time', cell: (r) => <span className="num">{duration(r.duration_ms)}</span>, sort: (r) => r.duration_ms, align: 'right', width: '90px' },
+              { key: 'time', header: 'Time', cell: (r) => <span className="num">{beat && !r.duration_ms ? '–' : duration(r.duration_ms)}</span>, sort: (r) => r.duration_ms, align: 'right', width: '90px' },
               { key: 'error', header: 'Why it failed', cell: (r) => <span className="truncate text-error">{r.error}</span> },
             ]}
             empty={<Empty title="Not checked yet" />}
@@ -803,7 +803,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
       <DialogContent className={cn(multi ? 'sm:max-w-3xl' : 'sm:max-w-2xl')}>
         <DialogHeader>
           <DialogTitle>{id ? 'Edit uptime check' : 'New uptime check'}</DialogTitle>
-          <DialogDescription>{multi ? 'Each run makes these requests in order; every step must pass.' : 'This server checks the address on an interval.'} A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
+          <DialogDescription>{beat ? 'A scheduled job calls this check when it runs.' : multi ? 'Each run makes these requests in order; every step must pass.' : 'This server checks the address on an interval.'} A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
           <Field label="Checks">
@@ -1005,8 +1005,8 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
         <DialogFooter>
           <Button
             variant="outline"
-            className="mr-auto"
-            disabled={!valid || busy}
+            className={cn('mr-auto', beat && 'invisible')}
+            disabled={!valid || busy || beat}
             onClick={async () => {
               setBusy(true)
               setTried(await api<Probe>('/v1/uptime/try', {}, { method: 'POST', body: s }).catch((e: Error) => ({ ok: false, status: 0, duration_ms: 0, error: e.message })))

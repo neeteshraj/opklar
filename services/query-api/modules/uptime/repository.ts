@@ -72,8 +72,8 @@ export class UptimeRepository extends BaseRepository {
               countIf(ok AND at > now() - INTERVAL 1 DAY AND ${AVAILABILITY}) AS day_ok, countIf(at > now() - INTERVAL 1 DAY AND ${AVAILABILITY}) AS day_n,
               countIf(ok AND at > now() - INTERVAL 7 DAY AND ${AVAILABILITY}) AS week_ok, countIf(at > now() - INTERVAL 7 DAY AND ${AVAILABILITY}) AS week_n,
               countIf(ok AND ${AVAILABILITY}) AS month_ok, countIf(${AVAILABILITY}) AS month_n,
-              avgIf(duration_ms, ok AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS avg_ms,
-              quantileIf(0.95)(duration_ms, ok AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS p95_ms,
+              avgIf(duration_ms, ok AND duration_ms > 0 AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS avg_ms,
+              quantileIf(0.95)(duration_ms, ok AND duration_ms > 0 AND at > now() - INTERVAL 1 DAY AND ${PROBES}) AS p95_ms,
               formatDateTime(argMaxIf(cert_expires_at, at, ${PROBES}), '%FT%TZ', 'UTC') AS cert
        FROM uptime_results
        WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at > now() - INTERVAL 30 DAY
@@ -85,7 +85,7 @@ export class UptimeRepository extends BaseRepository {
   /** The last day in buckets, for each check's bar: probes, failures and mean response time per bucket. */
   bars(project: string, ids: string[], hours: number, buckets: number, multi: string[]) {
     return this.rows<{ check_id: string; t: number; n: number; failed: number; avg_ms: number }>(
-      `SELECT check_id, toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS t, countIf(${AVAILABILITY}) AS n, countIf(NOT ok AND ${AVAILABILITY}) AS failed, avgIf(duration_ms, ok AND ${PROBES}) AS avg_ms
+      `SELECT check_id, toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS t, countIf(${AVAILABILITY}) AS n, countIf(NOT ok AND ${AVAILABILITY}) AS failed, avgIf(duration_ms, ok AND duration_ms > 0 AND ${PROBES}) AS avg_ms
        FROM uptime_results
        WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at > now() - toIntervalHour({hours:UInt32})
        GROUP BY check_id, t ORDER BY t`,
@@ -214,7 +214,7 @@ export class UptimeRepository extends BaseRepository {
   byLocation(project: string, id: string) {
     return this.rows<{ location: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; avg_ms: number; n: number; failed: number }>(
       `SELECT location, formatDateTime(max(at), '%FT%T.%fZ', 'UTC') AS at, argMax(ok, at) AS ok, argMax(status, at) AS status, argMax(duration_ms, at) AS duration_ms,
-              argMax(error, at) AS error, avgIf(duration_ms, ok) AS avg_ms, count() AS n, countIf(NOT ok) AS failed
+              argMax(error, at) AS error, avgIf(duration_ms, ok AND duration_ms > 0) AS avg_ms, count() AS n, countIf(NOT ok) AS failed
        FROM uptime_results WHERE project_id = {project:String} AND check_id = {id:String} AND at > now() - INTERVAL 1 DAY AND ${PROBES}
        GROUP BY location ORDER BY location`,
       { project, id },
