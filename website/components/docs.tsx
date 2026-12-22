@@ -497,7 +497,7 @@ done
         </p>
         <H2 id="oncall">On-call</H2>
         <p>
-          Rotations (daily or weekly, with a hand-over hour) say who is on call; routes send alerts by severity and service to a rotation and channels, and escalate to the next person if nobody acknowledges in time. Uptime checks take the same routes: by their severity, with their tags matched against a route&apos;s services. A down check&apos;s page has <strong>I&apos;m on it</strong>, which stops its escalation until it is up again.
+          Rotations (daily or weekly, with a hand-over hour) say who is on call, and <strong>Cover a shift</strong> puts someone else on for a while (a swap, a day off): they are paged instead, until the cover or the shift ends, and the schedule shows who they stand in for; routes send alerts by severity and service to a rotation and channels, and escalate to the next person if nobody acknowledges in time. Uptime checks take the same routes: by their severity, with their tags matched against a route&apos;s services. A down check&apos;s page has <strong>I&apos;m on it</strong>, which stops its escalation until it is up again.
         </p>
         <H2 id="incidents">Incidents</H2>
         <p>

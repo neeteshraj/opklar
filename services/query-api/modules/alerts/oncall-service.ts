@@ -18,6 +18,8 @@ export class OncallService extends BaseService<AlertRepository> {
   /** `revive`: a deleted schedule or route comes back from the history under the id it had. */
   async saveSchedule(project: string, id: string | null, spec: ScheduleSpec, revive = false) {
     if (id && !revive) await this.must(project, 'schedule', id)
+    // Overrides that ended more than a week ago have done their work.
+    spec = { ...spec, overrides: (spec.overrides ?? []).filter((o) => Date.parse(o.to) > Date.now() - 7 * 86_400_000) }
     const key = id ?? crypto.randomUUID()
     await this.repo.saveOncall(project, 'schedule', key, spec)
     return { id: key, ...spec, now: onCall(spec) }

@@ -110,7 +110,7 @@ const AREAS: Area[] = [
       {
         title: 'Incidents and on-call',
         text: 'Rotations say who answers; routes bring each alert to them by severity and service, and escalate when nobody says they are on it. Every firing, and every uptime outage, becomes an incident with its timeline and review.',
-        points: ['Daily or weekly rotations, escalation to the next person', 'A timeline of alerts, acknowledgements, deploys and new exceptions', 'Reviews drafted from the timeline, action items tracked', 'A weekly reliability report by email'],
+        points: ['Daily or weekly rotations, escalation to the next person, and covers for a swap or a day off', 'A timeline of alerts, acknowledgements, deploys and new exceptions', 'Reviews drafted from the timeline, action items tracked', 'A weekly reliability report by email'],
         shot: <Shot.IncidentShot />,
       },
       {

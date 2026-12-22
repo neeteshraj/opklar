@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, Users } from '@/components/icons'
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, UserRound, Users } from '@/components/icons'
 import { Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { Field } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
@@ -15,8 +15,12 @@ import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { ChannelRow, channelLabel, SeverityTag } from './alerts'
 
-type ScheduleSpec = { name: string; members: string[]; rotation: 'daily' | 'weekly'; handoff_hour: number; start: string }
-type Schedule = ScheduleSpec & { id: string; now: { current: string; next: string; until: string } }
+/** Someone else on call for a while: a swap, or cover for a day off. */
+type Override = { who: string; from: string; to: string; reason: string }
+type ScheduleSpec = { name: string; members: string[]; rotation: 'daily' | 'weekly'; handoff_hour: number; start: string; overrides?: Override[] }
+type Schedule = ScheduleSpec & { id: string; now: { current: string; next: string; until: string; override: { reason: string; standing_in_for: string } | null } }
+/** The schedule as saved: its own settings, without what the server adds (its id, who is on now). */
+const scheduleSpec = (s: Schedule): ScheduleSpec => ({ name: s.name, members: s.members, rotation: s.rotation, handoff_hour: s.handoff_hour, start: s.start, overrides: s.overrides ?? [] })
 type RouteSpec = { name: string; position: number; severities: Severity[]; services: string[]; schedule_id: string | null; channels: AlertChannel[]; escalate_after_minutes: number | null; continue: boolean }
 type Route = RouteSpec & { id: string }
 type Overview = { schedules: Schedule[]; routes: Route[] }
@@ -41,6 +45,7 @@ export function OncallPage() {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['/v1/oncall'] })
   const [schedule, setSchedule] = useState<{ id?: string; spec: ScheduleSpec } | null>(null)
+  const [overriding, setOverriding] = useState<Schedule | null>(null)
   const [route, setRoute] = useState<{ id?: string; spec: RouteSpec } | null>(null)
   const schedules = data?.schedules ?? []
   const routes = data?.routes ?? []
@@ -89,7 +94,8 @@ export function OncallPage() {
                         <span className="text-[11px] text-faint">{s.rotation}, hand-over {String(s.handoff_hour).padStart(2, '0')}:00 UTC</span>
                         {canEdit && (
                           <span className="ml-auto flex">
-                            <IconButton label="Edit" onClick={() => setSchedule({ id: s.id, spec: strip(s) as ScheduleSpec })}><Pencil className="size-3.5" /></IconButton>
+                            <IconButton label="Cover a shift" onClick={() => setOverriding(s)}><UserRound className="size-3.5" /></IconButton>
+                            <IconButton label="Edit" onClick={() => setSchedule({ id: s.id, spec: scheduleSpec(s) })}><Pencil className="size-3.5" /></IconButton>
                             <IconButton label="Delete" onClick={() => remove('schedules', s.id, s.name)}><Trash2 className="size-3.5" /></IconButton>
                           </span>
                         )}
@@ -99,8 +105,23 @@ export function OncallPage() {
                         <div className="grid min-w-0">
                           <span className="truncate text-[13px] font-medium">{s.now.current}</span>
                           <span className="text-[11.5px] text-muted-foreground">until {clock(s.now.until)} · hands over in {inWords(s.now.until)} to {s.now.next}</span>
+                          {s.now.override && <span className="text-[11.5px] text-warn">covering for {s.now.override.standing_in_for}{s.now.override.reason ? `: ${s.now.override.reason}` : ''}</span>}
                         </div>
                       </div>
+                      {(s.overrides ?? []).filter((o) => Date.parse(o.to) > Date.now()).length > 0 && (
+                        <ul className="grid gap-1 text-[11.5px]">
+                          {(s.overrides ?? []).map((o, i) => ({ o, i })).filter(({ o }) => Date.parse(o.to) > Date.now()).map(({ o, i }) => (
+                            <li key={i} className="flex items-center gap-2 text-muted-foreground">
+                              <span className="truncate"><span className="text-foreground">{o.who}</span> {clock(o.from)} to {clock(o.to)}{o.reason ? ` · ${o.reason}` : ''}</span>
+                              {canEdit && (
+                                <button type="button" className="ml-auto text-faint hover:text-error" aria-label="Remove this override" onClick={async () => (await save('/v1/oncall/schedules', s.id, { ...scheduleSpec(s), overrides: (s.overrides ?? []).filter((_, j) => j !== i) })) && refresh()}>
+                                  <Trash2 className="size-3" />
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <ol className="flex flex-wrap gap-1">
                         {s.members.map((m) => (
                           <li key={m} className={cn('rounded-[4px] border px-1.5 py-0.5 text-[11px]', m === s.now.current ? 'border-primary/50 bg-primary/10 text-primary' : 'text-muted-foreground')}>{m}</li>
@@ -147,6 +168,7 @@ export function OncallPage() {
           </>
         )}
       </div>
+      {overriding && <OverrideDialog schedule={overriding} onClose={() => setOverriding(null)} onSaved={() => { setOverriding(null); refresh() }} />}
       {schedule && <ScheduleDialog initial={schedule.spec} id={schedule.id} onClose={() => setSchedule(null)} onSaved={() => { setSchedule(null); refresh() }} />}
       {route && <RouteDialog initial={route.spec} id={route.id} schedules={schedules} email={!!alerts.data?.email} onClose={() => setRoute(null)} onSaved={() => { setRoute(null); refresh() }} />}
     </>
@@ -262,6 +284,52 @@ function RouteDialog({ initial, id, schedules, email, onClose, onSaved }: { init
             onClick={async () => (await save('/v1/oncall/routes', id, { ...r, services: services.split(',').map((s) => s.trim()).filter(Boolean), escalate_after_minutes: r.schedule_id ? r.escalate_after_minutes : null })) && onSaved()}
           >
             Save route
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** A datetime-local value for a time, in the browser's zone. */
+const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+/** Someone covers a shift: from and to in the browser's time; they are paged instead, and escalated to as the rotation would be. */
+function OverrideDialog({ schedule, onClose, onSaved }: { schedule: Schedule; onClose: () => void; onSaved: () => void }) {
+  const [o, setO] = useState({ who: '', from: localInput(Date.now()), to: localInput(Date.now() + 86_400_000), reason: '' })
+  const [busy, setBusy] = useState(false)
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Cover a shift on {schedule.name}</DialogTitle>
+          <DialogDescription>Someone else is on call for a while: a swap, or cover for a day off. They are told instead of whoever the rotation puts on; the rotation carries on as before around it.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <Field label="Who covers">
+            <Input value={o.who} list="oncall-members" autoFocus placeholder="bo@example.com" onChange={(e) => setO({ ...o, who: e.target.value.trim() })} className="h-8 text-[12.5px]" />
+            <datalist id="oncall-members">{schedule.members.map((m) => <option key={m} value={m} />)}</datalist>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="From (your time)"><Input type="datetime-local" value={o.from} onChange={(e) => setO({ ...o, from: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+            <Field label="To (your time)"><Input type="datetime-local" value={o.to} onChange={(e) => setO({ ...o, to: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+          </div>
+          <Field label="Why (optional)"><Input value={o.reason} maxLength={200} placeholder="Ann is off" onChange={(e) => setO({ ...o, reason: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button
+            size="sm"
+            disabled={busy || !o.who.includes('@') || !o.from || !o.to}
+            onClick={async () => {
+              setBusy(true)
+              const override = { who: o.who, from: new Date(o.from).toISOString(), to: new Date(o.to).toISOString(), reason: o.reason.trim() }
+              const ok = await save('/v1/oncall/schedules', schedule.id, { ...scheduleSpec(schedule), overrides: [...(schedule.overrides ?? []), override] })
+              setBusy(false)
+              if (ok) onSaved()
+            }}
+          >
+            Save
           </Button>
         </DialogFooter>
       </DialogContent>

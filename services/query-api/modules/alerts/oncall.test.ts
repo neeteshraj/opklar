@@ -39,3 +39,18 @@ test('escalates to the next person once the wait is over, unless acknowledged or
   assert.deepEqual(escalations(routes, schedules, firing('2026-12-21T10:00:00Z', { acked_at: '2026-12-21T10:05:00Z' }), at), [])
   assert.deepEqual(escalations(routes, schedules, firing('2026-12-21T10:00:00Z', { escalated: true }), at), [])
 })
+
+test('overrides: cover replaces whoever the rotation puts on, until the override or the shift ends', () => {
+  // Weekly from Monday 2026-12-21 09:00 UTC: ann, then bo.
+  const base = scheduleSchema.parse({ name: 'ops', members: ['ann@acme.example', 'bo@acme.example'], rotation: 'weekly', start: '2026-12-21' })
+  const s = { ...base, overrides: [{ who: 'cy@acme.example', from: '2026-12-23T09:00:00Z', to: '2026-12-24T09:00:00Z', reason: 'ann off' }] }
+  const at = (iso: string) => onCall(s, Date.parse(iso))
+  assert.deepEqual(at('2026-12-22T12:00:00Z'), { current: 'ann@acme.example', next: 'cy@acme.example', until: '2026-12-23T09:00:00.000Z', override: null })
+  assert.deepEqual(at('2026-12-23T12:00:00Z'), { current: 'cy@acme.example', next: 'ann@acme.example', until: '2026-12-24T09:00:00.000Z', override: { reason: 'ann off', standing_in_for: 'ann@acme.example' } })
+  assert.equal(at('2026-12-24T12:00:00Z').current, 'ann@acme.example', 'back after it')
+  // Longer than the shift: on only until the hand-over, then the rotation decides again.
+  const long = { ...base, overrides: [{ who: 'cy@acme.example', from: '2026-12-27T09:00:00Z', to: '2027-01-05T09:00:00Z', reason: '' }] }
+  assert.equal(onCall(long, Date.parse('2026-12-27T12:00:00Z')).until, '2026-12-28T09:00:00.000Z')
+  assert.equal(onCall(long, Date.parse('2026-12-29T12:00:00Z')).current, 'cy@acme.example', 'still covering bo’s week')
+  assert.equal(scheduleSchema.safeParse({ ...base, overrides: [{ who: 'cy@acme.example', from: '2026-12-24T09:00:00Z', to: '2026-12-23T09:00:00Z' }] }).success, false)
+})

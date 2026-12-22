@@ -14,6 +14,16 @@ export const scheduleSchema = z.strictObject({
   /** The hand-off, in UTC: the hour of the day, and (weekly) the first turn's date. */
   handoff_hour: z.number().int().min(0).max(23).default(9),
   start: z.iso.date(),
+  /** Someone else for a while: a swap, cover for a day off. The latest added wins where two overlap. */
+  overrides: z
+    .array(
+      z
+        .strictObject({ who: z.email().max(254), from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }), reason: z.string().trim().max(200).default('') })
+        .refine((o) => Date.parse(o.to) > Date.parse(o.from), { path: ['to'], message: 'must be after the start' })
+        .refine((o) => Date.parse(o.to) - Date.parse(o.from) <= 31 * 86_400_000, { path: ['to'], message: 'an override is at most 31 days' }),
+    )
+    .max(50)
+    .default([]),
 })
 export type ScheduleSpec = z.infer<typeof scheduleSchema>
 export type Schedule = ScheduleSpec & { id: string }
@@ -38,14 +48,36 @@ export type Route = RouteSpec & { id: string }
 
 const DAY = 24 * 3600_000
 
-/** Who is on call at `at`, who is next, and when they hand over. */
-export function onCall(s: ScheduleSpec, at = Date.now()) {
+/** Who the rotation puts on call at `at`, the next in turn, and when they hand over (overrides aside). */
+function rotationAt(s: ScheduleSpec, at: number) {
   const period = s.rotation === 'daily' ? DAY : 7 * DAY
   const first = Date.parse(`${s.start}T${String(s.handoff_hour).padStart(2, '0')}:00:00Z`)
   const turns = Math.floor((at - first) / period)
   const n = s.members.length
   const index = ((turns % n) + n) % n
-  return { current: s.members[index]!, next: s.members[(index + 1) % n]!, until: new Date(first + (turns + 1) * period).toISOString() }
+  return { current: s.members[index]!, next: s.members[(index + 1) % n]!, until: first + (turns + 1) * period }
+}
+
+/** The override in force at `at`: the latest added where two overlap. */
+const overrideAt = (s: ScheduleSpec, at: number) => [...(s.overrides ?? [])].reverse().find((o) => Date.parse(o.from) <= at && at < Date.parse(o.to))
+
+/**
+ * Who is on call at `at`, who is next, and when that changes: the rotation, unless an override puts someone
+ * else on; then they are on until the override or the shift ends, whichever is first.
+ */
+export function onCall(s: ScheduleSpec, at = Date.now()) {
+  const r = rotationAt(s, at)
+  const o = overrideAt(s, at)
+  if (!o) {
+    // An override starting before the hand-over takes over then.
+    const soon = (s.overrides ?? []).filter((x) => Date.parse(x.from) > at && Date.parse(x.from) < r.until).sort((a, b) => Date.parse(a.from) - Date.parse(b.from))[0]
+    if (soon) return { current: r.current, next: soon.who, until: new Date(soon.from).toISOString(), override: null }
+    return { current: r.current, next: r.next, until: new Date(r.until).toISOString(), override: null }
+  }
+  const until = Math.min(Date.parse(o.to), r.until)
+  // Whoever is on when this ends: the rotation (or another override) at that moment.
+  const after = overrideAt(s, until)?.who ?? rotationAt(s, until).current
+  return { current: o.who, next: after === o.who ? r.next : after, until: new Date(until).toISOString(), override: { reason: o.reason, standing_in_for: r.current } }
 }
 
 /** The services an alert is about: those its query names, and those its breaches came from. */
