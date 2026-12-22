@@ -42,6 +42,19 @@ export class IncidentRepository extends BaseRepository {
     )
   }
 
+  async review(project: string, incident: string) {
+    const [row] = await this.rows<{ updated_at: string; author: string; body: string }>(
+      `SELECT formatDateTime(updated_at, '%FT%T.%fZ', 'UTC') AS updated_at, author_email AS author, body FROM incident_reviews FINAL
+       WHERE project_id = {project:String} AND incident = {incident:String}`,
+      { project, incident },
+    )
+    return row ?? null
+  }
+
+  saveReview(project: string, incident: string, author: string, body: string) {
+    return this.insert('incident_reviews', [{ project_id: project, incident, updated_at: chTime(Date.now()), author_email: author, body }])
+  }
+
   addNote(project: string, incident: string, author: { id: string; email: string }, text: string) {
     return this.insert('incident_notes', [{ project_id: project, incident, at: chTime(Date.now()), author_id: author.id, author_email: author.email, text }])
   }

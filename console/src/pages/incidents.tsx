@@ -1,13 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowLeft } from '@/components/icons'
+import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'
 import { MetricView } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { api, type PanelQuery, useApi } from '@/lib/api'
 import { ago, clock, duration } from '@/lib/format'
@@ -92,6 +94,102 @@ export function IncidentsPage() {
         </Panel>
       </div>
     </>
+  )
+}
+
+type ReviewDoc = { summary: string; root_cause: string; went_well: string; went_badly: string; actions: { text: string; owner: string; done: boolean }[] }
+type ReviewView = { saved: boolean; updated_at: string | null; author: string | null; review: ReviewDoc; facts: { to_ack: number | null; to_resolve: number | null }; markdown: string }
+
+const SECTIONS: [keyof Omit<ReviewDoc, 'actions'>, string, string][] = [
+  ['summary', 'Summary', 'What happened, for someone who was not there'],
+  ['root_cause', 'Root cause', 'Why it happened'],
+  ['went_well', 'What went well', ''],
+  ['went_badly', 'What went badly', ''],
+]
+
+/** The review: drafted from the timeline, written up by the team, shared as Markdown. */
+function ReviewPanel({ id, editable }: { id: string; editable: boolean }) {
+  const path = `/v1/incidents/${encodeURIComponent(id)}/review`
+  const { data, error } = useApi<ReviewView>(path)
+  const queryClient = useQueryClient()
+  const [doc, setDoc] = useState<ReviewDoc | null>(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (data) setDoc(data.review)
+  }, [data])
+  if (!data || !doc) return <ErrorBox error={error} />
+  const dirty = JSON.stringify(doc) !== JSON.stringify(data.review)
+  const save = async () => {
+    setSaving(true)
+    try {
+      await api<ReviewView>(path, {}, { method: 'PUT', body: { ...doc, actions: doc.actions.filter((a) => a.text.trim()) } })
+      await queryClient.invalidateQueries({ queryKey: [path] })
+      toast.success('Review saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const copy = async () => {
+    await navigator.clipboard.writeText(data.markdown)
+    toast.success(dirty ? 'Copied the last saved version: save to include your changes' : 'Copied as Markdown')
+  }
+  const setAction = (k: number, patch: Partial<ReviewDoc['actions'][number]>) => setDoc({ ...doc, actions: doc.actions.map((a, i) => (i === k ? { ...a, ...patch } : a)) })
+  return (
+    <Panel
+      title="Review"
+      actions={
+        <span className="flex items-center gap-3 text-[11.5px] text-muted-foreground">
+          {data.saved ? `Saved by ${data.author} ${ago(data.updated_at!)}` : 'A draft from the timeline: not saved yet'}
+          <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={copy}>
+            <Copy className="size-3.5" /> Copy as Markdown
+          </Button>
+        </span>
+      }
+      bodyClassName="grid gap-4 p-4"
+    >
+      {SECTIONS.map(([key, label, hint]) => (
+        <label key={key} className="grid gap-1.5">
+          <span className="text-[12.5px] font-medium">
+            {label}
+            {hint && <span className="ml-2 font-normal text-faint">{hint}</span>}
+          </span>
+          <Textarea value={doc[key]} disabled={!editable} onChange={(e) => setDoc({ ...doc, [key]: e.target.value })} className={cn('text-[12.5px]', key === 'summary' ? 'min-h-32' : 'min-h-16')} />
+        </label>
+      ))}
+      <div className="grid gap-2">
+        <span className="text-[12.5px] font-medium">Action items</span>
+        {doc.actions.map((a, k) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: action items have no id; their order is their identity while editing.
+          <div key={k} className="flex flex-wrap items-center gap-2">
+            <Checkbox checked={a.done} disabled={!editable} onCheckedChange={(v) => setAction(k, { done: v === true })} aria-label="Done" />
+            <Input value={a.text} disabled={!editable} onChange={(e) => setAction(k, { text: e.target.value })} placeholder="What to do" aria-label="Action" className={cn('h-8 min-w-0 flex-1 text-[12.5px]', a.done && 'text-muted-foreground line-through')} />
+            <Input value={a.owner} disabled={!editable} onChange={(e) => setAction(k, { owner: e.target.value })} placeholder="Owner" aria-label="Owner" className="h-8 w-44 text-[12.5px]" />
+            {editable && (
+              <Button variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-error" onClick={() => setDoc({ ...doc, actions: doc.actions.filter((_, i) => i !== k) })} aria-label="Remove this action">
+                <Trash2 className="size-3.5" />
+              </Button>
+            )}
+          </div>
+        ))}
+        {editable && (
+          <div>
+            <Button variant="outline" size="sm" className="h-8 text-[12.5px]" onClick={() => setDoc({ ...doc, actions: [...doc.actions, { text: '', owner: '', done: false }] })}>
+              <Plus className="size-3.5" /> Add an action item
+            </Button>
+          </div>
+        )}
+      </div>
+      {editable && (
+        <div className="flex items-center gap-3">
+          <Button size="sm" className="h-8 text-[12.5px]" disabled={(!dirty && data.saved) || saving} onClick={save}>
+            {saving ? 'Saving…' : data.saved ? 'Save changes' : 'Save the review'}
+          </Button>
+          {dirty && <span className="text-[12px] text-muted-foreground">Unsaved changes</span>}
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -202,6 +300,7 @@ export function IncidentPage() {
             </div>
           )}
         </Panel>
+        <ReviewPanel id={id} editable={canWrite} />
       </div>
     </>
   )

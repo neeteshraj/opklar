@@ -8,6 +8,7 @@ import { DeploymentService } from '../deployments/service.ts'
 import { ExceptionService } from '../exceptions/service.ts'
 import { episodes } from './episodes.ts'
 import { IncidentRepository } from './repository.ts'
+import { draft, facts, markdown, type Review } from './review.ts'
 
 const MINUTE = 60_000
 /** An episode may have begun before the window and still be firing: look back this far for its start. */
@@ -95,5 +96,21 @@ export class IncidentService extends BaseService<IncidentRepository> {
     await this.get(project, id)
     await this.repo.addNote(project, id, author, text)
     return { at: new Date().toISOString(), kind: 'note' as const, text, actor: author.email }
+  }
+
+  /** The saved review, or a draft from the timeline; with the facts, and the whole as Markdown. */
+  async review(project: string, id: string) {
+    const [{ incident, timeline }, saved] = await Promise.all([this.get(project, id), this.repo.review(project, id)])
+    const name = incident.rule?.name ?? 'A deleted rule'
+    const severity = incident.rule?.severity ?? 'warning'
+    const f = facts(incident, timeline)
+    const review: Review = saved ? JSON.parse(saved.body) : draft(name, severity, f, timeline)
+    return { saved: !!saved, updated_at: saved?.updated_at ?? null, author: saved?.author ?? null, review, facts: f, markdown: markdown(name, severity, f, review, timeline) }
+  }
+
+  async saveReview(project: string, id: string, author: string, review: Review) {
+    await this.get(project, id)
+    await this.repo.saveReview(project, id, author, JSON.stringify(review))
+    return this.review(project, id)
   }
 }

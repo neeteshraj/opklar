@@ -573,3 +573,14 @@ CREATE TABLE IF NOT EXISTS oriel.incident_notes
 ENGINE = MergeTree
 ORDER BY (project_id, incident, at)
 TTL toDateTime(at) + INTERVAL 400 DAY;
+-- Incident reviews: what the team wrote after an incident, the latest save of each (body: JSON).
+CREATE TABLE IF NOT EXISTS oriel.incident_reviews
+(
+    project_id   LowCardinality(String),
+    incident     String,
+    updated_at   DateTime64(3, 'UTC'),
+    author_email String,
+    body         String
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (project_id, incident);
