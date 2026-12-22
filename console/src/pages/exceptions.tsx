@@ -7,6 +7,7 @@ import { TimeSeries } from '@/components/chart'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, Stat, StatStrip } from '@/components/kit'
 import { SavedViews } from '@/components/saved-views'
 import { StackTrace } from '@/components/stack-trace'
+import { ExceptionReplays } from '@/components/replay-links'
 import { ImpactPanel } from '@/components/impact'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -270,6 +271,7 @@ export function ExceptionPage() {
         </Panel>
 
         <ImpactPanel from={iso(range.from)} to={iso(range.to)} fingerprint={fingerprint} title="People it hit" note="in this range" />
+        <ExceptionReplays fingerprint={fingerprint} from={iso(range.from)} to={iso(range.to)} />
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Panel title="Stack trace" actions={<span className="text-[11.5px] text-faint">latest, {ago(d.at)}</span>} bodyClassName="p-0">

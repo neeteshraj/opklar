@@ -1294,3 +1294,39 @@ test('rage and dead clicks from replays: counted, by sessions, filtered, and wat
   })
   await send('DELETE', `/v1/alerts/${rule.id}`)
 })
+
+test('an exception shows replays of the people it happened to, joined by trace', async () => {
+  const hex = () => crypto.randomUUID().replaceAll('-', '')
+  const at = Date.now() - 30_000
+  const ns = String(BigInt(at) * 1_000_000n)
+  const [failed, again, fine] = [hex(), hex(), hex()]
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const span = (traceId: string, exception: boolean) => ({
+    traceId, spanId: hex().slice(0, 16), name: 'POST /pay', kind: 2, startTimeUnixNano: ns, endTimeUnixNano: ns, status: { code: exception ? 2 : 1 },
+    events: exception ? [{ timeUnixNano: ns, name: 'exception', attributes: [kv('exception.type', 'Declined'), kv('exception.message', 'declined'), kv('exception.stacktrace', 'Declined: declined\n    at pay (/srv/app/src/pay.ts:3:1)')] }] : [],
+  })
+  const sent = await fetch(`${INGEST_URL}/v1/traces`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' },
+    body: JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv('service.name', `watch_${run}`)] }, scopeSpans: [{ spans: [span(failed, true), span(again, true), span(fine, false)] }] }] }),
+  })
+  assert.equal(sent.status, 200)
+  const record = async (name: string, chunk: number, traces: string[]) => {
+    const request = (trace_id: string) => ({ at, method: 'POST', url: 'https://shop.test/pay', status: 500, duration_ms: 5, trace_id })
+    const body = { session_id: `watch_${run}_${name}`, chunk, started_at: at + chunk * 5000, ended_at: at + chunk * 5000 + 4000, url: 'https://shop.test/pay', user_id: name, anonymous_id: `watch_${run}_${name}`, clicks: 0, frustrations: [], errors: [], requests: traces.map(request), events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    assert.ok(res.ok, `the recording was refused: ${res.status}`)
+  }
+  await record('ann', 0, [])
+  await record('ann', 1, [failed, again, fine])
+  await record('bo', 0, [fine])
+  let fp = ''
+  await eventually(async () => {
+    fp = (await read(`/v1/exceptions?service=watch_${run}`)).body.groups[0].fingerprint
+    const { sessions } = (await read(`/v1/replays/by-exception/${fp}?range=1h`)).body
+    // Ann's, once, at the part that made the requests; not Bo's, whose request was fine.
+    assert.deepEqual(sessions.map((s: any) => [s.session_id, s.user_id, s.n, Date.parse(s.at)]), [[`watch_${run}_ann`, 'ann', 2, at + 5000]])
+  })
+  assert.deepEqual((await read(`/v1/replays/by-exception/${'0'.repeat(16)}`)).body, { sessions: [] })
+  assert.equal((await read('/v1/replays/by-exception/nope')).status, 400)
+})

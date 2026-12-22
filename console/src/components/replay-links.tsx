@@ -2,7 +2,9 @@
 import { Link } from '@tanstack/react-router'
 import { Play, UserRound, Zap } from '@/components/icons'
 import { useApi } from '@/lib/api'
-import { ago } from '@/lib/format'
+import { DataTable, Panel } from '@/components/kit'
+import { ago, clock } from '@/lib/format'
+import { pathOf } from '@/lib/replay'
 
 /** On a trace: the replay of the session it began in, when there is one. */
 export function ReplayLink({ traceId }: { traceId: string }) {
@@ -12,6 +14,38 @@ export function ReplayLink({ traceId }: { traceId: string }) {
     <Link to="/replays/$id" params={{ id: data.replay.session_id }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground" title={`Recorded ${ago(data.replay.at)}`}>
       <Play className="size-3.5" /> Session replay
     </Link>
+  )
+}
+
+type Hit = { session_id: string; user_id: string; anonymous_id: string; url: string; at: string; n: number }
+
+/** On an exception: replays of the people it happened to, opened just before. Nothing when none was recorded. */
+export function ExceptionReplays({ fingerprint, from, to }: { fingerprint: string; from: string; to: string }) {
+  const { data } = useApi<{ sessions: Hit[] }>(`/v1/replays/by-exception/${fingerprint}`, { from, to })
+  if (!data?.sessions.length) return null
+  return (
+    <Panel title="Watch it happen" actions={<span className="text-[11.5px] text-faint">replays whose requests ran into this</span>} bodyClassName="p-1">
+      <DataTable
+        rows={data.sessions}
+        rowKey={(s) => s.session_id}
+        columns={[
+          { key: 'at', header: 'When', cell: (s) => <span className="num text-muted-foreground">{clock(s.at)}</span>, width: '190px' },
+          { key: 'who', header: 'Who', cell: (s) => (s.user_id ? <span className="num">{s.user_id}</span> : <span className="text-faint">not signed in</span>) },
+          { key: 'page', header: 'Page', cell: (s) => <span className="num truncate text-muted-foreground">{pathOf(s.url)}</span> },
+          { key: 'n', header: 'Requests', align: 'right', cell: (s) => <span className="num">{s.n}</span>, sort: (s) => s.n, width: '100px' },
+          {
+            key: 'watch',
+            header: '',
+            width: '90px',
+            cell: (s) => (
+              <Link to="/replays/$id" params={{ id: s.session_id }} search={{ at: s.at }} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground">
+                <Play className="size-3" /> Watch
+              </Link>
+            ),
+          },
+        ]}
+      />
+    </Panel>
   )
 }
 

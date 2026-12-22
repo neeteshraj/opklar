@@ -76,6 +76,11 @@ export class ReplayService extends BaseService<ReplayRepository> {
     return new Map((await this.repo.latest(project, q, w)).map((r) => [shown(q, r.label), { session_id: r.session_id, at: r.at }]))
   }
 
+  /** Replays of the people an exception group happened to. */
+  async byException(project: string, fingerprint: string, w: Window) {
+    return (await this.repo.byException(project, fingerprint, w)).map((r) => ({ ...r, n: Number(r.n) }))
+  }
+
   async byTrace(project: string, trace: string) {
     const [hit] = await this.repo.byTrace(project, trace)
     return hit ?? null

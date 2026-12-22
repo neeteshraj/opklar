@@ -44,7 +44,7 @@ async function seed(run: string) {
 }
 
 /** A short recorded visit: one page, a click, a console line and a failed request. Returns its session id. */
-async function sendReplay(run: string) {
+async function sendReplay(run: string, traceId: string) {
   const id = `s_${run}`.replace(/[^a-zA-Z0-9_-]/g, '')
   const at = Date.now() - 60_000
   const text = (n: number, textContent: string) => ({ type: 3, id: n, textContent })
@@ -54,7 +54,7 @@ async function sendReplay(run: string) {
   const body = {
     session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [{ at: at + 1500, kind: 'rage', target: 'button#pay', text: 'Pay', url: 'https://shop.test/checkout' }],
     errors: [{ at: at + 3000, message: 'payment failed' }],
-    requests: [{ at: at + 2000, method: 'POST', url: 'https://shop.test/api/pay', status: 502, duration_ms: 120 }],
+    requests: [{ at: at + 2000, method: 'POST', url: 'https://shop.test/api/pay', status: 502, duration_ms: 120, trace_id: traceId }],
     events: [
       { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
       { type: 2, timestamp: at + 1, data: { node: page, initialOffset: { top: 0, left: 0 } } },
@@ -208,7 +208,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     // Real data for this account: sent with its own ingest key.
     await seed(run)
     const traceId = await sendTrace(run)
-    const replayId = await sendReplay(run)
+    const replayId = await sendReplay(run, traceId)
 
     // TanStack Router writes arrays in the URL as JSON.
     const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
@@ -287,6 +287,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       ['/replays?view=frustration', 'table a[href*="/alerts?create"]'],
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
       [`/alerts/${rageId}`, `a[href*="/replays/${replayId}?at="]`], // the replay to watch, once it fires
+      [`/exceptions/${fingerprint}?range=1h`, `a[href*="/replays/${replayId}?at="]`],
       ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {

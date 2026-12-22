@@ -22,6 +22,7 @@ export type SessionRow = {
   dead_clicks: number
   bytes: number
 }
+export type HitRow = { session_id: string; user_id: string; anonymous_id: string; url: string; at: string; n: number }
 export type FrustrationRow = { kind: string; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
 
 /** The rage and dead clicks a query is about, one row each, and what it groups them by. */
@@ -114,6 +115,29 @@ export class ReplayRepository extends BaseRepository {
        ${clicks}
        GROUP BY label ORDER BY max(f_at) DESC LIMIT 1000`,
       params,
+    )
+  }
+
+  /** Sessions whose requests ran into an exception group, latest first: joined by trace, at the part that made the request. */
+  byException(project: string, fingerprint: string, w: Window) {
+    return this.rows<HitRow>(
+      `WITH (
+         SELECT groupArray(trace_id) FROM (
+           -- ponytail: the latest 5000 traces of the group; more only matter past the 20 sessions shown.
+           SELECT trace_id FROM exceptions
+           WHERE project_id = {project:String} AND fingerprint = {fp:String} AND trace_id != ''
+             AND timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp < fromUnixTimestamp64Milli({to:Int64})
+           GROUP BY trace_id ORDER BY max(timestamp) DESC LIMIT 5000
+         )
+       ) AS hit
+       SELECT session_id, argMax(user_id, chunk) AS user_id, any(anonymous_id) AS anonymous_id, argMax(url, chunk) AS url,
+              ${ISO('max(started_at)')} AS at, length(groupUniqArrayArray(arrayFilter(t -> has(hit, t), traces))) AS n
+       FROM replay_chunks FINAL
+       -- A page's clock and the server's may differ, and a request may outlive the part that sent it.
+       WHERE project_id = {project:String} AND hasAny(traces, hit)
+         AND started_at >= fromUnixTimestamp64Milli({from:Int64}) - INTERVAL 1 HOUR AND started_at < fromUnixTimestamp64Milli({to:Int64}) + INTERVAL 1 HOUR
+       GROUP BY session_id ORDER BY max(started_at) DESC LIMIT 20`,
+      { project, fp: fingerprint, from: w.from, to: w.to },
     )
   }
 

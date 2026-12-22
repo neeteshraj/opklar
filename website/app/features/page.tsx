@@ -44,7 +44,7 @@ const AREAS: Area[] = [
       {
         title: 'Exceptions',
         text: 'Failures grouped by cause, with the service where each one started and the release that brought it back.',
-        points: ['Resolve or ignore; a regression reopens it', 'The service that threw first, not just the one that failed', 'Source maps turn minified frames into your code', 'Users affected, first and last seen'],
+        points: ['Resolve or ignore; a regression reopens it', 'The service that threw first, not just the one that failed', 'Source maps turn minified frames into your code', 'Users affected, first and last seen', 'Replays of the people it happened to, a click away'],
         shot: <Shot.ExceptionShot />,
       },
       {

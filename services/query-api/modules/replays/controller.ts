@@ -4,6 +4,7 @@ import { BaseController } from '../../lib/core.ts'
 import { DAY, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { replaysQuerySchema } from '../dashboards/schema.ts'
+import { fingerprint } from '../exceptions/schema.ts'
 import { ReplayService } from './service.ts'
 
 const window = windowSchema(DAY, 30 * DAY, 'replays are kept for 30 days')
@@ -38,6 +39,12 @@ export class ReplayController extends BaseController<ReplayService> {
   @Get('/by-trace/:trace')
   async byTrace(req: FastifyRequest<{ Params: { trace: string } }>) {
     return { replay: await this.service.byTrace(req.project, this.parse(traceId, req.params.trace)) }
+  }
+
+  /** Sessions whose requests ran into an exception group. */
+  @Get('/by-exception/:fingerprint')
+  async byException(req: FastifyRequest<{ Params: { fingerprint: string } }>) {
+    return { sessions: await this.service.byException(req.project, this.parse(fingerprint, req.params.fingerprint), this.parse(window, req.query)) }
   }
 
   @Get('/:id')

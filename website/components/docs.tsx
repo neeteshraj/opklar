@@ -299,7 +299,7 @@ service:
         <p>Name the person on every page once you know who is signed in, so their replays show on their page, and say when nobody is:</p>
         <Code lang="ts">{`window.oriel.replay.identify(user?.id ?? '')`}</Code>
         <p>
-          A recording is about one person. Signing in keeps the recording, so what led up to it stays; signing out, or someone else signing in, ends it and begins another, with a new anonymous id, so nothing that follows shows under the person who left. Call it once the page no longer shows their data: the new recording opens with the page as it is then. After a sign-out that loads a new page, call it as early as you can, because until then the page still counts as the person before: if you call within 5 seconds, what it recorded so far is dropped; later than that, some of it has already been sent under them.
+          A recording is about one person. Signing in keeps the recording, so what led up to it stays; signing out, or someone else signing in, ends it and begins another, with a new anonymous id, so nothing that follows shows under the person who left. Coming back to a tab left alone for half an hour begins another too. Call it once the page no longer shows their data: the new recording opens with the page as it is then. After a sign-out that loads a new page, call it as early as you can, because until then the page still counts as the person before: if you call within 5 seconds, what it recorded so far is dropped; later than that, some of it has already been sent under them.
         </p>
         <H2 id="traces">Linking requests to traces</H2>
         <p>
@@ -591,6 +591,9 @@ remote_write:
       <>
         <p>
           Exceptions come from span events and from logs that carry one. Groups can be resolved or ignored; a resolved group that happens again reopens as a regression. Each shows its first and last occurrence, its stack, the people affected and what they were doing.
+        </p>
+        <p>
+          <strong>Watch it happen</strong>, on a group&apos;s page, lists the latest 20 session replays whose requests ran into it, each opened at the part that made the request. They are matched by trace, so the replay script must be on your pages and your services must continue its traces: see <Link href="/docs/browser#traces">Linking requests to traces</Link>.
         </p>
         <H2 id="source-maps">Source maps</H2>
         <p>
