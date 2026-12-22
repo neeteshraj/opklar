@@ -550,6 +550,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
               {c.type === 'regression' && <p className="pb-2 text-[12px] text-muted-foreground">Fires when a group you marked resolved happens again.</p>}
             </div>
             <PreviewLine result={preview.data} error={preview.error} loading={preview.isFetching} />
+            {c.type === 'threshold' && ready && <Replay spec={spec} />}
           </div>
 
           <Field label="Severity">
@@ -687,6 +688,67 @@ export function ChannelRow({ channel: ch, email, onChange, onRemove }: { channel
       <Button variant="ghost" size="icon" className="size-8 shrink-0 rounded-md" aria-label="Remove channel" onClick={onRemove}>
         <X className="size-3.5" />
       </Button>
+    </div>
+  )
+}
+
+type Replayed = { days: number; firings: number; short: number; firing_share: number; spans: { from: number; to: number | null }[] }
+const REPLAY_DAYS = 14
+
+/**
+ * The rule as written, replayed on the last two weeks: how often it would have fired, how long, and when. Run on
+ * request (it reads two weeks of data); a change to the rule clears the result, which no longer describes it.
+ */
+function Replay({ spec }: { spec: object }) {
+  const key = JSON.stringify(spec)
+  const [result, setResult] = useState<{ key: string; data: Replayed } | null>(null)
+  const [state, setState] = useState<{ key: string; error?: string } | null>(null)
+  const running = state?.key === key && !state.error && result?.key !== key
+  const run = async () => {
+    setState({ key })
+    try {
+      const data = await api<Replayed>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: spec, days: REPLAY_DAYS } })
+      setResult({ key, data })
+    } catch (e) {
+      setState({ key, error: (e as Error).message })
+    }
+  }
+  const data = result?.key === key ? result.data : null
+  const to = Date.now()
+  const from = to - REPLAY_DAYS * 86_400_000
+  const pct = (v: number) => `${Math.round(v * 1000) / 10}%`
+  return (
+    <div className="grid gap-2 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-3 text-[12px]">
+        <Button variant="outline" size="sm" className="h-7 text-[12px]" disabled={running} onClick={run}>
+          {running ? 'Replaying…' : `Replay on the last ${REPLAY_DAYS} days`}
+        </Button>
+        {data ? (
+          <span className={data.firings ? 'text-foreground' : 'text-muted-foreground'}>
+            Would have fired {data.firings === 1 ? 'once' : `${data.firings} times`}
+            {data.firings ? `, ${pct(data.firing_share)} of the time${data.short ? `; ${data.short} over within ten minutes` : ''}` : ''}.
+          </span>
+        ) : state?.key === key && state.error ? (
+          <span className="text-faint">Could not replay: {state.error}</span>
+        ) : result ? (
+          <span className="text-faint">The rule changed since the last replay.</span>
+        ) : (
+          <span className="text-faint">How often it would have fired, on its own data.</span>
+        )}
+      </div>
+      {data && (
+        // Two weeks as a strip: each firing a red mark where it began and for as long as it lasted.
+        <div className="relative h-3 w-full overflow-hidden rounded-sm bg-secondary" role="img" aria-label={`Firings over the last ${REPLAY_DAYS} days`}>
+          {data.spans.map((s) => (
+            <i
+              key={s.from}
+              className="absolute top-0 h-full bg-error"
+              title={`${clock(new Date(s.from).toISOString())}${s.to ? ` for ${Math.max(1, Math.round((s.to - s.from) / 60_000))} min` : ', still firing'}`}
+              style={{ left: `${((s.from - from) / (to - from)) * 100}%`, width: `max(2px, ${(((s.to ?? to) - s.from) / (to - from)) * 100}%)` }}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
