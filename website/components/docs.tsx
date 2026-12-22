@@ -296,8 +296,11 @@ service:
         <p>
           Strict still records host names, words in address paths, element ids and class names, where people click, and the user id you give to <code>identify</code>. Keep personal data out of those. In the other modes, addresses, error messages and images are recorded as they are.
         </p>
-        <p>Name the person once they sign in, so their replays show on their page:</p>
-        <Code lang="ts">{`window.oriel.replay.identify(user.id)`}</Code>
+        <p>Name the person on every page once you know who is signed in, so their replays show on their page, and say when nobody is:</p>
+        <Code lang="ts">{`window.oriel.replay.identify(user?.id ?? '')`}</Code>
+        <p>
+          A recording is about one person. Signing in keeps the recording, so what led up to it stays; signing out, or someone else signing in, ends it and begins another, with a new anonymous id, so nothing that follows shows under the person who left. Call it once the page no longer shows their data: the new recording opens with the page as it is then. After a sign-out that loads a new page, call it as early as you can, because until then the page still counts as the person before: if you call within 5 seconds, what it recorded so far is dropped; later than that, some of it has already been sent under them.
+        </p>
         <H2 id="traces">Linking requests to traces</H2>
         <p>
           Requests to the page&apos;s own origin carry a W3C <code>traceparent</code> header, so services instrumented with OpenTelemetry continue the trace, and each request in a replay opens its backend trace. For an API on another origin, list it (and allow the <code>traceparent</code> header in its CORS settings):

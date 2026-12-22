@@ -18,9 +18,12 @@
 //   data-propagate="..."    space-separated origins whose requests get a traceparent header (default: this page's
 //                           origin), so the backend's trace continues the one recorded here
 //   data-vitals="false"     do not send Core Web Vitals (sent by default, as $web_vital events)
-//   window.oriel.replay.identify(userId)  ties the session to a person; .stop() ends recording
+//   window.oriel.replay.identify(userId)  ties the session to a person, on every page; '' once they sign out. A
+//                           recording is about one person: signing out, or someone else signing in, begins another
+//   window.oriel.replay.stop()  ends recording
 import { record } from 'rrweb'
 import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
+import { identity } from './identity.ts'
 import { consoleLevelsOf, printable } from './console-lines.ts'
 import { isSecret, MEDIA, maskEvent, maskingOf, plainError, plainUrl, stars } from './privacy.ts'
 import { startVitals } from './vitals.ts'
@@ -72,16 +75,19 @@ function session() {
   sessionStorage.setItem('oriel.replay', JSON.stringify(s))
   return s
 }
-function nextChunk() {
+/** The next chunk's number. Sessions this page has moved on from keep counting: their last chunks may still be going out. */
+const counts = new Map<string, number>()
+function nextChunk(id: string) {
   const s = session()
-  const n = s.chunk++
-  sessionStorage.setItem('oriel.replay', JSON.stringify(s))
-  return { id: s.id, n }
+  const n = Math.max(counts.get(id) ?? 0, s.id === id ? s.chunk : 0)
+  counts.set(id, n + 1)
+  if (s.id === id) sessionStorage.setItem('oriel.replay', JSON.stringify({ ...s, chunk: n + 1 }))
+  return n
 }
-const anonymousId = localStorage.getItem('oriel.anonymous_id') ?? `a_${random(10)}`
-localStorage.setItem('oriel.anonymous_id', anonymousId)
-// Kept for the tab's session, so pages after the sign-in still name the person.
-let userId = sessionStorage.getItem('oriel.replay.user') ?? ''
+const who = identity(sessionStorage, localStorage, () => `a_${random(10)}`)
+/** Goes up when the recording passes to someone else: what began before then is not theirs. */
+let era = 0
+type Whose = { session_id: string; user_id: string; anonymous_id: string }
 
 let events: unknown[] = []
 let size = 0
@@ -98,25 +104,22 @@ async function gzip(text: string) {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
-async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number; frustrations: Frustration[] }, from: number, to: number, leaving: boolean) {
-  const { id, n } = nextChunk()
-  const body = await gzip(JSON.stringify({ session_id: id, chunk: n, started_at: from, ended_at: to, url: urlOf(location.href), user_id: userId, anonymous_id: anonymousId, events: batch, ...extra }))
+async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number; frustrations: Frustration[] }, from: number, to: number, leaving: boolean, whose: Whose) {
+  const body = await gzip(JSON.stringify({ ...whose, chunk: nextChunk(whose.session_id), started_at: from, ended_at: to, url: urlOf(location.href), events: batch, ...extra }))
   // Too big for one chunk: halve it (the extras go with the first half).
   if (body.length > MAX_BYTES && batch.length > 1) {
     const half = Math.ceil(batch.length / 2)
-    await send(batch.slice(0, half), extra, from, to, leaving)
-    await send(batch.slice(half), { requests: [], errors: [], clicks: 0, frustrations: [] }, from, to, leaving)
+    await send(batch.slice(0, half), extra, from, to, leaving, whose)
+    await send(batch.slice(half), { requests: [], errors: [], clicks: 0, frustrations: [] }, from, to, leaving, whose)
     return
   }
   if (body.length > MAX_BYTES) return
   await originalFetch(target, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': key }, body, keepalive: leaving && body.length < 60_000 }).catch(() => {})
 }
 
-async function flush(leaving = false) {
-  if (!events.length) return
-  const batch = events
-  const extra = { requests, errors, clicks, frustrations }
-  const from = started
+/** What has gathered since the last send, taken out of the way of what comes next. */
+function take() {
+  const taken = { batch: events, extra: { requests, errors, clicks, frustrations }, from: started }
   events = []
   size = 0
   lines = 0
@@ -125,7 +128,13 @@ async function flush(leaving = false) {
   clicks = 0
   frustrations = []
   started = Date.now()
-  await send(batch, extra, from, Date.now(), leaving)
+  return taken
+}
+async function flush(leaving = false) {
+  if (!events.length) return
+  const { batch, extra, from } = take()
+  // Whose it is, settled now: they may have signed out by the time a large batch's second half goes.
+  await send(batch, extra, from, Date.now(), leaving, { session_id: session().id, user_id: who.user, anonymous_id: who.anonymous })
 }
 
 // ---------- requests: noted, and carrying a trace the backend continues ----------
@@ -162,12 +171,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const trace = traceFor(url, (h) => headers.get(h), (h, v) => headers.set(h, v))
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
   const at = Date.now()
+  const began = era
+  const done = (status: number) => began === era && requests.push({ at, method, url: urlOf(url), status, duration_ms: Date.now() - at, trace_id: trace })
   try {
     const res = await originalFetch(input instanceof Request ? new Request(input, { headers }) : input, { ...init, headers })
-    requests.push({ at, method, url: urlOf(url), status: res.status, duration_ms: Date.now() - at, trace_id: trace })
+    done(res.status)
     return res
   } catch (err) {
-    requests.push({ at, method, url: urlOf(url), status: 0, duration_ms: Date.now() - at, trace_id: trace })
+    done(0)
     throw err
   }
 }
@@ -190,7 +201,8 @@ XMLHttpRequest.prototype.send = function (this: Noted, body?: Document | XMLHttp
     requestCount++
     const trace = traceFor(n.url, (h) => n.headers.get(h), (h, v) => setHeader.call(this, h, v))
     const at = Date.now()
-    this.addEventListener('loadend', () => requests.push({ at, method: n.method, url: urlOf(n.url), status: this.status, duration_ms: Date.now() - at, trace_id: trace }))
+    const began = era
+    this.addEventListener('loadend', () => began === era && requests.push({ at, method: n.method, url: urlOf(n.url), status: this.status, duration_ms: Date.now() - at, trace_id: trace }))
   }
   return sendXhr.call(this, body)
 }
@@ -294,8 +306,9 @@ addEventListener(
     if (!looksClickable(clickable.tagName.toLowerCase(), { role: clickable.getAttribute('role'), href: clickable.getAttribute('href'), onclick: clickable.hasAttribute('onclick') || typeof (clickable as HTMLElement).onclick === 'function', type: clickable.getAttribute('type'), cursor: style.cursor })) return
     const requestsBefore = requestCount
     const urlBefore = location.href
+    const began = era
     setTimeout(() => {
-      if (lastChange >= at || requestCount !== requestsBefore || location.href !== urlBefore) return
+      if (began !== era || lastChange >= at || requestCount !== requestsBefore || location.href !== urlBefore) return
       frustrations.push({ at, kind: 'dead', target, text, url: urlOf(urlBefore) })
     }, DEAD_MS)
   },
@@ -314,6 +327,31 @@ function elementOf(id: number) {
 }
 const blocked = [blockSelector, strict && MEDIA].filter(Boolean).join(', ')
 
+/** What was hidden, kept with the recording: the player says so to whoever watches it. */
+const notePrivacy = () => note('oriel.privacy', { masking, text: strict ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
+let relabelVitals: (() => void) | undefined
+
+/** The person changed: their recording ends here, and another begins with a picture of the page as it is. */
+function identifyPerson(id: string) {
+  let told = true
+  const left = who.identify(id, (t) => {
+    told = t
+    // Remembered from the page before, and wrong: what this page gathered so far is not theirs, nor surely the
+    // next person's. Nobody gets it.
+    if (told) void flush()
+    else take()
+  })
+  if (!left) return
+  if (!told) relabelVitals?.()
+  era++
+  recentClicks.length = 0
+  sessionStorage.removeItem('oriel.replay')
+  // Before rrweb's first picture there is none to repeat: that one opens the new recording.
+  if (!stop || !recording) return
+  record.takeFullSnapshot()
+  notePrivacy()
+}
+
 function start() {
   if (!key || !endpoint) {
     console.warn('oriel-replay: set data-key and data-endpoint on the script tag')
@@ -324,8 +362,7 @@ function start() {
     console.warn(`oriel-replay: ${invalid} is not a valid CSS selector, so nothing is recorded`)
     return
   }
-  // What was hidden, kept with the recording: the player says so to whoever watches it.
-  note('oriel.privacy', { masking, text: strict ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
+  notePrivacy()
   stop = record({
     emit(event) {
       if (!recording && event.type === FULL_SNAPSHOT) begun()
@@ -346,18 +383,16 @@ function start() {
     collectFonts: false,
   })
   setInterval(() => void flush(), FLUSH_MS)
-  if (script?.dataset.vitals !== 'false') startVitals({ key, endpoint, anonymousId, userId: () => userId })
+  if (script?.dataset.vitals !== 'false') relabelVitals = startVitals({ key, endpoint, who })
 }
 
 ;(window as unknown as { oriel?: object }).oriel = {
   ...((window as unknown as { oriel?: object }).oriel ?? {}),
   replay: {
-    identify(id: string) {
-      userId = String(id).slice(0, 200)
-      sessionStorage.setItem('oriel.replay.user', userId)
-    },
+    identify: identifyPerson,
     stop() {
       stop?.()
+      stop = undefined
       void flush(true)
     },
     get sessionId() {

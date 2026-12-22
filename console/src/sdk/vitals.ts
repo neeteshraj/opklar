@@ -15,7 +15,12 @@ export function pageOf(pathname: string) {
 /** Mobile, tablet or desktop, from the layout width (what the page was designed for, more than the device). */
 export const deviceOf = (width: number) => (width < 768 ? 'mobile' : width < 1100 ? 'tablet' : 'desktop')
 
-export function startVitals(o: { key: string; endpoint: string; anonymousId: string; userId: () => string }) {
+/**
+ * Reports as `who` is when a value settles. Returns a function that forgets who the waiting reports are about, for
+ * a page that turns out to be someone else's than it remembered.
+ */
+export function startVitals(o: { key: string; endpoint: string; who: { user: string; anonymous: string } }) {
+  const ids = () => ({ anonymous_id: o.who.anonymous, user_id: o.who.user || undefined })
   const queue: object[] = []
   const send = (leaving: boolean) => {
     if (!queue.length) return
@@ -30,8 +35,7 @@ export function startVitals(o: { key: string; endpoint: string; anonymousId: str
       event_id: crypto.randomUUID(),
       event_name: '$web_vital',
       timestamp: new Date().toISOString(),
-      anonymous_id: o.anonymousId,
-      ...(o.userId() ? { user_id: o.userId() } : {}),
+      ...ids(),
       properties: {
         metric: m.name,
         value: Math.round(m.value * 1000) / 1000,
@@ -47,4 +51,5 @@ export function startVitals(o: { key: string; endpoint: string; anonymousId: str
   for (const on of [onLCP, onINP, onCLS, onFCP, onTTFB]) on(report)
   addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && send(true))
   setInterval(() => send(false), 10_000)
+  return () => queue.forEach((e) => Object.assign(e, ids()))
 }
