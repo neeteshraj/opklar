@@ -1,7 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
-import type { ReplaysQuery } from '../dashboards/schema.ts'
+import { isShare, type ReplaysQuery } from '../dashboards/schema.ts'
 import { PeopleRepository } from '../people/repository.ts'
 import { type Cause, why } from './cause.ts'
 import { type ReleaseRow, ReplayRepository } from './repository.ts'
@@ -13,8 +13,10 @@ const MAX_SERIES = 20
 /** Below this many visits, one unlucky one moves the share too far to compare releases by it. */
 const ENOUGH_SESSIONS = 20
 const KIND: Record<string, string> = { rage: 'Rage clicks', dead: 'Dead clicks' }
+/** What a visit is called when the page's script tag names no app, or no release. */
+const UNNAMED: Record<string, string> = { service: 'unknown app', release: 'no release named' }
 /** A series' label as people see it. */
-const shown = (q: ReplaysQuery, label: string) => (q.group_by === 'kind' ? (KIND[label] ?? label) : label)
+const shown = (q: ReplaysQuery, label: string) => (q.group_by === 'kind' ? (KIND[label] ?? label) : label || (UNNAMED[q.group_by ?? ''] ?? ''))
 
 @Service(ReplayRepository, PeopleRepository)
 export class ReplayService extends BaseService<ReplayRepository> {
@@ -67,28 +69,30 @@ export class ReplayService extends BaseService<ReplayRepository> {
     return (await this.repo.frustration(project, w)).map((r) => ({ ...r, n: Number(r.n), sessions: Number(r.sessions) }))
   }
 
-  /** A panel or alert rule's series, in the shape every source answers with. */
-  async series(project: string, q: ReplaysQuery, w: Window, step?: number) {
+  /** A panel or alert rule's series, in the shape every source answers with. `whole`: a share's steps are counted back from the window's end. */
+  async series(project: string, q: ReplaysQuery, w: Window, step?: number, whole = false) {
     const s = step ?? STEPS.find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
+    const origin = whole ? w.to - Math.ceil((w.to - w.from) / 1000 / s) * s * 1000 : 0
+    const rows: { bucket: number; label: string; n: number; share?: number }[] = isShare(q) ? await this.repo.shares(project, q, w, s, origin) : await this.repo.series(project, q, w, s)
     const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
-    for (const r of await this.repo.series(project, q, w, s)) {
+    for (const r of rows) {
       const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: shown(q, r.label) } : {}, points: [], total: 0 }
-      one.points.push([Number(r.bucket), Number(r.n)])
+      one.points.push([Number(r.bucket), Number(r.share ?? r.n)])
       one.total += Number(r.n)
       series.set(r.label, one)
     }
     const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'replays',
-      unit: q.measure === 'sessions' ? '{session}' : '{click}',
-      agg: 'count',
+      unit: isShare(q) ? '1' : q.measure === 'sessions' ? '{session}' : '{click}',
+      agg: isShare(q) ? 'share' : 'count',
       interval_seconds: s,
       truncated: sorted.length > MAX_SERIES,
       series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
     }
   }
 
-  /** The latest click behind each series, by its label ('' when there is one series): which replay to watch, and when. */
+  /** The latest click (or error) behind each series, by its label ('' when there is one series): which replay to watch, and when. */
   async latest(project: string, q: ReplaysQuery, w: Window) {
     return new Map((await this.repo.latest(project, q, w)).map((r) => [shown(q, r.label), { session_id: r.session_id, at: r.at }]))
   }
@@ -99,7 +103,7 @@ export class ReplayService extends BaseService<ReplayRepository> {
     // A session in both is shown at the error itself, not at the part that made the request.
     const seen = new Set(threw.map((r) => r.session_id))
     const sessions = [...threw, ...touched.filter((r) => !seen.has(r.session_id))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 20).map((r) => ({ ...r, n: Number(r.n) }))
-    return { sessions, why: why(cause, threw.length > 0), counted: cause.kind === 'clicks' ? ('clicks' as const) : threw.length ? ('times' as const) : ('requests' as const) }
+    return { sessions, why: why(cause, threw.length > 0), counted: cause.kind === 'replays' && !isShare(cause.q) ? ('clicks' as const) : cause.kind === 'replays' || threw.length ? ('times' as const) : ('requests' as const) }
   }
 
   async byTrace(project: string, trace: string) {

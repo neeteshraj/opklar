@@ -27,7 +27,17 @@ export function backtest(series: Point[][], c: BacktestCondition, from: number, 
   const end = indexed.map(() => 0)
   const spans: { from: number; to: number | null }[] = []
   let open: { from: number; to: number | null } | null = null
+  // A stretch with nothing in it ends a firing, as it does when the rule is evaluated.
+  let last = 0
+  const lapse = (t: number) => {
+    if (open && t - last > windowS) {
+      spans.push({ ...open, to: (last + windowS) * 1000 })
+      open = null
+    }
+    last = t
+  }
   for (const t of times) {
+    lapse(t)
     let breaching = false
     indexed.forEach((s, i) => {
       while (end[i]! < s.length && s[end[i]!]![0] <= t) end[i]!++
@@ -43,6 +53,7 @@ export function backtest(series: Point[][], c: BacktestCondition, from: number, 
       open = null
     }
   }
+  lapse(to / 1000 - step)
   if (open) spans.push(open)
   const firingMs = spans.reduce((a, s) => a + ((s.to ?? to) - s.from), 0)
   return {

@@ -3,7 +3,7 @@ import { type ChartMarker, type ChartSeries, TimeSeries } from '@/components/cha
 import { DataTable, Empty, ErrorBox, ChartSkeleton, Loading, seriesColor } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ApiError, type MetricKeys, type MetricPanelQuery, type MetricResult, type PanelQuery, type PanelView, type Params, useApi } from '@/lib/api'
+import { ApiError, isShare, type MetricKeys, type MetricPanelQuery, type MetricResult, type PanelQuery, type PanelView, type Params, useApi } from '@/lib/api'
 import { isNum, LEVEL_COLOR, metricFormat } from '@/lib/format'
 import { iso } from '@/lib/time'
 
@@ -20,7 +20,7 @@ function requestOf(q: AnyQuery): { path: string; params: Params } {
   if (q.source === 'logs') return { path: '/v1/logs/series', params: { measure: q.measure, service: q.service, level: q.level, q: q.q, group_by: q.group_by, where: q.where } }
   if (q.source === 'profiles') return { path: '/v1/profiles/series', params: { service: q.service, type: q.type, function: q.function, measure: q.measure } }
   if (q.source === 'uptime') return { path: '/v1/uptime/series', params: { measure: q.measure, stat: q.stat, check: q.check, tag: q.tag, group_by: q.group_by } }
-  if (q.source === 'replays') return { path: '/v1/replays/series', params: { measure: q.measure, kind: q.kind, page: q.page, element: q.element, group_by: q.group_by } }
+  if (q.source === 'replays') return { path: '/v1/replays/series', params: { measure: q.measure, kind: q.kind, page: q.page, element: q.element, service: q.service, release: q.release, min_visits: q.min_visits, group_by: q.group_by, step: q.step } }
   if (q.source === 'vitals') return { path: '/v1/web-vitals/series', params: { metric: q.metric, stat: q.stat, page: q.page, device: q.device, host: q.host, group_by: q.group_by } }
   return { path: '/v1/exceptions/series', params: { measure: q.measure, service: q.service, type: q.type, fingerprint: q.fingerprint, origin: q.origin, group_by: q.group_by } }
 }
@@ -34,6 +34,7 @@ export function queryLabel(q: AnyQuery) {
   if (q.source === 'traces') return `${MEASURE_LABEL[q.measure] ?? `${q.measure} latency`}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.operation ? ` · ${q.operation}` : ''}`
   if (q.source === 'profiles') return q.function ? `${q.measure === 'value' ? q.type ?? 'cpu' : `${q.measure === 'self_share' ? 'own ' : ''}share of ${q.type ?? 'cpu'}`} · ${q.function}` : `${q.type ?? 'cpu'} · ${q.service}`
   if (q.source === 'uptime') return `${UPTIME_LABEL[q.measure]}${q.measure === 'failed_share' ? '' : ` ${q.stat ?? 'avg'}`}${q.tag ? ` · ${q.tag}` : q.check?.length ? ` · ${q.check.length} ${q.check.length === 1 ? 'check' : 'checks'}` : ''}`
+  if (isShare(q) && q.source === 'replays') return `${q.measure === 'error_free' ? 'visits' : 'people'} free of errors${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.release ? ` · ${q.release}` : ''}`
   if (q.source === 'replays') {
     const clicks = q.kind ? `${q.kind} clicks` : 'rage and dead clicks'
     return `${q.measure === 'sessions' ? `sessions with ${clicks}` : clicks}${q.element ? ` · ${q.element}` : ''}${q.page ? ` · ${q.page}` : ''}`
@@ -43,6 +44,9 @@ export function queryLabel(q: AnyQuery) {
     return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${q.type ? ` · ${q.type}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.origin ? ' · where they started' : ''}`
   return `${q.measure === 'rate' ? 'logs/s' : 'logs'}${q.level?.length ? ` · ${q.level.join(', ')}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.q ? ` · "${q.q}"` : ''}`
 }
+
+/** A rule's query for its chart. A share is judged over the whole window, so each point is one: finer ones may have too few visits for a figure. */
+export const asJudged = (q: PanelQuery, c?: { window_minutes: number }): PanelQuery => (c && q.source === 'replays' && isShare(q) ? { ...q, step: c.window_minutes * 60 } : q)
 
 const COUNTED = new Set(['rate', 'increase', 'count', 'errors', 'error_rate'])
 const TOTALLED = new Set(['count', 'increase'])

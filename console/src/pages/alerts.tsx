@@ -9,7 +9,7 @@ import { ImpactPanel } from '@/components/impact'
 import { Transfer } from '@/components/transfer'
 import { everyText, RepeatFields, repeatBody, type RepeatValue } from '@/components/repeat-fields'
 import { ChangeList } from '@/components/history'
-import { MetricView, queryLabel } from '@/components/metric-chart'
+import { asJudged, MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -26,6 +26,7 @@ import {
   type AlertSpec,
   type AlertState,
   api,
+  isShare,
   type MetricInfo,
   type PanelQuery,
   useApi,
@@ -42,7 +43,7 @@ const STATE: Record<AlertResult['state'] | 'disabled', { label: string; classNam
 }
 function StatePill({ state }: { state: keyof typeof STATE }) {
   const s = STATE[state]
-  return <span className={cn('inline-flex h-5 items-center rounded-[3px] px-1.5 text-[11px] font-medium', s.className)}>{s.label}</span>
+  return <span className={cn('inline-flex h-5 shrink-0 items-center rounded-[3px] px-1.5 text-[11px] font-medium', s.className)}>{s.label}</span>
 }
 const stateOf = (r: AlertRule): keyof typeof STATE => (!r.enabled ? 'disabled' : (r.state?.state ?? 'ok'))
 
@@ -58,19 +59,20 @@ function formatOf(q: PanelQuery, metricUnit?: string) {
   if (q.source === 'exceptions') return metricFormat(q.measure === 'rate' ? '{exception}/s' : '{exception}', q.measure)
   if (q.source === 'vitals') return metricFormat(q.stat === 'poor_share' || q.metric === 'CLS' ? '1' : 'ms', q.stat ?? 'p75')
   if (q.source === 'uptime') return metricFormat(q.measure === 'failed_share' || q.measure === 'cls' ? '1' : 'ms', q.stat ?? 'avg')
-  if (q.source === 'replays') return metricFormat('', 'count')
+  if (q.source === 'replays') return isShare(q) ? metricFormat('1', 'share') : metricFormat('', 'count')
   if (q.source === 'profiles') return metricFormat(q.function && q.measure !== 'value' ? '1' : /space|bytes/.test(q.type ?? '') ? 'By' : '', '')
   return metricFormat(q.measure === 'rate' ? '{log}/s' : '{log}', q.measure)
 }
 
-/** "above 0.5 · last over 5m", in words a person would use. */
-export function conditionText(c: AlertCondition, format: (v: number) => string = String) {
+/** "above 0.5 · last over 5m", in words a person would use. A share is of the whole window: there is nothing to average. */
+export function conditionText(c: AlertCondition, format: (v: number) => string = String, share = false) {
   if (c.type === 'new') return `a new exception · within ${c.window_minutes}m`
   if (c.type === 'regression') return `a resolved exception again · within ${c.window_minutes}m`
   if (c.type === 'deploy') return `a deploy made it worse · within ${c.window_minutes}m`
+  const over = `${share ? '' : `${c.reduce} `}over ${c.window_minutes}m`
   return c.type === 'threshold'
-    ? `${c.op} ${format(c.threshold)} · ${c.reduce} over ${c.window_minutes}m`
-    : `${c.direction === 'both' ? 'unusual' : `unusually ${c.direction === 'above' ? 'high' : 'low'}`} (${c.sensitivity}σ vs ${c.baseline_hours}h) · ${c.reduce} over ${c.window_minutes}m`
+    ? `${c.op} ${format(c.threshold)} · ${over}`
+    : `${c.direction === 'both' ? 'unusual' : `unusually ${c.direction === 'above' ? 'high' : 'low'}`} (${c.sensitivity}σ vs ${c.baseline_hours}h) · ${over}`
 }
 
 /** One-click rules worth having on any project, from what every OpenTelemetry app sends. */
@@ -181,7 +183,7 @@ export function AlertsPage() {
                   ),
                   sort: (r) => r.name.toLowerCase() },
                 { key: 'query', header: 'Watches', cell: (r) => <span className="num text-muted-foreground">{describeQuery(r.query)}</span> },
-                { key: 'condition', header: 'Condition', cell: (r) => <span className="text-muted-foreground">{conditionText(r.condition)}</span> },
+                { key: 'condition', header: 'Condition', cell: (r) => <span className="text-muted-foreground">{conditionText(r.condition, (v) => formatOf(r.query)(v), isShare(r.query))}</span> },
                 { key: 'since', header: 'Since', align: 'right', cell: (r) => <span className="text-muted-foreground">{r.enabled && r.state ? ago(r.state.since) : '–'}</span>, sort: (r) => r.state?.since ?? '' },
               ]}
             />
@@ -310,7 +312,7 @@ export function AlertPage() {
           <Fact label="Now">{r.enabled ? (r.state?.message ?? 'Waiting for the first evaluation') : 'Turned off: not evaluated, never notifies'}</Fact>
           {r.enabled && r.state && <Fact label="Since">{`${clock(r.state.since)} (${ago(r.state.since)}), checked ${ago(r.state.evaluated_at)}`}</Fact>}
           <Fact label="Query"><span className="num">{describeQuery(q)}{[q.group_by ?? []].flat().length ? ` by ${[q.group_by].flat().join(', ')}` : ''}{'where' in q && q.where?.length ? ` where ${q.where.join(', ')}` : ''}</span></Fact>
-          <Fact label="Condition">{conditionText(r.condition, (v) => format(v))}</Fact>
+          <Fact label="Condition">{conditionText(r.condition, (v) => format(v), isShare(r.query))}</Fact>
           <Fact label="Severity"><SeverityTag severity={r.severity ?? 'warning'} /></Fact>
           {r.state?.state === 'firing' && (
             <Fact label="Response">
@@ -349,7 +351,7 @@ export function AlertPage() {
         )}
         {(() => {
           const incident = incidentOf(r)
-          // Who was affected is told from failed requests, which rage and dead clicks are not: their replays tell it.
+          // Who was affected is told from failed requests, which rage and dead clicks and page errors are not: their replays tell it.
           if (!incident || r.query.source === 'replays') return null
           const q = r.query as { service?: string[]; fingerprint?: string; source: string }
           const services = q.service?.length ? q.service : [...new Set((r.state?.breaches ?? []).map((b) => b.labels.service).filter((s): s is string => !!s))]
@@ -364,7 +366,7 @@ export function AlertPage() {
           )
         })()}
         <Panel title="The query" bodyClassName="p-3">
-          <MetricView query={r.query} range={range} height={220} threshold={r.condition.type === 'threshold' ? r.condition.threshold : undefined} />
+          <MetricView query={asJudged(r.query, r.condition)} range={range} height={220} threshold={r.condition.type === 'threshold' ? r.condition.threshold : undefined} />
         </Panel>
         <Panel title="History" bodyClassName="p-1">
           <EventList events={r.events} />
@@ -443,6 +445,8 @@ function startCondition(q: PanelQuery, window_minutes = 5): AlertCondition {
   if (q.source === 'exceptions') return q.fingerprint ? { ...THRESHOLD, window_minutes, reduce: 'sum', threshold: 0 } : { type: 'new', window_minutes }
   // A function's share: a quarter of the whole, held for ten minutes, is a start most services want to hear about.
   if (q.source === 'profiles' && q.function && q.measure !== 'value') return { ...THRESHOLD, window_minutes: 10, reduce: 'avg', threshold: 0.25 }
+  // Of an hour's visits, more than one in a hundred met an error.
+  if (isShare(q)) return { ...THRESHOLD, window_minutes: 60, op: 'below', threshold: 0.99 }
   // Few and far between next to requests: five in a quarter of an hour is worth a look.
   if (q.source === 'replays') return { ...THRESHOLD, window_minutes: 15, reduce: 'sum', threshold: 5 }
   return { ...THRESHOLD, window_minutes, reduce: q.source === 'logs' && q.measure === 'count' ? 'sum' : 'avg' }
@@ -456,6 +460,7 @@ function thresholdUnit(q: PanelQuery, metricUnit: string | undefined, reduce?: s
   if (q.source === 'profiles') return q.function && q.measure !== 'value' ? 'a fraction of the whole: 0.2 is 20%' : 'per bucket, in the profile’s unit (CPU time in ms)'
   if (q.source === 'vitals') return q.stat === 'poor_share' ? 'a fraction of visits: 0.25 is 25%' : q.metric === 'CLS' ? 'a score: 0.1 is good' : 'ms'
   if (q.source === 'uptime') return q.measure === 'failed_share' ? 'a fraction of checks: 0.1 is 10%' : q.measure === 'cls' ? 'a score: 0.1 is good' : 'ms'
+  if (isShare(q)) return 'a fraction: 0.99 is 99%'
   if (q.measure === 'rate') return 'per second'
   const what = q.source === 'logs' ? 'logs' : q.source === 'replays' ? (q.measure === 'sessions' ? 'sessions' : 'clicks') : 'exceptions'
   return reduce === 'sum' ? `${what} in the window` : `${what} per bucket`
@@ -483,8 +488,8 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
     setD((x) => ({
       ...x,
       query,
-      // A new source starts with the reduce that suits it.
-      condition: query.source === x.query.source ? x.condition : startCondition(query, x.condition.window_minutes),
+      // A new source, or a share in place of a count, starts with the condition that suits it.
+      condition: query.source === x.query.source && isShare(query) === isShare(x.query) ? x.condition : startCondition(query, x.condition.window_minutes),
     }))
   const setCond = (c: object) => setD((x) => ({ ...x, condition: { ...x.condition, ...c } as AlertCondition }))
   const c = d.condition
@@ -513,7 +518,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{id ? 'Edit alert rule' : 'New alert rule'}</DialogTitle>
-          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals, profiles, uptime results, or rage and dead clicks. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
+          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals, profiles, uptime results, rage and dead clicks, or the share of visits free of errors. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name">
@@ -531,7 +536,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
                   ...d,
                   condition:
                     t === 'threshold'
-                      ? { ...THRESHOLD, reduce: 'reduce' in c ? c.reduce : 'sum' }
+                      ? isShare(q) ? startCondition(q) : { ...THRESHOLD, reduce: 'reduce' in c ? c.reduce : 'sum' }
                       : t === 'anomaly'
                         ? { ...ANOMALY, reduce: 'reduce' in c ? c.reduce : 'avg' }
                         : { type: t, window_minutes: c.window_minutes },
@@ -550,7 +555,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
               ]}
             />
             <div className="flex flex-wrap items-end gap-3">
-              {(c.type === 'threshold' || c.type === 'anomaly') && (
+              {(c.type === 'threshold' || c.type === 'anomaly') && !isShare(q) && (
                 <Field label="Take the">
                   <Segmented label="Reduce" value={c.reduce} onChange={(reduce) => setCond({ reduce })} options={(['avg', 'max', 'min', 'last', 'sum'] as const).map((v) => ({ value: v, label: v }))} />
                 </Field>

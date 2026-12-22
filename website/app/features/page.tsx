@@ -98,13 +98,13 @@ const AREAS: Area[] = [
       {
         title: 'Dashboards',
         text: 'Line, bar, stat, pie, top-list and table panels over metrics, traces, logs and exceptions, with variables that filter every panel at once.',
-        points: ['Panels on any source, uptime checks and rage clicks included', 'Eight presets to start from', 'A project’s whole setup as one JSON file, for a repository and CI, with a dry run first', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
+        points: ['Panels on any source: uptime checks, rage clicks and error-free visits included', 'Eight presets to start from', 'A project’s whole setup as one JSON file, for a repository and CI, with a dry run first', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
         shot: <Shot.DashboardShot />,
       },
       {
         title: 'Alerts',
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Rules on uptime results too: slow checks, failure rates, browser vitals', 'Rules on rage clicks and dead clicks, with a replay to watch in the notification', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy, or every week', 'Rules exported and imported as JSON', 'Who changed a rule, check or dashboard, and what, field by field; any version restored', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
+        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Rules on uptime results too: slow checks, failure rates, browser vitals', 'Rules on rage clicks, dead clicks and the share of visits free of errors, with a replay to watch in the notification', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy, or every week', 'Rules exported and imported as JSON', 'Who changed a rule, check or dashboard, and what, field by field; any version restored', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
         shot: <Shot.AlertsShot />,
       },
       {
@@ -146,7 +146,7 @@ const AREAS: Area[] = [
       {
         title: 'Session replay',
         text: 'Watch what someone saw and did in your web app, with every request they made beside it, each one a click away from its backend trace.',
-        points: ['Masking in the browser, before anything is sent: strict, form fields only, or off', 'Breadcrumbs, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Each request carries the trace the backend continues', 'Rage clicks and dead clicks found for you, by element, with alerts and panels on them', 'Clicks in anger and page errors on each person’s timeline, a click from the replay', 'Error-free visits and people for each release, against the one before'],
+        points: ['Masking in the browser, before anything is sent: strict, form fields only, or off', 'Breadcrumbs, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Each request carries the trace the backend continues', 'Rage clicks and dead clicks found for you, by element, with alerts and panels on them', 'Clicks in anger and page errors on each person’s timeline, a click from the replay', 'Error-free visits and people for each release, against the one before, and an alert when a release breaks'],
         shot: <Shot.ReplayShot />,
       },
       {

@@ -266,15 +266,24 @@ export type UptimePanelQuery = {
   tag?: string
   group_by?: 'check' | 'location'
 }
-/** Rage and dead clicks from session replays, or the sessions that had one; of a page or an element, or all. */
+/**
+ * Rage and dead clicks from session replays, or the sessions that had one; of a page or an element, or all. Or the
+ * share of visits, or of people, that met no error in the page; of an app or a release, or all.
+ */
 export type ReplaysPanelQuery = {
   source: 'replays'
-  measure?: 'clicks' | 'sessions'
+  measure?: 'clicks' | 'sessions' | 'error_free' | 'error_free_people'
   kind?: 'rage' | 'dead'
   page?: string
   element?: string
-  group_by?: 'page' | 'element' | 'kind'
+  service?: string[]
+  release?: string
+  min_visits?: number
+  group_by?: 'page' | 'element' | 'kind' | 'service' | 'release'
+  step?: number
 }
+/** Whether a query is a share of visits or people, and not a count of clicks. */
+export const isShare = (q: { source?: string; measure?: string }) => q.source === 'replays' && !!q.measure?.startsWith('error_free')
 export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery | UptimePanelQuery | ReplaysPanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12

@@ -1455,6 +1455,35 @@ test('errors thrown in the page are exceptions, one group across builds by their
       [[`2b_${run}`, 2, 0.5, 2, 0.5, 1, null, at + 1000], [`1a_${run}`, 1, 0, 1, 0, 1, null, at]],
     )
   })
+
+  // The same share, for panels and rules: by release, of visits or of people, of one app or one release.
+  const shares = async (q: string) => (await read(`/v1/replays/series?range=1h&step=86400&service=${service}&${q}`)).body.series.map((s: any) => [s.labels.release ?? 'all', s.points.map((p: number[]) => Number(p[1]!.toFixed(3)))]).sort()
+  assert.deepEqual(await shares('measure=error_free&group_by=release'), [[`1a_${run}`, [0]], [`2b_${run}`, [0.5]]])
+  assert.deepEqual(await shares('measure=error_free_people'), [['all', [0.333]]])
+  assert.deepEqual(await shares(`measure=error_free&release=2b_${run}`), [['all', [0.5]]])
+  // Too few visits to say.
+  assert.deepEqual(await shares('measure=error_free&group_by=release&min_visits=2'), [[`2b_${run}`, [0.5]]])
+  // A share is of whole visits, not of clicks.
+  assert.equal((await read('/v1/replays/series?measure=error_free&kind=rage')).status, 400)
+
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${QUERY_URL}${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return res.status === 204 ? null : ((await res.json()) as any)
+  }
+  const query = { source: 'replays', measure: 'error_free', service: [service], group_by: 'release', min_visits: 2 }
+  const rule = { name: `Errors in ${service}`, enabled: false, query, condition: { type: 'threshold', reduce: 'avg', window_minutes: 15, op: 'below', threshold: 0.99 } }
+  const low = await send('POST', '/v1/alerts/preview', rule)
+  assert.deepEqual([low.state, low.value], ['firing', 0.5], JSON.stringify(low))
+  assert.equal(low.message, `share of visits of ${service} without an error in the page below 99% (over 15m): 2b_${run} 50%`)
+  assert.deepEqual(low.breaches[0].replay, { session_id: `thrown_${run}_1`, at: new Date(at + 1200).toISOString().replace('Z', '000Z') })
+  assert.equal((await send('POST', '/v1/alerts/preview', { ...rule, query: { ...query, min_visits: 20 } })).state, 'nodata')
+  // Its incident shows the visits that met an error, and not the calm one. The firing is written here rather than waited for.
+  const { id } = await send('POST', '/v1/alerts', rule)
+  const started = at + 30_000
+  await sql(`INSERT INTO oriel.alert_events VALUES ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started})), 'firing', 0.5, 'm'), ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started + 5000})), 'ok', NULL, 'm')`)
+  const incident = await send('GET', `/v1/incidents/${encodeURIComponent(`${id}~${started}`)}/replays`)
+  assert.deepEqual([incident.why, incident.counted, incident.sessions.map((s: any) => s.session_id)], [`that met an error in the page in ${service}`, 'times', [`thrown_${run}_1`, `thrown_${run}_0`]])
+  await send('DELETE', `/v1/alerts/${id}`)
   // Once on the person's timeline, as the page error with its replay, not again as an exception.
   const { counts } = (await read(`/v1/people/${person}?range=1h`)).body
   assert.deepEqual([counts.page_errors, counts.exceptions], [1, 0])

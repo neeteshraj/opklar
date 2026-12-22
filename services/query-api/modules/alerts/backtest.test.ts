@@ -25,3 +25,14 @@ test('below, any series breaching, still firing at the end, gaps ignored', () =>
   assert.equal(r.spans[0]!.to, null)
   assert.equal(r.short, 0)
 })
+
+test('hours with nothing in them, as with too few visits at night, end a firing', () => {
+  const hour = (h: number, v: number): Point => [T0 + h * 3600, v]
+  const day = [T0 * 1000, (T0 + 24 * 3600) * 1000] as const
+  const below = { reduce: 'avg', window_minutes: 60, op: 'below', threshold: 0.99 } as const
+  // Bad at 5:00, then nothing until 9:00; bad again at 20:00, and nothing since.
+  const r = backtest([[hour(4, 1), hour(5, 0.9), hour(9, 1), hour(10, 1), hour(20, 0.9)]], below, ...day, 3600)
+  assert.deepEqual(r.spans.map((s) => [(s.from / 1000 - T0) / 3600, (s.to! / 1000 - T0) / 3600]), [[5, 6], [20, 21]])
+  // Bad in the last whole hour: still firing.
+  assert.equal(backtest([[hour(23, 0.9)]], below, ...day, 3600).spans[0]!.to, null)
+})

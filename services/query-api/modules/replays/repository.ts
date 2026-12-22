@@ -2,7 +2,7 @@
 import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
-import type { ReplaysQuery } from '../dashboards/schema.ts'
+import { isShare, type ReplaysQuery } from '../dashboards/schema.ts'
 import { ENTRY } from '../traces/repository.ts'
 import type { Cause } from './cause.ts'
 import { Repository } from '../../../shared/di.ts'
@@ -28,19 +28,24 @@ export type ReleaseRow = { service: string; release: string; sessions: number; f
 export type HitRow = { session_id: string; user_id: string; anonymous_id: string; url: string; at: string; n: number }
 export type FrustrationRow = { kind: string; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
 
-/** The rage and dead clicks a query is about, one row each, and what it groups them by. */
-function frustrated(project: string, q: ReplaysQuery, w: Window) {
+/** Whose visit it was: who signed in, else the browser. */
+const PERSON = `if(user_id != '', user_id, anonymous_id)`
+/** The apps and the release a query names. */
+const APP = `(empty({services:Array(String)}) OR service IN {services:Array(String)}) AND ({release:String} = '' OR release = {release:String})`
+
+/** The moments a query is about, one row each (a rage or dead click; for a share, an error in the page), and what it groups them by. */
+function moments(project: string, q: ReplaysQuery, w: Window) {
   const page = `if(path(f_url) = '', '/', path(f_url))`
   return {
-    label: { page, element: 'f_target', kind: 'f_kind', none: `''` }[q.group_by ?? 'none'],
-    clicks: `FROM replay_chunks FINAL
-       ARRAY JOIN frust_kind AS f_kind, frust_target AS f_target, frust_url AS f_url, frust_at AS f_at
-       -- A chunk holds a few seconds: an hour either side of the window finds every click in it.
+    label: { page, element: 'f_target', kind: 'f_kind', service: 'service', release: 'release', none: `''` }[q.group_by ?? 'none'],
+    rows: `FROM replay_chunks FINAL
+       ARRAY JOIN ${isShare(q) ? 'error_at AS f_at, arrayWithConstant(length(error_at), url) AS f_url' : 'frust_kind AS f_kind, frust_target AS f_target, frust_url AS f_url, frust_at AS f_at'}
+       -- A chunk holds a few seconds: an hour either side of the window finds every moment in it.
        WHERE project_id = {project:String}
          AND started_at >= fromUnixTimestamp64Milli({from:Int64}) - INTERVAL 1 HOUR AND started_at < fromUnixTimestamp64Milli({to:Int64}) + INTERVAL 1 HOUR
-         AND f_at >= fromUnixTimestamp64Milli({from:Int64}) AND f_at < fromUnixTimestamp64Milli({to:Int64})
-         AND ({kind:String} = '' OR f_kind = {kind:String}) AND ({page:String} = '' OR ${page} = {page:String}) AND ({element:String} = '' OR f_target = {element:String})`,
-    params: { project, from: w.from, to: w.to, kind: q.kind ?? '', page: q.page ?? '', element: q.element ?? '' },
+         AND f_at >= fromUnixTimestamp64Milli({from:Int64}) AND f_at < fromUnixTimestamp64Milli({to:Int64}) AND ${APP}
+         ${isShare(q) ? '' : `AND ({kind:String} = '' OR f_kind = {kind:String}) AND ({page:String} = '' OR ${page} = {page:String}) AND ({element:String} = '' OR f_target = {element:String})`}`,
+    params: { project, from: w.from, to: w.to, services: q.service ?? [], release: q.release ?? '', kind: q.kind ?? '', page: q.page ?? '', element: q.element ?? '' },
   }
 }
 
@@ -73,13 +78,12 @@ export class ReplayRepository extends BaseRepository {
    * Newest first, by when the release was first seen (recordings are kept 30 days).
    */
   releases(project: string, w: Window) {
-    const person = `if(user_id != '', user_id, anonymous_id)`
     return this.rows<ReleaseRow>(
       `SELECT r.service AS service, r.release AS release, r.n_sessions AS sessions, r.n_failed AS failed_sessions, r.n_people AS people, r.n_hit AS hit_people, r.n_errors AS errors,
               ${ISO('f.first_at')} AS first_seen, ${ISO('r.last_at')} AS last_seen
        FROM (
          SELECT service, release, uniqExact(session_id) AS n_sessions, uniqExactIf(session_id, errors > 0) AS n_failed,
-                uniqExact(${person}) AS n_people, uniqExactIf(${person}, errors > 0) AS n_hit, sum(errors) AS n_errors, max(started_at) AS last_at
+                uniqExact(${PERSON}) AS n_people, uniqExactIf(${PERSON}, errors > 0) AS n_hit, sum(errors) AS n_errors, max(started_at) AS last_at
          FROM replay_chunks FINAL
          WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})
          GROUP BY service, release
@@ -119,13 +123,13 @@ export class ReplayRepository extends BaseRepository {
 
   /** Rage and dead clicks per bucket, or the sessions that had one, each at its first click in the window. */
   series(project: string, q: ReplaysQuery, w: Window, step: number) {
-    const { label, clicks, params } = frustrated(project, q, w)
+    const { label, rows, params } = moments(project, q, w)
     const at = q.measure === 'sessions' ? 'min(f_at)' : 'f_at'
     return this.rows<{ bucket: number; label: string; n: number }>(
       `SELECT toUnixTimestamp(toStartOfInterval(click_at, toIntervalSecond({step:UInt32}))) AS bucket, series_label AS label, count() AS n
        FROM (
          SELECT ${at} AS click_at, ${label} AS series_label
-         ${clicks}
+         ${rows}
          ${q.measure === 'sessions' ? 'GROUP BY session_id, series_label' : ''}
        )
        GROUP BY bucket, label ORDER BY bucket`,
@@ -133,24 +137,40 @@ export class ReplayRepository extends BaseRepository {
     )
   }
 
-  /** For each of those series, its latest click: the replay to watch, and when. */
+  /**
+   * The share of visits (or of people) that met no error in the page, and of how many, per step. Steps are counted
+   * from `origin`: 0 for the clock's own, or so that a rule's window is one step and not parts of two.
+   */
+  shares(project: string, q: ReplaysQuery, w: Window, step: number, origin: number) {
+    const who = q.measure === 'error_free_people' ? PERSON : 'session_id'
+    return this.rows<{ bucket: number; label: string; n: number; share: number }>(
+      `SELECT toUInt32(intDiv({origin:Int64} + intDiv(toUnixTimestamp64Milli(started_at) - {origin:Int64}, {step:Int64}) * {step:Int64}, 1000)) AS bucket,
+              ${q.group_by ?? `''`} AS label, uniqExact(${who}) AS n, 1 - uniqExactIf(${who}, errors > 0) / n AS share
+       FROM replay_chunks FINAL
+       WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64}) AND ${APP}
+       GROUP BY bucket, label HAVING n >= {min:UInt32} ORDER BY bucket`,
+      { project, from: w.from, to: w.to, origin, step: step * 1000, services: q.service ?? [], release: q.release ?? '', min: q.min_visits ?? 1 },
+    )
+  }
+
+  /** For each of those series, its latest click (or error): the replay to watch, and when. */
   latest(project: string, q: ReplaysQuery, w: Window) {
-    const { label, clicks, params } = frustrated(project, q, w)
+    const { label, rows, params } = moments(project, q, w)
     return this.rows<{ label: string; session_id: string; at: string }>(
       `SELECT ${label} AS label, argMax(session_id, f_at) AS session_id, ${ISO('max(f_at)')} AS at
-       ${clicks}
+       ${rows}
        GROUP BY label ORDER BY max(f_at) DESC LIMIT 1000`,
       params,
     )
   }
 
-  /** The latest sessions something happened to: joined by trace, each at the part that made the request, or at the click. */
+  /** The latest sessions something happened to: joined by trace, each at the part that made the request, or at the click or the error. */
   touched(project: string, c: Cause, w: Window) {
-    if (c.kind === 'clicks') {
-      const { clicks, params } = frustrated(project, c.q, w)
+    if (c.kind === 'replays') {
+      const { rows, params } = moments(project, c.q, w)
       return this.rows<HitRow>(
         `SELECT session_id, argMax(user_id, chunk) AS user_id, any(anonymous_id) AS anonymous_id, argMax(f_url, f_at) AS url, ${ISO('max(f_at)')} AS at, count() AS n
-         ${clicks}
+         ${rows}
          GROUP BY session_id ORDER BY max(f_at) DESC LIMIT 20`,
         params,
       )

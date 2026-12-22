@@ -57,7 +57,7 @@ test('histogram quantiles interpolate inside the bucket', () => {
 
 test('withUnit prints values the way people read them', () => {
   assert.deepEqual(
-    [withUnit(0.2461, 's'), withUnit(2.5, 's'), withUnit(209745200, 'By'), withUnit(512, 'By'), withUnit(0.125, '1'), withUnit(3, '{request}'), withUnit(7, 'ms'), withUnit(1.23456, 'Cel')],
-    ['246ms', '2.5s', '200 MB', '512 B', '12.5%', '3', '7ms', '1.23 Cel'],
+    [withUnit(0.2461, 's'), withUnit(2.5, 's'), withUnit(209745200, 'By'), withUnit(512, 'By'), withUnit(0.125, '1'), withUnit(0.99847, '1'), withUnit(3, '{request}'), withUnit(7, 'ms'), withUnit(1.23456, 'Cel')],
+    ['246ms', '2.5s', '200 MB', '512 B', '12.5%', '99.85%', '3', '7ms', '1.23 Cel'],
   )
 })

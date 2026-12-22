@@ -1,14 +1,17 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, windowSchema } from '../../lib/http.ts'
+import { DAY, repeated, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
-import { replaysQuerySchema } from '../dashboards/schema.ts'
+import { replaysFields, WHOLE_VISITS, wholeVisits } from '../dashboards/schema.ts'
 import { fingerprint } from '../exceptions/schema.ts'
 import { ReplayService } from './service.ts'
 
 const window = windowSchema(DAY, 30 * DAY, 'replays are kept for 30 days')
-const seriesQuery = replaysQuerySchema.omit({ source: true }).extend({ step: z.coerce.number().int().min(60).max(86_400).optional() })
+const seriesQuery = replaysFields
+  .omit({ source: true })
+  .extend({ service: repeated(z.string().max(256)).optional(), step: z.coerce.number().int().min(60).max(86_400).optional() })
+  .refine(wholeVisits, WHOLE_VISITS)
 const flag = z.enum(['true', 'false']).default('false').transform((v) => v === 'true')
 const listQuery = z.object({ person: z.string().max(256).default(''), errors: flag, frustrated: flag })
 const sessionId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'not a session id')
@@ -35,7 +38,7 @@ export class ReplayController extends BaseController<ReplayService> {
     return { elements: await this.service.frustration(req.project, this.parse(window, req.query)) }
   }
 
-  /** Rage and dead clicks as a series, for dashboard panels: the same query alert rules use. */
+  /** Rage and dead clicks, or the share of visits free of errors, as a series for dashboard panels: the same query alert rules use. */
   @Get('/series')
   series(req: FastifyRequest) {
     const { step, ...q } = this.parse(seriesQuery, req.query)

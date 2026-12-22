@@ -18,7 +18,7 @@ import { exported, plan } from '../../lib/transfer.ts'
 
 export const RULES_FORMAT = 'oriel.alert-rules/1'
 import { ProfileService } from '../profiles/service.ts'
-import type { PanelQuery } from '../dashboards/schema.ts'
+import { isShare, type PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, servicesOf, targets } from './oncall.ts'
 import { activeWindow, listed, type SilenceWindow, type WindowSpec } from './windows.ts'
@@ -53,8 +53,10 @@ function describe(q: PanelQuery, agg: string) {
   }
   if (q.source === 'vitals') return `${q.stat === 'poor_share' ? `share of visits with poor ${q.metric}` : `${q.stat} ${q.metric}`}${q.page ? ` of ${q.page}` : ''}${q.device ? ` on ${q.device}` : ''}${q.host ? ` at ${q.host}` : ''}`
   if (q.source === 'replays') {
+    const app = `${of(q.service)}${q.release ? ` ${q.release}` : ''}`
+    if (isShare(q)) return `share of ${q.measure === 'error_free' ? 'visits' : 'people'}${app} without an error in the page`
     const clicks = q.kind ? `${q.kind} clicks` : 'rage and dead clicks'
-    return `${q.measure === 'sessions' ? `sessions with ${clicks}` : clicks}${q.element ? ` on ${q.element}` : ''}${q.page ? ` at ${q.page}` : ''}`
+    return `${q.measure === 'sessions' ? `sessions with ${clicks}` : clicks}${q.element ? ` on ${q.element}` : ''}${q.page ? ` at ${q.page}` : ''}${app}`
   }
   if (q.source === 'profiles')
     return !q.function
@@ -103,7 +105,7 @@ export class AlertService extends BaseService<AlertRepository> {
     if (q.source === 'logs') return this.logs.series(project, { ...q, from, to, step })
     if (q.source === 'vitals') return this.vitals.series(project, q, window, Math.max(60, step))
     if (q.source === 'uptime') return this.uptime.series(project, q, window, Math.max(60, step))
-    if (q.source === 'replays') return this.replays.series(project, q, window, Math.max(60, step))
+    if (q.source === 'replays') return this.replays.series(project, q, window, Math.max(60, step), true)
     if (q.source === 'profiles') return this.profiles.series(project, q, window, Math.max(60, step))
     return this.exceptions.series(project, { ...q, step }, window)
   }
@@ -153,17 +155,21 @@ export class AlertService extends BaseService<AlertRepository> {
     if (c.type === 'deploy') return this.deployEvents(project, r, now)
     const windowFrom = now - c.window_minutes * MINUTE
     const from = c.type === 'anomaly' ? now - c.baseline_hours * 60 * MINUTE : windowFrom
-    const step = c.window_minutes >= 5 || c.type === 'anomaly' ? 60 : 10
+    // A share is of everyone in the window together: averaged by the minute, a quiet one would count as much as a full one.
+    const share = r.query.source === 'replays' && isShare(r.query)
+    const step = share ? c.window_minutes * 60 : c.window_minutes >= 5 || c.type === 'anomaly' ? 60 : 10
     // ponytail: judges the 30 largest series the query returns; page through series if rules split wider.
     const result = await this.series(project, r.query, from, now, step)
     const bucket = result.interval_seconds * 1000
     const counted = COUNTED.has(result.agg) || result.unit.endsWith('/s')
     // A bucket is judged once it is complete, for counted measures; others can be read as they come.
     const usable = (t: number) => !counted || t * 1000 + bucket <= now
+    // The window's first bucket: the one it begins in, or for a share the one it is (its time is in whole seconds).
+    const since = windowFrom - (share ? 1000 : bucket)
     const breaches: Breach[] = []
     let seen = 0
     for (const s of result.series) {
-      const current = s.points.filter(([t, v]) => v !== null && usable(t) && t * 1000 >= windowFrom - bucket).map(([, v]) => v!)
+      const current = s.points.filter(([t, v]) => v !== null && usable(t) && t * 1000 >= since).map(([, v]) => v!)
       if (!current.length) continue
       seen++
       const value = reduceOf(c.reduce, current)
@@ -172,7 +178,7 @@ export class AlertService extends BaseService<AlertRepository> {
         continue
       }
       // The baseline: every point before the window. Too little history, or a flat line, cannot judge.
-      const base = s.points.filter(([t, v]) => v !== null && t * 1000 < windowFrom - bucket).map(([, v]) => v!)
+      const base = s.points.filter(([t, v]) => v !== null && t * 1000 < since).map(([, v]) => v!)
       if (base.length < 10) continue
       const mean = base.reduce((a, b) => a + b, 0) / base.length
       const sd = Math.sqrt(base.reduce((a, b) => a + (b - mean) ** 2, 0) / base.length)
@@ -183,13 +189,15 @@ export class AlertService extends BaseService<AlertRepository> {
     const what = describe(r.query, result.agg)
     // Rates are per second whatever the unit; everything else is in the query's unit.
     const u = (v: number) => (result.agg === 'rate' || result.unit.endsWith('/s') ? `${num(v)}/s` : withUnit(v, result.unit))
+    const reduced = share ? '' : `${c.reduce} `
     const rule =
       c.type === 'threshold'
-        ? `${c.op} ${u(c.threshold)} (${c.reduce} over ${c.window_minutes}m)`
-        : `${c.direction === 'both' ? 'away from' : c.direction} normal by over ${c.sensitivity}σ (${c.reduce} over ${c.window_minutes}m vs the previous ${c.baseline_hours}h)`
+        ? `${c.op} ${u(c.threshold)} (${reduced}over ${c.window_minutes}m)`
+        : `${c.direction === 'both' ? 'away from' : c.direction} normal by over ${c.sensitivity}σ (${reduced}over ${c.window_minutes}m vs the previous ${c.baseline_hours}h)`
     breaches.sort((a, b) => b.value - a.value)
     const worst = c.type === 'threshold' && c.op === 'below' ? breaches.at(-1) : breaches[0]
-    if (!seen) return { state: 'nodata', value: null, breaches, message: `No data for ${what} in the last ${c.window_minutes}m` }
+    const least = r.query.source === 'replays' && r.query.min_visits
+    if (!seen) return { state: 'nodata', value: null, breaches, message: least ? `Under ${least} in the last ${c.window_minutes}m, too few for the ${what}` : `No data for ${what} in the last ${c.window_minutes}m` }
     if (!breaches.length) return { state: 'ok', value: null, breaches, message: `${what} is not ${rule}` }
     if (r.query.source === 'replays') {
       // What to watch is a help, not the alert: without it the rule still fires.
@@ -204,7 +212,7 @@ export class AlertService extends BaseService<AlertRepository> {
   }
 
   /**
-   * How a threshold rule's measure ran over a period, at about the rule's own window: its p50, p90, p99 and
+   * How a threshold rule's measure ran over a period, at about the rule's own window: its p1, p50, p90, p99 and
    * maximum, across every series it watches. For suggesting thresholds. Null when there are no values.
    */
   async percentiles(project: string, r: RuleSpec, from: number, to: number) {
@@ -216,7 +224,7 @@ export class AlertService extends BaseService<AlertRepository> {
     const values = result.series.flatMap((s) => s.points.map(([, v]) => v).filter((v): v is number => v !== null && Number.isFinite(v))).sort((a, b) => a - b)
     if (!values.length) return null
     const at = (q: number) => values[Math.min(values.length - 1, Math.floor(q * values.length))]!
-    return { p50: at(0.5), p90: at(0.9), p99: at(0.99), max: values.at(-1)! }
+    return { p1: at(0.01), p50: at(0.5), p90: at(0.9), p99: at(0.99), max: values.at(-1)! }
   }
 
   /** What a threshold rule would have done over the last `days`: how often it would have fired, and for how long. */
@@ -225,8 +233,8 @@ export class AlertService extends BaseService<AlertRepository> {
     if (c.type !== 'threshold') throw fail(400, 'only threshold rules can be replayed')
     const to = Date.now()
     const from = to - days * 86_400_000
-    // At most about 20,000 buckets a series; the window before `from` too, so the first moments are judged whole.
-    const step = Math.max(60, Math.ceil((to - from) / 1000 / 20_000))
+    // At most about 20,000 buckets a series; the window before `from` too, so the first moments are judged whole. A share has one a window, as it is judged.
+    const step = r.query.source === 'replays' && isShare(r.query) ? c.window_minutes * 60 : Math.max(60, Math.ceil((to - from) / 1000 / 20_000))
     const result = await this.series(project, r.query, from - c.window_minutes * MINUTE, to, step)
     return { days, ...backtest(result.series.map((s) => s.points), c, from, to, result.interval_seconds || step) }
   }

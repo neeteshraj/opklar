@@ -293,7 +293,9 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/replays/${replayId}?at=${encodeURIComponent(new Date(Date.now() - 57_000).toISOString())}`, '.replayer-wrapper iframe'],
       ['/replays?view=frustration', 'table a[href*="/alerts?create"]'],
       ['/replays?view=releases', 'table a[href*="/exceptions?"]'],
+      ['/replays?view=releases', 'table a[href*="/alerts?create"]'],
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
+      [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'error_free', service: [`web_${run}`], group_by: 'release', min_visits: 20 }))}`, '[role=dialog] input[aria-label="Release"]'],
       [`/alerts/${rageId}`, `a[href*="/replays/${replayId}?at="]`], // the replay to watch, once it fires
       [`/exceptions/${fingerprint}?range=1h`, `a[href*="/replays/${replayId}?at="]`],
       [`/exceptions/${thrownInPage}?range=1h`, `table a[href*="/replays/${replayId}?at="]`],

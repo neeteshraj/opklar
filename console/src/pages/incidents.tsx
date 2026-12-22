@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
-import { MetricView } from '@/components/metric-chart'
+import { asJudged, MetricView } from '@/components/metric-chart'
 import { WatchPanel } from '@/components/replay-links'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -30,7 +30,7 @@ type Incident = {
   firings: number
   acked_by?: string
   /** An alert rule, or an uptime check (rule_id "uptime:<check>"); null once deleted. */
-  rule: { id: string; name: string; severity: string; kind?: 'alert' | 'uptime'; query?: PanelQuery } | null
+  rule: { id: string; name: string; severity: string; kind?: 'alert' | 'uptime'; query?: PanelQuery; condition?: { window_minutes: number } } | null
 }
 /** In words, when the rule or check is gone. */
 const deletedName = (ruleId: string) => (ruleId.startsWith('uptime:') ? 'A deleted uptime check' : 'A deleted rule')
@@ -290,7 +290,7 @@ export function IncidentPage() {
         <ErrorBox error={error} />
         {i.rule?.query && (
           <Panel title="What the rule watches" bodyClassName="p-3">
-            <MetricView query={i.rule.query} range={chartRange} height={200} />
+            <MetricView query={asJudged(i.rule.query, i.rule.condition)} range={chartRange} height={200} />
           </Panel>
         )}
         <Panel title="Timeline" bodyClassName="p-0">

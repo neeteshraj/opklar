@@ -226,7 +226,8 @@ export const significant = (v: number) => (Number.isInteger(v) ? String(v) : Str
 export function withUnit(v: number, unit: string) {
   if (unit === 's') return Math.abs(v) < 1 ? `${significant(v * 1000)}ms` : `${significant(v)}s`
   if (unit === 'ms') return `${significant(v)}ms`
-  if (unit === '1') return `${significant(v * 100)}%`
+  // Near the whole it is the last digits that tell: 99.85% is not 99.9%.
+  if (unit === '1') return `${Number((v * 100).toPrecision(v > 0.9 && v < 1 ? 4 : 3))}%`
   if (unit === 'By') {
     const i = Math.max(0, Math.min(4, Math.floor(Math.log2(Math.max(1, Math.abs(v))) / 10)))
     return `${significant(v / 1024 ** i)} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`

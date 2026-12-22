@@ -252,6 +252,7 @@ function FrustrationView({ from, to }: { from: number; to: number }) {
 /** Each release of each app: how many visits, and how many people, got through without an error in the page. */
 function ReleasesView({ from, to }: { from: number; to: number }) {
   const { data, error, isLoading } = useApi<{ releases: Release[] }>('/v1/replays/releases', { from: iso(from), to: iso(to) })
+  const canAlert = useCan('alerts:write')
   const share = (v: number) => <span className={cn('num', v < 0.95 ? 'text-error' : v < 0.99 ? 'text-warn' : 'text-ok')}>{percent(v)}</span>
   const columns: Column<Release>[] = [
     {
@@ -293,11 +294,37 @@ function ReleasesView({ from, to }: { from: number; to: number }) {
       width: '90px',
     },
     { key: 'first', header: 'First seen', cell: (r) => <span className="text-muted-foreground" title={clock(r.first_seen)}>{ago(r.first_seen)}</span>, sort: (r) => r.first_seen, align: 'right', width: '120px' },
+    ...(canAlert
+      ? [{
+          key: 'alert',
+          header: '',
+          // The app's releases, each on its own: a bad new one is not hidden behind the visits still on the old.
+          cell: (r: Release) => (
+            <Link
+              to="/alerts"
+              search={{ create: true, name: `Errors in ${r.service || 'the page'}`, query: { source: 'replays', measure: 'error_free', service: r.service ? [r.service] : undefined, group_by: 'release', min_visits: 20 } }}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+            >
+              <BellRing className="size-3" /> Alert me
+            </Link>
+          ),
+          width: '100px',
+        }]
+      : []),
   ]
   return (
     <>
       <ErrorBox error={error} />
-      <Panel title="Releases" actions={<span className="text-[11.5px] text-faint">compared once both releases have 20 visits</span>} bodyClassName="p-0">
+      <Panel
+        title="Releases"
+        actions={
+          <>
+            <span className="text-[11.5px] text-faint">compared once both releases have 20 visits</span>
+            <AddToDashboard panel={{ title: 'Visits free of errors', view: 'line', width: 6, query: { source: 'replays', measure: 'error_free', group_by: 'release' } }} />
+          </>
+        }
+        bodyClassName="p-0"
+      >
         {isLoading ? (
           <Loading rows={6} />
         ) : (

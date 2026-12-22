@@ -67,20 +67,32 @@ export const uptimeQuerySchema = z.object({
   tag: z.string().max(40).optional(),
   group_by: z.enum(['check', 'location']).optional(),
 })
-/**
- * Rage clicks and dead clicks from session replays: how many, or how many sessions had one (each counted once, at
- * its first in the period). Of one page or element, or all.
- */
-export const replaysQuerySchema = z.object({
+export const replaysFields = z.object({
   source: z.literal('replays'),
-  measure: z.enum(['clicks', 'sessions']).default('clicks'),
-  /** Both kinds when left out. */
+  measure: z.enum(['clicks', 'sessions', 'error_free', 'error_free_people']).default('clicks'),
+  /** Of these apps, and this release, as the page's script tag names them. */
+  service: services,
+  release: z.string().min(1).max(256).optional(),
+  /** Clicks: both kinds when left out. */
   kind: z.enum(['rage', 'dead']).optional(),
   page: z.string().max(2048).optional(),
   /** The element's selector, as the Frustration view shows it. */
   element: z.string().max(300).optional(),
-  group_by: z.enum(['page', 'element', 'kind']).optional(),
+  /** Shares: with fewer visits (or people) than this there is no figure, as one bad visit would decide it. */
+  min_visits: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  group_by: z.enum(['page', 'element', 'kind', 'service', 'release']).optional(),
 })
+type Replays = z.infer<typeof replaysFields>
+/** Whether a query asks for a share of visits or people, not a count of clicks. */
+export const isShare = (q: Pick<Replays, 'measure'>) => q.measure.startsWith('error_free')
+/** A share is of whole visits: nothing about a click narrows or splits it. */
+export const wholeVisits = (q: Omit<Replays, 'source'>) => !isShare(q) || !(q.kind || q.page || q.element || ['page', 'element', 'kind'].includes(q.group_by ?? ''))
+export const WHOLE_VISITS = { path: ['measure'], message: 'a share of visits has no kind, page or element: narrow or group it by service or release' }
+/**
+ * From session replays. Rage clicks and dead clicks: how many, or how many sessions had one (each counted once, at
+ * its first in the period). Or the share of visits, or of people, that met no error in the page.
+ */
+export const replaysQuerySchema = replaysFields.refine(wholeVisits, WHOLE_VISITS)
 /**
  * Continuous profiles: one function's share of a service's profile (CPU, allocations...), with what it calls
  * (total_share) or on its own (self_share); or the amount itself (value), of the function or the whole service.

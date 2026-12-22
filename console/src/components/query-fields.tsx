@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
+  isShare,
   type ExceptionPanelQuery,
   type VitalsPanelQuery,
   type UptimePanelQuery,
@@ -407,8 +408,60 @@ function ProfileFields({ query: q, range, onChange }: FieldsProps<ProfilesPanelQ
   )
 }
 
-/** Which uptime checks, how long they took or how often they failed, or a browser check's vitals. */
-function ReplaysFields({ query: q, range, onChange }: FieldsProps<ReplaysPanelQuery>) {
+/** Rage and dead clicks, or the share of visits or people that met no error in the page. */
+function ReplaysFields(props: FieldsProps<ReplaysPanelQuery>) {
+  const { query: q, onChange } = props
+  return (
+    <>
+      <Segmented
+        label="Measure"
+        value={q.measure ?? 'clicks'}
+        onChange={(measure) => {
+          const next: ReplaysPanelQuery = { source: 'replays', measure }
+          // Clicks and shares have nothing in common to keep.
+          onChange(isShare(next) === isShare(q) ? { ...q, measure } : isShare(next) ? { ...next, group_by: 'release', min_visits: 20 } : { ...next, group_by: 'kind' })
+        }}
+        options={[
+          { value: 'clicks', label: 'Rage and dead clicks' },
+          { value: 'sessions', label: 'Sessions with one' },
+          { value: 'error_free', label: 'Visits free of errors' },
+          { value: 'error_free_people', label: 'People free of errors' },
+        ]}
+      />
+      {isShare(q) ? <ShareFields {...props} /> : <ClickFields {...props} />}
+    </>
+  )
+}
+
+/** Whose visits: an app's or a release's, as the page's script tag names them, and how many it takes to judge. */
+function ShareFields({ query: q, range, onChange }: FieldsProps<ReplaysPanelQuery>) {
+  const releases = useApi<{ releases: { service: string; release: string }[] }>('/v1/replays/releases', { from: iso(range.from), to: iso(range.to) }).data?.releases ?? []
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Suggested label="App" placeholder="Every app, or one: shop-web" value={q.service?.[0]} options={releases.map((r) => r.service).filter(Boolean)} onCommit={(app) => onChange({ ...q, service: app ? [app] : undefined })} />
+        <Suggested label="Release" placeholder="Every release, or one: 1.5.0" value={q.release} options={releases.map((r) => r.release).filter(Boolean)} onCommit={(release) => onChange({ ...q, release })} />
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'release', label: 'By release' },
+            { value: 'service', label: 'By app' },
+          ]}
+        />
+      </div>
+      <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        Only with at least
+        <Input type="number" inputMode="numeric" min={1} step={1} value={q.min_visits ?? 1} onChange={(e) => onChange({ ...q, min_visits: Math.max(1, Math.round(e.target.valueAsNumber) || 1) })} className="num h-8 w-20 rounded-md text-[12.5px]" />
+        {q.measure === 'error_free' ? 'visits' : 'people'}: with fewer, one bad visit would decide the figure.
+      </label>
+    </>
+  )
+}
+
+function ClickFields({ query: q, range, onChange }: FieldsProps<ReplaysPanelQuery>) {
   // What people clicked in vain or in anger in this period, to pick from.
   const elements = useApi<{ elements: { target: string; path: string }[] }>('/v1/replays/frustration', { from: iso(range.from), to: iso(range.to) }).data?.elements ?? []
   return (
@@ -422,15 +475,6 @@ function ReplaysFields({ query: q, range, onChange }: FieldsProps<ReplaysPanelQu
             { value: '', label: 'Rage and dead' },
             { value: 'rage', label: 'Rage clicks' },
             { value: 'dead', label: 'Dead clicks' },
-          ]}
-        />
-        <Segmented
-          label="Measure"
-          value={q.measure ?? 'clicks'}
-          onChange={(measure) => onChange({ ...q, measure })}
-          options={[
-            { value: 'clicks', label: 'How many' },
-            { value: 'sessions', label: 'Sessions affected' },
           ]}
         />
       </div>
@@ -470,6 +514,7 @@ function Suggested({ label, placeholder, value, options, onCommit }: { label: st
   )
 }
 
+/** Which uptime checks, how long they took or how often they failed, or a browser check's vitals. */
 function UptimeFields({ query: q, onChange }: FieldsProps<UptimePanelQuery>) {
   const checks = useApi<{ checks: { id: string; name: string; tags?: string[] }[] }>('/v1/uptime').data?.checks ?? []
   const tags = [...new Set(checks.flatMap((c) => c.tags ?? []))].sort()

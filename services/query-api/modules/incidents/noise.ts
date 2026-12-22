@@ -4,7 +4,7 @@ import type { Episode } from './episodes.ts'
 
 /** changed: the rule was changed after its last incident, so its history says little about it now. */
 export type Verdict = 'flapping' | 'ignored' | 'always' | 'noisy' | 'changed' | 'fine'
-export type Percentiles = { p50: number; p90: number; p99: number; max: number }
+export type Percentiles = { p1: number; p50: number; p90: number; p99: number; max: number }
 export type Condition = { type: string; op?: string; threshold?: number; window_minutes: number; reduce?: string }
 export type RuleNoise = {
   rule_id: string
@@ -30,7 +30,8 @@ const median = (v: number[]) => {
   const m = Math.floor(s.length / 2)
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
-const round = (v: number) => (Math.abs(v) >= 100 ? Math.round(v) : Math.abs(v) >= 1 ? Math.round(v * 10) / 10 : Number(v.toPrecision(2)))
+// Near the whole, as shares free of errors are, two digits would say 1 for 0.996.
+const round = (v: number) => (Math.abs(v) >= 100 ? Math.round(v) : Math.abs(v) >= 1 ? Math.round(v * 10) / 10 : Number(v.toPrecision(v > 0.9 ? 3 : 2)))
 
 /**
  * One rule's noise. `acted` says whether people did anything about an incident (an ack, a note, a review).
@@ -48,10 +49,11 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
 
   // A threshold the measure crossed about 1% of the time, in the direction the rule fires.
   const above = condition?.op !== 'below'
-  const suggested = condition?.type === 'threshold' && values ? round(above ? values.p99 : values.p50 / 2) : null
+  const edge = above ? 'p99' : 'p1'
+  const suggested = condition?.type === 'threshold' && values ? round(values[edge]) : null
   const thresholdHint =
     suggested !== null && condition?.threshold !== undefined && (above ? suggested > condition.threshold : suggested < condition.threshold)
-      ? ` Over this period the measure's p99 was ${round(values!.p99)} and its median ${round(values!.p50)}: a threshold of ${suggested} (now ${condition.threshold}) would fire about 1% of the time.`
+      ? ` Over this period the measure's ${edge} was ${suggested} and its median ${round(values!.p50)}: a threshold of ${suggested} (now ${condition.threshold}) would fire about 1% of the time.`
       : ''
 
   let verdict: Verdict = 'fine'

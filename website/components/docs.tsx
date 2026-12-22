@@ -327,7 +327,7 @@ service:
           </li>
         </ul>
         <p>
-          With <code>data-release</code> set, <strong>Replays, Releases</strong> shows the share of visits and of people that met no error in each version, and how that compares with the version before it once both have 20 visits.
+          With <code>data-release</code> set, <strong>Replays, Releases</strong> shows the share of visits and of people that met no error in each version, and how that compares with the version before it once both have 20 visits. <strong>Alert me</strong>, beside a version, starts a rule that tells you when one of that app&apos;s versions breaks: see <Link href="/docs/alerts#error-free">Visits free of errors</Link>.
         </p>
         <H2 id="traces">Linking requests to traces</H2>
         <p>
@@ -605,7 +605,7 @@ remote_write:
           The metrics explorer keeps each metric&apos;s type (gauge, counter, histogram) and offers the aggregations that fit it. Group by any attribute; save what you find to a dashboard or turn it into an alert.
         </p>
         <p>
-          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions, web vitals, profiles, uptime checks, or rage and dead clicks. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
+          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions, web vitals, profiles, uptime checks, rage and dead clicks, or the share of visits free of errors. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
         </p>
       </>
     ),
@@ -640,7 +640,7 @@ done
     slug: 'alerts',
     group: 'Using Oriel',
     title: 'Alerts and on-call',
-    lead: 'Rules on metrics, traces, logs, exceptions, web vitals, profiles, uptime results, and rage and dead clicks, sent where your team is, to whoever is on call.',
+    lead: 'Rules on metrics, traces, logs, exceptions, web vitals, profiles, uptime results, rage and dead clicks, and the share of visits free of errors, sent where your team is, to whoever is on call.',
     body: (
       <>
         <H2 id="rules">Rules</H2>
@@ -659,6 +659,13 @@ done
           </li>
         </ul>
         <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. <strong>Export</strong> and <strong>Import</strong> on the Alerts page move every rule as JSON, as uptime checks do: matched by name, all or none, and a rule that has not changed is left as it is (firing or not). For planned work, <strong>Plan a silence</strong> on the Alerts page sets a window ahead of time (up to 7 days, starting within 90), once or repeating every day or every week (in UTC, until an optional last day), for rules about chosen services, or every rule: they keep evaluating, nobody is told while it lasts, and what still fires at its end is sent then. A preview shows what it would say right now; for a threshold rule, <strong>Replay on the last 14 days</strong> shows how often it would have fired as written, and when, before you save it.</p>
+        <H2 id="error-free">Visits free of errors</H2>
+        <p>
+          A rule or a dashboard panel can watch the share of visits, or of people, that met no error in the page: of every app or one, of every release or one, together, by app or by release. Choose <strong>Replays</strong> as the source, then <strong>Visits free of errors</strong> or <strong>People free of errors</strong>. A rule starts at under 99% over an hour.
+        </p>
+        <p>
+          The window&apos;s visits are judged together, so a quiet minute does not count as much as a busy one. With fewer visits than the number you set (20 to start with), a release has no figure and the rule does not fire on it: one unlucky visit would decide it. When it fires, the notification says which release and how low, and links to a replay opened at the latest error; the incident lists the visits that met one. Replays need <Link href="/docs/browser#replay">the recording script</Link>, with <code>data-release</code> to tell versions apart.
+        </p>
         <H2 id="channels">Where alerts go</H2>
         <p>
           Email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and plain JSON webhooks. PagerDuty and Opsgenie keep one incident per rule: firing opens it, resolving closes it. Keys and webhook paths are shown only to people who may change alerts.
@@ -675,7 +682,7 @@ done
           Monitor, Incidents lists each time a rule started firing, or an uptime check went down, until it resolved, still-firing ones first. An outage&apos;s incident has the same timeline (who said they were on it, who changed or ran the check, deploys and new exceptions around it), notes and review. An incident&apos;s page shows the rule&apos;s chart from an hour before, and a timeline: when it fired and spread, who acknowledged, silenced or changed the rule, deploys in the hour before, kinds of exception first seen from half an hour before, and notes anyone who can edit alerts adds. Changing or deleting a firing rule ends its incident.
         </p>
         <p>
-          <strong>Watch it happen</strong>, on the same page, lists the latest 20 session replays of the people it touched, chosen by what the rule watches: sessions with the rage or dead clicks, those whose requests ran into the exceptions, those whose requests took longer than a latency rule&apos;s threshold, and otherwise those whose requests failed during it, in the rule&apos;s services when it names any. The panel says which. It needs the replay script on your pages, and requests <Link href="/docs/browser#traces">linked to traces</Link>.
+          <strong>Watch it happen</strong>, on the same page, lists the latest 20 session replays of the people it touched, chosen by what the rule watches: sessions with the rage or dead clicks, or with an error in the page, those whose requests ran into the exceptions, those whose requests took longer than a latency rule&apos;s threshold, and otherwise those whose requests failed during it, in the rule&apos;s services when it names any. The panel says which. It needs the replay script on your pages, and requests <Link href="/docs/browser#traces">linked to traces</Link>.
         </p>
         <p>
           Below the timeline is the incident&apos;s review. Until someone saves one, it is a draft from the timeline: when it fired, how long it lasted, how fast it was acknowledged, the deploys and new exceptions just before, and the notes taken. Write the root cause, what went well and badly, and action items with owners; <strong>Copy as Markdown</strong> puts the whole review, timeline included, on the clipboard for Slack, a wiki or a ticket.
