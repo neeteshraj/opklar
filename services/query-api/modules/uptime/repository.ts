@@ -108,8 +108,17 @@ export class UptimeRepository extends BaseRepository {
   setState(c: Pick<Check, 'project' | 'id'>, s: CheckState) {
     return this.redis.hset(STATE, `${c.project}:${c.id}`, JSON.stringify(s))
   }
+  /** The latest failure's screenshot of a browser check (JPEG, base64), kept a week. */
+  setShot(c: Pick<Check, 'project' | 'id'>, at: string, image: string) {
+    return this.redis.set(`uptime:shot:${c.project}:${c.id}`, JSON.stringify({ at, image }), 'EX', 7 * 86_400)
+  }
+  async shot(project: string, id: string): Promise<{ at: string; image: string } | null> {
+    const raw = await this.redis.get(`uptime:shot:${project}:${id}`)
+    return raw ? JSON.parse(raw) : null
+  }
+
   async forget(project: string, id: string) {
-    await this.redis.multi().hdel(STATE, `${project}:${id}`).hdel(LAST, `${project}:${id}`).exec()
+    await this.redis.multi().hdel(STATE, `${project}:${id}`).hdel(LAST, `${project}:${id}`).del(`uptime:shot:${project}:${id}`).exec()
   }
   async lastRuns(checks: Check[]): Promise<number[]> {
     if (!checks.length) return []

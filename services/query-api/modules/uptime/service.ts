@@ -4,6 +4,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
 import { secretNames, SecretService } from '../secrets/service.ts'
+import { Token } from '../../../shared/di.ts'
+
+/** BROWSER_URL: a Chrome DevTools endpoint for browser checks; null when there is none. */
+export const BROWSER_URL = new Token<string | null>('the browser that browser checks use')
 import { log } from '../../../shared/runtime.ts'
 import { Service } from '../../../shared/di.ts'
 import { Notifier } from '../alerts/notifier.ts'
@@ -25,17 +29,19 @@ export type ReportedResult = { check_id: string; at: string; ok: boolean; status
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
-@Service(UptimeRepository, Notifier, StatusRepository, SecretService)
+@Service(UptimeRepository, Notifier, StatusRepository, SecretService, BROWSER_URL)
 export class UptimeService extends BaseService<UptimeRepository> {
   private readonly notifier: Notifier
   private readonly status: StatusRepository
   private readonly secrets: SecretService
+  private readonly browserUrl: string | undefined
 
-  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService) {
+  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService, browserUrl: string | null) {
     super(repo)
     this.notifier = notifier
     this.status = status
     this.secrets = secrets
+    this.browserUrl = browserUrl ?? undefined
   }
 
   /** The secrets a check's steps use ({{secret.name}}), opened: only those, for its project. */
@@ -72,7 +78,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
   /** Probes checks from this server, then settles the results like any location's. */
   private async runAll(checks: Check[]) {
     const at = Date.now()
-    const results = await Promise.all(checks.map(async (c) => runCheck(c, await this.secretsFor(c.project, c))))
+    const results = await Promise.all(checks.map(async (c) => runCheck(c, await this.secretsFor(c.project, c), this.browserUrl)))
+    // A browser check's failure keeps its screenshot, for the check's page.
+    await Promise.all(results.map((r, i) => (r.screenshot ? this.repo.setShot(checks[i]!, new Date(at).toISOString(), r.screenshot) : null)))
     await this.settle(checks.map((check, i) => ({ check, result: results[i]!, at, location: SERVER })))
     return results
   }
@@ -129,7 +137,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
     // Agents before version 2 would probe a step check's URL alone, and before 3 would send {{secret.name}} as it
     // is: they are not sent the checks they cannot run. A version-3 agent gets the secrets its checks use, no others.
     const v = Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
-    const usable = (c: Check) => !c.steps?.length || (v >= 2 && (v >= 3 || !secretNames(JSON.stringify(c.steps)).length))
+    // Browser checks need the browser beside this server: agents are not sent them.
+    const usable = (c: Check) => !c.browser && (!c.steps?.length || (v >= 2 && (v >= 3 || !secretNames(JSON.stringify(c.steps)).length)))
     const checks = (await this.repo.list(project)).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && usable(c))
     return Promise.all(
       checks.map(async (c) => ({
@@ -276,6 +285,18 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /** Tries a check that is not saved yet: nothing is recorded or sent. */
   async tryOut(project: string, spec: CheckSpec) {
-    return runCheck(spec, await this.secretsFor(project, spec))
+    return runCheck(spec, await this.secretsFor(project, spec), this.browserUrl)
+  }
+
+  /** The latest failure's screenshot of a browser check. */
+  async screenshot(project: string, id: string) {
+    await this.find(project, id)
+    const shot = await this.repo.shot(project, id)
+    if (!shot) throw fail(404, 'no screenshot: it has not failed in the last week')
+    return shot
+  }
+
+  get browser() {
+    return !!this.browserUrl
   }
 }

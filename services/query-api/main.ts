@@ -23,6 +23,7 @@ const app = await createApp({
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
     secretsKey: secretsKey(process.env.SECRETS_KEY),
+    browserUrl: process.env.BROWSER_URL || null,
     notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },
     auth: {
       signup: (['open', 'first', 'closed'] as const).find((m) => m === process.env.SIGNUP) ?? 'first',

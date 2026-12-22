@@ -1,6 +1,7 @@
 // A multi-step API check: requests in order, each with assertions on what came back, and values taken from one
 // response ({{name}} in later URLs, headers and bodies). The check is up only if every step passes.
 import { randomUUID } from 'node:crypto'
+import { browserCheck, type BrowserResult } from './browser-check.ts'
 import { probe, type ProbeResult, type ProbeSpec, statusAccepted } from './probe.ts'
 
 export type Assertion = {
@@ -165,6 +166,12 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
 }
 
 /** A check as uptime runs it: its steps when it has some, else the single request to its URL. */
-export function runCheck(spec: ProbeSpec & { steps?: Step[] }, secrets: Record<string, string> = {}): Promise<ProbeResult & { steps?: StepResult[] }> {
+export type BrowserOptions = { wait_for: string; text_contains: string; max_load_ms: number }
+export function runCheck(
+  spec: ProbeSpec & { steps?: Step[]; browser?: BrowserOptions | null },
+  secrets: Record<string, string> = {},
+  browserUrl?: string,
+): Promise<ProbeResult & { steps?: StepResult[]; timings?: BrowserResult['timings']; screenshot?: string | null }> {
+  if (spec.browser) return browserCheck(browserUrl, { url: spec.url, timeout_ms: spec.timeout_ms, expect_status: spec.expect_status, ...spec.browser })
   return spec.steps?.length ? runSteps(spec.steps, spec.timeout_ms, spec.follow_redirects, secrets) : probe(spec)
 }

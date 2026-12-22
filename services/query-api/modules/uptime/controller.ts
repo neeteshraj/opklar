@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
@@ -18,7 +18,8 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get()
   async list(req: FastifyRequest) {
     const checks = await this.service.list(req.project)
-    return { checks: (await req.can('alerts:write')) ? checks : checks.map((c) => hideSteps(hideChannels(c))) }
+    // browser: whether this server has a browser for browser checks (BROWSER_URL).
+    return { browser: this.service.browser, checks: (await req.can('alerts:write')) ? checks : checks.map((c) => hideSteps(hideChannels(c))) }
   }
 
   @Get('/locations')
@@ -34,6 +35,13 @@ export class UptimeController extends BaseController<UptimeService> {
   @Delete('/locations/:id', { scope: 'alerts:write' })
   async removeLocation(req: ById) {
     await this.service.removeLocation(req.project, req.params.id)
+  }
+
+  /** The latest failure's screenshot of a browser check, as a JPEG. */
+  @Get('/:id/screenshot')
+  async screenshot(req: ById, reply: FastifyReply) {
+    const shot = await this.service.screenshot(req.project, req.params.id)
+    return reply.type('image/jpeg').header('cache-control', 'private, max-age=60').header('x-taken-at', shot.at).send(Buffer.from(shot.image, 'base64'))
   }
 
   @Get('/:id')

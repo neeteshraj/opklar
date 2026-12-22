@@ -100,6 +100,9 @@ queryApi:
     port: 8081
   # Where people open the console, for links in alert notifications (e.g. https://oriel.example.com).
   publicUrl: ""
+  # A Chrome DevTools endpoint for browser checks, e.g. http://headless-chrome:9222 (a headless Chrome you run
+  # beside Oriel, such as chromedp/headless-shell). Empty: browser checks fail, saying so.
+  browserUrl: ""
   # How often alert rules are evaluated. Replicas share the work through a Redis lock.
   alertEvalSeconds: 60
   # Accounts. first: only the first person may sign up (then the server is closed to sign-ups); open; closed.

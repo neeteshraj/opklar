@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { ago, clock, duration, percent } from '@/lib/format'
-import { useCan } from '@/lib/session'
+import { useCan, useProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { newStep, type Step, type StepResult, StepResults, StepsEditor } from '@/components/api-steps'
 import { ChannelRow } from './alerts'
@@ -30,6 +30,8 @@ type Spec = {
   follow_redirects: boolean
   /** A multi-step API check: these requests in order instead of one to the URL. */
   steps?: Step[]
+  /** A browser check: a real browser loads the page. */
+  browser?: { wait_for: string; text_contains: string; max_load_ms: number } | null
   failures: number
   cert_warn_days: number
   severity: Severity
@@ -48,7 +50,8 @@ type Check = Spec & {
   cert_expires_at: string | null
   bars: Bar[]
 }
-type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[] }
+type Timings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; console_errors: number; failed_requests: number }
+type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[]; timings?: Timings | null; screenshot?: string | null }
 type Detail = Check & {
   recent: (Probe & { at: string; location: string })[]
   by_location: { location: string; at: string; ok: boolean; status: number; duration_ms: number | null; error: string; avg_ms: number | null; n: number; failed: number; fails: number }[]
@@ -702,6 +705,7 @@ export function CheckPage() {
             />
           </Panel>
         )}
+        {c.browser && <LastFailure id={id} />}
         <Panel title="Recent checks" bodyClassName="p-0">
           <DataTable
             rows={c.recent}
@@ -750,6 +754,8 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
     </Field>
   )
   const multi = !!s.steps?.length
+  const inBrowser = !!s.browser
+  const hasBrowser = useApi<{ browser: boolean }>('/v1/uptime').data?.browser ?? false
   const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url) && s.locations.length > 0 && (!multi || s.steps!.every((x) => x.name.trim() && x.url.trim()))
 
   const save = async () => {
@@ -778,11 +784,18 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             <div className="justify-self-start">
               <Segmented
                 label="Kind of check"
-                value={multi ? 'steps' : 'one'}
-                onChange={(v) => set({ steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(s.url) ? s.url : 'https://')] : [] })}
+                value={inBrowser ? 'browser' : multi ? 'steps' : 'one'}
+                onChange={(v) =>
+                  set({
+                    steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(s.url) ? s.url : 'https://')] : [],
+                    browser: v === 'browser' ? { wait_for: '', text_contains: '', max_load_ms: 0 } : null,
+                    ...(v === 'browser' ? { timeout_ms: Math.max(s.timeout_ms, 20_000) } : {}),
+                  })
+                }
                 options={[
                   { value: 'one', label: 'One address' },
                   { value: 'steps', label: 'API steps' },
+                  { value: 'browser', label: 'Browser' },
                 ]}
               />
             </div>
@@ -793,11 +806,26 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             </Field>
             <Field label={multi ? 'Address it is known by' : 'Address'}>
               <div className="flex gap-2">
-                {!multi && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
+                {!multi && !inBrowser && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
                 <Input value={s.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder="https://api.example.com/health" className="num h-8 flex-1 text-[12.5px]" />
               </div>
             </Field>
           </div>
+          {inBrowser && (
+            <div className="grid gap-3 rounded-md border p-3">
+              {!hasBrowser && <p className="text-[12px] text-warn">This server has no browser for these checks: set BROWSER_URL to a Chrome DevTools endpoint (a headless Chrome beside Oriel). Until then they fail, saying so.</p>}
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_160px]">
+                <Field label="Wait for (CSS selector, optional)">
+                  <Input value={s.browser!.wait_for} onChange={(e) => set({ browser: { ...s.browser!, wait_for: e.target.value } })} placeholder="#checkout" className="num h-8 text-[12.5px]" />
+                </Field>
+                <Field label="Page shows (optional)">
+                  <Input value={s.browser!.text_contains} onChange={(e) => set({ browser: { ...s.browser!, text_contains: e.target.value } })} placeholder="Add to cart" maxLength={200} className="h-8 text-[12.5px]" />
+                </Field>
+                {num('Slow past, ms (0: off)', s.browser!.max_load_ms, (max_load_ms) => set({ browser: { ...s.browser!, max_load_ms } }), 0, 60_000)}
+              </div>
+              <p className="text-[11.5px] text-faint">A real browser loads the page as a visitor would. It records how long it took, counts console errors and failed requests, and keeps a screenshot when it fails. Runs from this server only.</p>
+            </div>
+          )}
           {multi && (
             <Field label="Steps">
               <StepsEditor steps={s.steps!} onChange={(steps) => set({ steps })} />
@@ -817,12 +845,16 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             <Field label="Expected status">
               <Input value={s.expect_status} onChange={(e) => set({ expect_status: e.target.value })} placeholder="2xx, 301" className="num h-8 text-[12.5px]" />
             </Field>
+            {!inBrowser && (
             <Field label="Response contains (optional)">
               <Input value={s.body_contains} onChange={(e) => set({ body_contains: e.target.value })} placeholder="ok" maxLength={200} disabled={s.method === 'HEAD'} className="h-8 text-[12.5px]" />
             </Field>
+            )}
+            {!inBrowser && (
             <Field label="Follow redirects">
               <div className="flex h-8 items-center"><Switch on={s.follow_redirects} onChange={(follow_redirects) => set({ follow_redirects })} label="Follow redirects" /></div>
             </Field>
+            )}
           </div>
           {places.length > 1 && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -868,6 +900,12 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               {tried.cert_expires_at && <span className="text-muted-foreground"> · certificate expires {tried.cert_expires_at.slice(0, 10)}</span>}
             </p>
           )}
+          {tried?.timings && (
+            <p className="num rounded-md border px-3 py-2 text-[12px] text-muted-foreground">
+              First byte {tried.timings.ttfb_ms ?? '–'} ms · page ready {tried.timings.dom_ms ?? '–'} ms · loaded {tried.timings.load_ms ?? '–'} ms · largest paint {tried.timings.lcp_ms ?? '–'} ms · {tried.timings.console_errors} console errors · {tried.timings.failed_requests} failed requests
+            </p>
+          )}
+          {tried?.screenshot && <img src={`data:image/jpeg;base64,${tried.screenshot}`} alt="The page when the check failed" className="w-full rounded-md border" />}
           {tried?.steps && (
             <div className="rounded-md border px-3 py-2">
               <StepResults steps={tried.steps} />
@@ -892,5 +930,30 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A browser check's latest failure, as the browser saw it: fetched with the project header, shown from a blob. */
+function LastFailure({ id }: { id: string }) {
+  const project = useProjectId()
+  const [shot, setShot] = useState<{ url: string; at: string } | null | 'none'>(null)
+  useEffect(() => {
+    let url = ''
+    fetch(`/v1/uptime/${id}/screenshot`, { headers: project ? { 'x-oriel-project': project } : {}, credentials: 'same-origin' })
+      .then(async (r) => {
+        if (!r.ok) return setShot('none')
+        url = URL.createObjectURL(await r.blob())
+        setShot({ url, at: r.headers.get('x-taken-at') ?? '' })
+      })
+      .catch(() => setShot('none'))
+    return () => {
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [id, project])
+  if (shot === null) return null
+  return (
+    <Panel title={shot === 'none' ? 'Last failure' : `Last failure, ${ago(shot.at)}`} bodyClassName="p-3">
+      {shot === 'none' ? <p className="text-[12.5px] text-muted-foreground">It has not failed in the last week.</p> : <img src={shot.url} alt="The page when the check last failed" className="w-full max-w-4xl rounded-md border" />}
+    </Panel>
   )
 }

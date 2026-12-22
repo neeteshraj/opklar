@@ -138,6 +138,8 @@ services:
       SAML_TRUST_MFA: ${SAML_TRUST_MFA:-false}
       SAML_ONLY: ${SAML_ONLY:-false}
       SECRETS_KEY: ${SECRETS_KEY:-}
+      # Browser checks: a Chrome DevTools endpoint, such as the chrome service below (docker compose --profile browser up -d).
+      BROWSER_URL: ${BROWSER_URL:-}
       # SCIM provisioning: see .env.example.
       SCIM_TOKEN: ${SCIM_TOKEN:-}
       SCIM_DEFAULT_PROJECT: ${SCIM_DEFAULT_PROJECT:-}
@@ -147,6 +149,14 @@ services:
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  # A headless Chrome for browser checks, started only with --profile browser; set BROWSER_URL=http://chrome:9222.
+  # Not published: only the query API reaches it.
+  chrome:
+    image: chromedp/headless-shell:latest
+    profiles: [browser]
+    restart: unless-stopped
+    shm_size: 1gb
 
 volumes:
   redpanda:

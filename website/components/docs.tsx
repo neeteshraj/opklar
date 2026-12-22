@@ -541,6 +541,10 @@ done
         <p>
           Keep API keys and passwords as <strong>secrets</strong> (Settings, Secrets) and use them as <code>{'{{secret.name}}'}</code>. A secret is sealed (AES-256-GCM) with the server&apos;s <code>SECRETS_KEY</code>, bound to its project and name, and never shown again; a check gets only the secrets it uses, and their values are masked out of anything it reports. Probe agents get them from version 3. Set <code>SECRETS_KEY</code> to 32 random bytes (<code>openssl rand -base64 32</code>) and keep it unchanged: secrets sealed with one key cannot be opened with another.
         </p>
+        <H2 id="browser-checks">Browser checks</H2>
+        <p>
+          A check can also load its page in a real browser (<strong>Browser</strong> in its editor): it waits for an element (a CSS selector) and text you name, fails on a bad status or a load slower than you allow, and records the time to first byte, page ready, load and largest paint, with how many console errors and failed requests there were. When it fails, a screenshot of the page is kept for a week and shown on the check&apos;s page. Oriel does not bundle a browser: run a headless Chrome beside it and set <code>BROWSER_URL</code> to its DevTools endpoint. The Docker Compose file has one ready (<code>docker compose --profile browser up -d</code>, then <code>BROWSER_URL=http://chrome:9222</code>). Browser checks run from the server, not from probe agents.
+        </p>
         <H2 id="locations">From more than one place</H2>
         <p>
           Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:

@@ -36,6 +36,15 @@ export const checkSchema = z.object({
   follow_redirects: z.boolean().default(true),
   /** A multi-step API check: these requests in order, instead of one to the URL (which then only names it). */
   steps: z.array(stepSchema).max(10).default([]),
+  /** A browser check: a real browser loads the URL (BROWSER_URL), with what must appear and how fast. */
+  browser: z
+    .strictObject({
+      wait_for: z.string().trim().max(500).default(''),
+      text_contains: z.string().max(200).default(''),
+      max_load_ms: z.number().int().min(0).max(60_000).default(0),
+    })
+    .nullable()
+    .default(null),
   /** Down after this many failures in a row, so one lost packet pages nobody. */
   failures: z.number().int().min(1).max(10).default(2),
   /** Warn this many days before the TLS certificate expires; 0: never. */
@@ -47,7 +56,7 @@ export const checkSchema = z.object({
   severity: z.enum(['critical', 'warning', 'info']).default('critical'),
   channels: z.array(channelSchema).max(10).default([]),
   enabled: z.boolean().default(true),
-})
+}).refine((c) => !(c.browser && c.steps.length), { path: ['browser'], message: 'a check runs API steps or a browser, not both' })
 export type CheckSpec = z.infer<typeof checkSchema>
 export type Check = CheckSpec & { id: string; project: string }
 /** Where a check stands between probes, kept in Redis. */

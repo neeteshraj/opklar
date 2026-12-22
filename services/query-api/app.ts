@@ -28,6 +28,7 @@ import { IncidentController } from './modules/incidents/controller.ts'
 import { ReportController } from './modules/reports/controller.ts'
 import { SecretController } from './modules/secrets/controller.ts'
 import { SECRETS_KEY } from './modules/secrets/service.ts'
+import { BROWSER_URL } from './modules/uptime/service.ts'
 import { ReportService } from './modules/reports/service.ts'
 import { ERROR_SCHEMA, ScimError, ScimService } from './modules/scim/service.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
@@ -122,6 +123,8 @@ export type AppConfig = {
   alertEvalSeconds: number
   /** SECRETS_KEY: what check secrets are sealed with; null turns secrets off. */
   secretsKey: Buffer | null
+  /** BROWSER_URL: the Chrome DevTools endpoint browser checks use; null: none. */
+  browserUrl: string | null
   notifier: NotifierConfig
   auth: AuthConfig
 }
@@ -211,7 +214,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   })
   app.addHook('onClose', async () => auditor.close())
 
-  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth).provide(SECRETS_KEY, config.secretsKey)
+  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth).provide(SECRETS_KEY, config.secretsKey).provide(BROWSER_URL, config.browserUrl)
   const auth = container.get(AuthService)
   // Sign-up and sign-in come before any key or session; their changes must still come from the console.
   await app.register(async (open) => {
