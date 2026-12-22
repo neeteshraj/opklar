@@ -490,7 +490,7 @@ done
             <strong>Deploy made it worse</strong>, for trace queries: a deploy of the chosen services judged worse half an hour after it went out. See <Link href="/docs/deployments">Deployments</Link>.
           </li>
         </ul>
-        <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. A preview shows what it would say right now.</p>
+        <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. A preview shows what it would say right now; for a threshold rule, <strong>Replay on the last 14 days</strong> shows how often it would have fired as written, and when, before you save it.</p>
         <H2 id="channels">Where alerts go</H2>
         <p>
           Email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and plain JSON webhooks. PagerDuty and Opsgenie keep one incident per rule: firing opens it, resolving closes it. Keys and webhook paths are shown only to people who may change alerts.
