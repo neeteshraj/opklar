@@ -6,6 +6,24 @@ const statusExpectation = z
   .trim()
   .max(100)
   .regex(/^\s*([1-5]xx|\d{3}(-\d{3})?)(\s*,\s*([1-5]xx|\d{3}(-\d{3})?))*\s*$/, 'statuses like 2xx, 200, 200-299 or 2xx,301')
+const assertionSchema = z.strictObject({
+  source: z.enum(['status', 'body', 'json', 'header', 'duration_ms']),
+  path: z.string().trim().max(200).optional(),
+  op: z.enum(['equals', 'not_equals', 'contains', 'exists', 'less_than', 'greater_than', 'matches']),
+  value: z.string().max(500).optional(),
+})
+/** One request of a multi-step check: its assertions, and values it takes for later steps ({{name}}). */
+const stepSchema = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
+  // A template: {{name}} may stand for a scheme or host taken earlier, so it is checked when the step runs.
+  url: z.string().trim().min(1).max(2048),
+  headers: z.record(z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/, 'not a header name'), z.string().max(4000)).refine((h) => Object.keys(h).length <= 20, 'at most 20 headers').default({}),
+  body: z.string().max(20_000).default(''),
+  expect_status: statusExpectation.default('2xx'),
+  assertions: z.array(assertionSchema).max(10).default([]),
+  extract: z.array(z.strictObject({ name: z.string().regex(/^[A-Za-z_][\w-]{0,40}$/, 'names are letters, digits, _ and -'), from: z.enum(['json', 'header']), path: z.string().trim().min(1).max(200) })).max(10).default([]),
+})
 export const checkSchema = z.object({
   name: z.string().trim().min(1).max(200),
   url: z.url({ protocol: /^https?$/ }).max(2048),
@@ -16,6 +34,8 @@ export const checkSchema = z.object({
   expect_status: statusExpectation.default('2xx'),
   body_contains: z.string().max(200).default(''),
   follow_redirects: z.boolean().default(true),
+  /** A multi-step API check: these requests in order, instead of one to the URL (which then only names it). */
+  steps: z.array(stepSchema).max(10).default([]),
   /** Down after this many failures in a row, so one lost packet pages nobody. */
   failures: z.number().int().min(1).max(10).default(2),
   /** Warn this many days before the TLS certificate expires; 0: never. */

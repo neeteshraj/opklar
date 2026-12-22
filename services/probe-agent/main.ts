@@ -3,9 +3,11 @@
 //   ORIEL_PROBE_TOKEN   the token Settings showed when the location was added (Monitor, Uptime, Locations)
 // It needs to reach Oriel and the addresses it checks, nothing else: no database, no queue.
 import { log } from '../shared/logger.ts'
-import { probe, type ProbeSpec } from '../query-api/lib/probe.ts'
+import type { ProbeSpec } from '../query-api/lib/probe.ts'
+import { runCheck, type Step } from '../query-api/lib/api-check.ts'
 
-const VERSION = 'oriel-probe/1'
+// 2: runs multi-step API checks; Oriel sends those only to agents that say so.
+const VERSION = 'oriel-probe/2'
 const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
 const token = process.env.ORIEL_PROBE_TOKEN ?? ''
 if (!base || !token) {
@@ -13,7 +15,7 @@ if (!base || !token) {
   process.exit(1)
 }
 
-type Check = ProbeSpec & { id: string; interval_seconds: number }
+type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[] }
 type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 
 const headers = { 'x-probe-token': token, 'x-probe-version': VERSION, 'content-type': 'application/json' }
@@ -50,7 +52,7 @@ function tick() {
     next.set(c.id, now + c.interval_seconds * 1000)
     inFlight++
     const at = new Date().toISOString()
-    void probe(c)
+    void runCheck(c)
       .then((r) => pending.push({ check_id: c.id, at, ...r }))
       .finally(() => inFlight--)
   }

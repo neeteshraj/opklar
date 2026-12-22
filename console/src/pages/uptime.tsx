@@ -16,6 +16,7 @@ import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { ago, clock, duration, percent } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
+import { newStep, type Step, type StepResult, StepResults, StepsEditor } from '@/components/api-steps'
 import { ChannelRow } from './alerts'
 
 type Spec = {
@@ -27,6 +28,8 @@ type Spec = {
   expect_status: string
   body_contains: string
   follow_redirects: boolean
+  /** A multi-step API check: these requests in order instead of one to the URL. */
+  steps?: Step[]
   failures: number
   cert_warn_days: number
   severity: Severity
@@ -45,7 +48,7 @@ type Check = Spec & {
   cert_expires_at: string | null
   bars: Bar[]
 }
-type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null }
+type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[] }
 type Detail = Check & {
   recent: (Probe & { at: string; location: string })[]
   by_location: { location: string; at: string; ok: boolean; status: number; duration_ms: number | null; error: string; avg_ms: number | null; n: number; failed: number; fails: number }[]
@@ -746,7 +749,8 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
       <Input type="number" min={min} max={max} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value) || min)))} className="num h-8 text-[12.5px]" />
     </Field>
   )
-  const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url) && s.locations.length > 0
+  const multi = !!s.steps?.length
+  const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url) && s.locations.length > 0 && (!multi || s.steps!.every((x) => x.name.trim() && x.url.trim()))
 
   const save = async () => {
     setBusy(true)
@@ -770,17 +774,35 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
           <DialogDescription>This server requests the address on an interval. A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
+          <Field label="Checks">
+            <div className="justify-self-start">
+              <Segmented
+                label="Kind of check"
+                value={multi ? 'steps' : 'one'}
+                onChange={(v) => set({ steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(s.url) ? s.url : 'https://')] : [] })}
+                options={[
+                  { value: 'one', label: 'One address' },
+                  { value: 'steps', label: 'API steps' },
+                ]}
+              />
+            </div>
+          </Field>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <Field label="Name">
               <Input value={s.name} onChange={(e) => set({ name: e.target.value })} placeholder="Checkout API" maxLength={200} className="h-8 text-[12.5px]" autoFocus />
             </Field>
-            <Field label="Address">
+            <Field label={multi ? 'Address it is known by' : 'Address'}>
               <div className="flex gap-2">
-                <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />
+                {!multi && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
                 <Input value={s.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder="https://api.example.com/health" className="num h-8 flex-1 text-[12.5px]" />
               </div>
             </Field>
           </div>
+          {multi && (
+            <Field label="Steps">
+              <StepsEditor steps={s.steps!} onChange={(steps) => set({ steps })} />
+            </Field>
+          )}
           <Field label="Every">
             <div className="justify-self-start">
               <Segmented label="Interval" value={String(s.interval_seconds)} onChange={(v) => set({ interval_seconds: Number(v) })} options={INTERVALS.map((i) => ({ value: String(i), label: every(i) }))} />
@@ -791,7 +813,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             {num('Down after failures', s.failures, (failures) => set({ failures }), 1, 10)}
             {num('Cert warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
           </div>
-          <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]">
+          <div className={cn('grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]', multi && 'hidden')}>
             <Field label="Expected status">
               <Input value={s.expect_status} onChange={(e) => set({ expect_status: e.target.value })} placeholder="2xx, 301" className="num h-8 text-[12.5px]" />
             </Field>
@@ -845,6 +867,11 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               {tried.ok ? `Passed: ${tried.status} in ${duration(tried.duration_ms)}` : `Failed: ${tried.error}`}
               {tried.cert_expires_at && <span className="text-muted-foreground"> · certificate expires {tried.cert_expires_at.slice(0, 10)}</span>}
             </p>
+          )}
+          {tried?.steps && (
+            <div className="rounded-md border px-3 py-2">
+              <StepResults steps={tried.steps} />
+            </div>
           )}
         </div>
         <DialogFooter>

@@ -1,7 +1,8 @@
 import { BaseService } from '../../lib/core.ts'
 import { fail } from '../../lib/http.ts'
 import { createHash, randomBytes } from 'node:crypto'
-import { probe, type ProbeResult } from '../../lib/probe.ts'
+import type { ProbeResult } from '../../lib/probe.ts'
+import { runCheck } from '../../lib/api-check.ts'
 import { log } from '../../../shared/runtime.ts'
 import { Service } from '../../../shared/di.ts'
 import { Notifier } from '../alerts/notifier.ts'
@@ -63,7 +64,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
   /** Probes checks from this server, then settles the results like any location's. */
   private async runAll(checks: Check[]) {
     const at = Date.now()
-    const results = await Promise.all(checks.map((c) => probe(c)))
+    const results = await Promise.all(checks.map((c) => runCheck(c)))
     await this.settle(checks.map((check, i) => ({ check, result: results[i]!, at, location: SERVER })))
     return results
   }
@@ -116,10 +117,12 @@ export class UptimeService extends BaseService<UptimeRepository> {
   }
 
   /** What an agent at a location should probe: only what a probe needs, never channels or names. */
-  async agentChecks(project: string, location: string) {
+  async agentChecks(project: string, location: string, version = '') {
+    // Agents before version 2 would probe a step check's URL alone, and report the wrong thing: they are not sent them.
+    const steps = (Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1) >= 2
     return (await this.repo.list(project))
-      .filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location))
-      .map((c) => ({ id: c.id, url: c.url, method: c.method, interval_seconds: c.interval_seconds, timeout_ms: c.timeout_ms, expect_status: c.expect_status, body_contains: c.body_contains, follow_redirects: c.follow_redirects }))
+      .filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && (steps || !c.steps?.length))
+      .map((c) => ({ id: c.id, url: c.url, method: c.method, interval_seconds: c.interval_seconds, timeout_ms: c.timeout_ms, expect_status: c.expect_status, body_contains: c.body_contains, follow_redirects: c.follow_redirects, steps: c.steps ?? [] }))
   }
 
   /** An agent's results: kept only for checks of its project that list its location. */
@@ -251,6 +254,6 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /** Tries a check that is not saved yet: nothing is recorded or sent. */
   tryOut(spec: CheckSpec) {
-    return probe(spec)
+    return runCheck(spec)
   }
 }

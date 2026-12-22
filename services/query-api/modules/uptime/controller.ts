@@ -18,7 +18,7 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get()
   async list(req: FastifyRequest) {
     const checks = await this.service.list(req.project)
-    return { checks: (await req.can('alerts:write')) ? checks : checks.map(hideChannels) }
+    return { checks: (await req.can('alerts:write')) ? checks : checks.map((c) => hideSteps(hideChannels(c))) }
   }
 
   @Get('/locations')
@@ -39,7 +39,7 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get('/:id')
   async get(req: ById) {
     const check = await this.service.get(req.project, req.params.id)
-    return (await req.can('alerts:write')) ? check : hideChannels(check)
+    return (await req.can('alerts:write')) ? check : hideSteps(hideChannels(check))
   }
 
   @Post('', { scope: 'alerts:write', status: 201 })
@@ -89,11 +89,20 @@ const resultsBody = z.array(
 export class ProbeController extends BaseController<UptimeService> {
   @Get('/checks')
   async checks(req: FastifyRequest) {
-    return { location: req.probeLocation, checks: await this.service.agentChecks(req.project, req.probeLocation) }
+    return { location: req.probeLocation, checks: await this.service.agentChecks(req.project, req.probeLocation, req.headers['x-probe-version']?.toString()) }
   }
 
   @Post('/results', { scope: false, bodyLimit: 2 * 1024 * 1024 })
   report(req: FastifyRequest) {
     return this.service.report(req.project, req.probeLocation, this.parse(resultsBody, req.body))
   }
+}
+
+/**
+ * For people who cannot change checks: a step's header values and body may hold credentials (an API key, a
+ * password to log in with), so they see that something is sent, not what.
+ */
+const MASK = '••••••'
+export function hideSteps<T extends { steps?: { headers: Record<string, string>; body: string }[] }>(c: T): T {
+  return { ...c, steps: (c.steps ?? []).map((s) => ({ ...s, headers: Object.fromEntries(Object.keys(s.headers).map((k) => [k, MASK])), body: s.body ? MASK : '' })) }
 }
