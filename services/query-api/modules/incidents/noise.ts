@@ -70,7 +70,7 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
   } else if (n >= 4 && short / n >= 0.5) {
     verdict = 'flapping'
     change = condition?.type === 'threshold' ? { window_minutes: Math.max(15, (condition.window_minutes ?? 5) * 3), ...(condition.reduce === 'max' || condition.reduce === 'last' ? { reduce: 'avg' as const } : {}) } : null
-    suggestion = `${short} of ${n} incidents were over within ten minutes. Judge it over a longer window (now ${condition?.window_minutes ?? '?'}m: try ${Math.max(15, (condition?.window_minutes ?? 5) * 3)}m)${condition?.reduce === 'max' || condition?.reduce === 'last' ? ', by its average rather than its ' + condition.reduce : ''}.${thresholdHint}`
+    suggestion = `${short} of ${n} incidents were over within ten minutes. Judge it over a longer window (now ${condition?.window_minutes ?? '?'}m: try ${Math.max(15, (condition?.window_minutes ?? 5) * 3)}m)${condition?.reduce === 'max' || condition?.reduce === 'last' ? `, by its average rather than its ${condition.reduce}` : ''}.${thresholdHint}`
   } else if (n >= 3 && actedShare < 0.2) {
     verdict = 'ignored'
     change = { severity: 'info' }

@@ -23,29 +23,31 @@ export class IncidentRepository extends BaseRepository {
     )
   }
 
-  /** What people did to the rule meanwhile: acknowledged, silenced, changed, tested. */
+  /** What people did to the rule (or uptime check) meanwhile: acknowledged, silenced, changed, tested. */
   actions(project: string, rule: string, w: Window) {
+    const check = rule.startsWith('uptime:') ? rule.slice(7) : null
     return this.rows<{ at: string; actor: string; action: string; outcome: string }>(
       `SELECT ${AT} AS at, if(actor_email != '', actor_email, actor_kind) AS actor, action, outcome FROM audit_log
-       WHERE project_id = {project:String} AND target = {target:String} AND action LIKE '% /v1/alerts/:id%' AND action NOT LIKE 'GET %'
+       WHERE project_id = {project:String} AND target = {target:String} AND action LIKE {path:String} AND action NOT LIKE 'GET %'
          AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
        ORDER BY at LIMIT 500`,
-      { project, target: JSON.stringify({ id: rule }), from: w.from, to: w.to },
+      { project, target: JSON.stringify({ id: check ?? rule }), path: check ? '% /v1/uptime/:id%' : '% /v1/alerts/:id%', from: w.from, to: w.to },
     )
   }
 
   /** Acknowledgements in the window, by rule: for time to acknowledge. */
   async acks(project: string, w: Window) {
-    const rows = await this.rows<{ at: string; target: string }>(
-      `SELECT ${AT} AS at, target FROM audit_log
-       WHERE project_id = {project:String} AND action = 'PUT /v1/alerts/:id/ack' AND outcome = 'ok'
+    const rows = await this.rows<{ at: string; target: string; action: string }>(
+      `SELECT ${AT} AS at, target, action FROM audit_log
+       WHERE project_id = {project:String} AND action IN ('PUT /v1/alerts/:id/ack', 'PUT /v1/uptime/:id/ack') AND outcome = 'ok'
          AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
        ORDER BY at LIMIT 10000`,
       { project, from: w.from, to: w.to },
     )
     return rows.flatMap((r) => {
       try {
-        return [{ rule: String((JSON.parse(r.target) as { id?: string }).id ?? ''), at: r.at }]
+        const id = String((JSON.parse(r.target) as { id?: string }).id ?? '')
+        return [{ rule: r.action.includes('/v1/uptime/') ? `uptime:${id}` : id, at: r.at }]
       } catch {
         return []
       }

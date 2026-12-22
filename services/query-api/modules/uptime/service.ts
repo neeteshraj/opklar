@@ -300,20 +300,22 @@ export class UptimeService extends BaseService<UptimeRepository> {
   }
 
   private async announce(check: Check, change: Change, state: CheckState, certExpires: string | null) {
-    if (!change || !check.channels.length) return
+    if (!change) return
     const cert = change === 'cert' || change === 'cert_ok'
     const days = certExpires ? Math.max(0, Math.floor((Date.parse(certExpires) - Date.now()) / 86_400_000)) : null
     const rule = asRule(check, cert, days)
-    // The check's own channels, each on-call route it matches, and whoever is on call there.
-    const { routes, schedules } = await this.oncall(check.project)
-    const channels = targets(rule, uptimeRoutes(routes, check, rule), schedules)
-    if (!channels.length) return
-    const firing = change === 'down' || change === 'cert'
     const message =
       change === 'down' ? `${check.url} failed ${check.failures} ${check.failures === 1 ? 'check' : 'checks in a row'}: ${state.last_error}` :
       change === 'up' ? `${check.url} answers again.` :
       change === 'cert' ? `The TLS certificate of ${new URL(check.url).host} expires on ${certExpires?.slice(0, 10)}.` :
       `The TLS certificate of ${new URL(check.url).host} now expires on ${certExpires?.slice(0, 10)}.`
+    // An outage is an incident, whoever is told: its start and end go in the history.
+    if (change === 'down' || change === 'up') await this.repo.recordOutage(check, change === 'down' ? 'firing' : 'ok', message).catch((err) => log.warn({ err: (err as Error).message }, 'outage not recorded'))
+    // The check's own channels, each on-call route it matches, and whoever is on call there.
+    const { routes, schedules } = await this.oncall(check.project)
+    const channels = targets(rule, uptimeRoutes(routes, check, rule), schedules)
+    if (!channels.length) return
+    const firing = change === 'down' || change === 'cert'
     await this.notifier.send(rule, { state: firing ? 'firing' : 'ok', value: null, breaches: [], message, since: state.since, evaluated_at: new Date().toISOString() }, false, channels)
   }
 

@@ -12,7 +12,8 @@ function setup() {
     saveReview: async (_p: string, incident: string, author: string, body: string) => void reviews.set(incident, { incident, updated_at: new Date().toISOString(), author, body }),
   }
   const alerts = { list: async () => [{ id: 'r1', name: 'Orders are failing', severity: 'critical' }] }
-  return { reviews, save, service: new IncidentService(repo as never, alerts as never, {} as never, {} as never) }
+  const uptime = { list: async () => [{ id: 'c1', name: 'Checkout API', severity: 'critical' }], states: async () => [null] }
+  return { reviews, save, service: new IncidentService(repo as never, alerts as never, {} as never, {} as never, uptime as never) }
 }
 
 test('action items across reviews: open first, newest incident first; filters; ticked from the list', async () => {
@@ -32,4 +33,11 @@ test('action items across reviews: open first, newest incident first; filters; t
   assert.equal(reviews.get('r1~1700000000000')!.author, 'dee@acme.example')
   await assert.rejects(service.setActionDone('p', 'r1~1700000000000', 7, true, 'x'), /no such action item/)
   await assert.rejects(service.setActionDone('p', 'r1~1', 0, true, 'x'), /no saved review/)
+})
+
+test("an uptime outage's review: its action items carry the check's name", async () => {
+  const { save, service } = setup()
+  save('uptime:c1~1800000000000', [{ text: 'Add a second region', owner: 'ann', done: false }])
+  const [item] = await service.actions('p', 'open')
+  assert.deepEqual([item!.text, item!.rule], ['Add a second region', { name: 'Checkout API', severity: 'critical', kind: 'uptime' }])
 })

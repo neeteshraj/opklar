@@ -154,6 +154,14 @@ export class UptimeRepository extends BaseRepository {
     if (token) m.del(`uptime:hb:${token}`)
     await m.exec()
   }
+  /**
+   * An outage starting or ending, in the alert history under "uptime:<check>": incidents, their timelines and
+   * reviews, and the weekly report read it as they read alert rules'.
+   */
+  recordOutage(c: Pick<Check, 'project' | 'id'>, state: 'firing' | 'ok', message: string) {
+    return this.insert('alert_events', [{ project_id: c.project, rule_id: `uptime:${c.id}`, at: chTime(Date.now()), state, value: null, message }])
+  }
+
   // ---------- heartbeats: a token per check, pointing at it, and the last ping (and run start) ----------
 
   async heartbeatToken(c: Pick<Check, 'project' | 'id'>) {

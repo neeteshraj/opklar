@@ -63,7 +63,8 @@ export class AlertRepository extends BaseRepository {
   }
 
   events(project: string, limit: number) {
-    return this.rows(`SELECT rule_id, ${EVENT_COLUMNS} FROM alert_events WHERE project_id = {project:String} ORDER BY at DESC LIMIT {limit:UInt32}`, { project, limit })
+    // Alert rules' own history: uptime outages, kept here for incidents, are on the uptime pages.
+    return this.rows(`SELECT rule_id, ${EVENT_COLUMNS} FROM alert_events WHERE project_id = {project:String} AND NOT startsWith(rule_id, 'uptime:') ORDER BY at DESC LIMIT {limit:UInt32}`, { project, limit })
   }
 
   ruleEvents(project: string, id: string) {

@@ -28,8 +28,11 @@ type Incident = {
   last: string
   firings: number
   acked_by?: string
-  rule: { id: string; name: string; severity: string; query?: PanelQuery } | null
+  /** An alert rule, or an uptime check (rule_id "uptime:<check>"); null once deleted. */
+  rule: { id: string; name: string; severity: string; kind?: 'alert' | 'uptime'; query?: PanelQuery } | null
 }
+/** In words, when the rule or check is gone. */
+const deletedName = (ruleId: string) => (ruleId.startsWith('uptime:') ? 'A deleted uptime check' : 'A deleted rule')
 type Item = { at: string; kind: 'fired' | 'grew' | 'resolved' | 'nodata' | 'action' | 'deploy' | 'exception' | 'note'; text: string; actor?: string; link?: Record<string, string>; bad?: boolean }
 
 const SEVERITY: Record<string, string> = { critical: 'bg-error/15 text-error', warning: 'bg-warn/15 text-warn', info: 'bg-secondary text-muted-foreground' }
@@ -73,7 +76,7 @@ function IncidentList({ views }: { views: React.ReactNode }) {
       cell: (i) => (
         <span className="grid min-w-0 gap-0.5">
           <span className="flex items-center gap-2 font-medium">
-            {i.rule ? i.rule.name : <span className="text-faint">A deleted rule</span>}
+            {i.rule ? i.rule.name : <span className="text-faint">{deletedName(i.rule_id)}</span>}
             {i.rule && <span className={cn('rounded-[3px] px-1.5 text-[10.5px] font-medium', SEVERITY[i.rule.severity] ?? SEVERITY.info)}>{i.rule.severity}</span>}
           </span>
           <span className="truncate text-[12px] text-muted-foreground">{i.last}</span>
@@ -92,7 +95,7 @@ function IncidentList({ views }: { views: React.ReactNode }) {
         <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
           {views}
           {open > 0 && <span className="rounded-full bg-error/12 px-2.5 py-0.5 font-medium text-error">{open} still firing</span>}
-          <span>Each time an alert rule starts firing until it resolves, with everything that happened around it.</span>
+          <span>Each time an alert rule starts firing, or an uptime check goes down, until it resolves, with everything that happened around it.</span>
         </div>
         <ErrorBox error={error} />
         <Panel bodyClassName="p-0">
@@ -107,7 +110,7 @@ function IncidentList({ views }: { views: React.ReactNode }) {
               onRowClick={(i) => navigate({ to: '/incidents/$id', params: { id: i.id } })}
               empty={
                 <Empty icon={<AlertTriangle className="size-5" />} title="No incidents in this period">
-                  An incident begins when an alert rule starts firing. <Link to="/alerts" className="underline">Alert rules</Link>
+                  An incident begins when an alert rule starts firing or an uptime check goes down. <Link to="/alerts" className="underline">Alert rules</Link> · <Link to="/uptime" className="underline">Uptime</Link>
                 </Empty>
               }
             />
@@ -258,12 +261,18 @@ export function IncidentPage() {
             <ArrowLeft className="size-4" />
           </Link>
         }
-        title={i.rule?.name ?? 'A deleted rule'}
+        title={i.rule?.name ?? deletedName(i.rule_id)}
       >
-        {i.rule && (
-          <Link to="/alerts/$id" params={{ id: i.rule.id }} search={{}} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
-            The alert rule
+        {i.rule?.kind === 'uptime' ? (
+          <Link to="/uptime/$id" params={{ id: i.rule.id }} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
+            The uptime check
           </Link>
+        ) : (
+          i.rule && (
+            <Link to="/alerts/$id" params={{ id: i.rule.id }} search={{}} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
+              The alert rule
+            </Link>
+          )
         )}
       </PageBar>
       <div className="grid gap-4 p-4">
@@ -354,7 +363,7 @@ function ActionItems({ views }: { views: React.ReactNode }) {
       header: 'From',
       cell: (a) => (
         <Link to="/incidents/$id" params={{ id: a.incident }} className="grid hover:underline">
-          <span>{a.rule?.name ?? 'A deleted rule'}</span>
+          <span>{a.rule?.name ?? deletedName(a.incident)}</span>
           <span className="text-[11.5px] text-faint">{clock(a.started)}</span>
         </Link>
       ),

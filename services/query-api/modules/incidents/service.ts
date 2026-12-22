@@ -10,6 +10,12 @@ import { episodes } from './episodes.ts'
 import { IncidentRepository } from './repository.ts'
 import { draft, facts, markdown, type Review } from './review.ts'
 import { analyse, byNoise } from './noise.ts'
+import { UptimeRepository } from '../uptime/repository.ts'
+
+/** What an incident is about: an alert rule, or an uptime check's outage ("uptime:<check>" in the history). */
+export type Subject = { id: string; name: string; severity: string; kind: 'alert' | 'uptime'; acked_by?: string; query?: unknown; condition?: unknown }
+/** In words, when the rule or check is gone. */
+export const deletedName = (ruleId: string) => (ruleId.startsWith('uptime:') ? 'A deleted uptime check' : 'A deleted rule')
 
 const MINUTE = 60_000
 /** An episode may have begun before the window and still be firing: look back this far for its start. */
@@ -21,6 +27,9 @@ export type TimelineItem = { at: string; kind: 'fired' | 'grew' | 'resolved' | '
 function actionText(action: string) {
   const [method, path] = action.split(' ')
   if (path?.endsWith('/ack')) return 'acknowledged it'
+  if (path?.endsWith('/run')) return 'ran the check by hand'
+  if (path?.startsWith('/v1/uptime/') && method === 'PUT') return 'changed the check'
+  if (path?.startsWith('/v1/uptime/') && method === 'DELETE') return 'deleted the check'
   if (path?.endsWith('/silence')) return method === 'DELETE' ? 'ended the silence' : 'silenced it'
   if (path?.endsWith('/test')) return 'sent a test notification'
   if (method === 'PUT') return 'changed the rule'
@@ -28,29 +37,40 @@ function actionText(action: string) {
   return action
 }
 
-@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService)
+@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService, UptimeRepository)
 export class IncidentService extends BaseService<IncidentRepository> {
   private readonly alerts: AlertService
   private readonly deployments: DeploymentService
   private readonly exceptions: ExceptionService
+  private readonly uptime: UptimeRepository
 
-  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService) {
+  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService, uptime: UptimeRepository) {
     super(repo)
     this.alerts = alerts
     this.deployments = deployments
     this.exceptions = exceptions
+    this.uptime = uptime
+  }
+
+  /** Every alert rule and uptime check incidents can be about, by their id in the history. */
+  private async subjects(project: string): Promise<Map<string, Subject>> {
+    const [rules, checks] = await Promise.all([this.alerts.list(project), this.uptime.list(project)])
+    const states = await this.uptime.states(checks)
+    const out = new Map<string, Subject>()
+    for (const r of rules) out.set(r.id, { id: r.id, name: r.name, severity: r.severity ?? 'warning', kind: 'alert', acked_by: r.state?.acked_by, query: r.query, condition: r.condition })
+    for (const [i, c] of checks.entries()) out.set(`uptime:${c.id}`, { id: c.id, name: c.name, severity: c.severity, kind: 'uptime', acked_by: states[i]?.acked_by })
+    return out
   }
 
   /** Incidents open in the window or that touched it: still firing first, then newest. */
   async list(project: string, w: Window) {
-    const [events, rules] = await Promise.all([this.repo.events(project, { from: w.from - LOOK_BACK, to: w.to }), this.alerts.list(project)])
-    const byId = new Map(rules.map((r) => [r.id, r]))
+    const [events, subjects] = await Promise.all([this.repo.events(project, { from: w.from - LOOK_BACK, to: w.to }), this.subjects(project)])
     return episodes(events)
       .filter((e) => Date.parse(e.started) < w.to && (!e.ended || Date.parse(e.ended) >= w.from))
       .slice(0, 500)
       .map((e) => {
-        const r = byId.get(e.rule_id)
-        return { ...e, rule: r ? { id: r.id, name: r.name, severity: r.severity ?? 'warning' } : null, acked_by: !e.ended && r?.state?.acked_by ? r.state.acked_by : undefined }
+        const r = subjects.get(e.rule_id)
+        return { ...e, rule: r ? { id: r.id, name: r.name, severity: r.severity, kind: r.kind } : null, acked_by: !e.ended ? r?.acked_by : undefined }
       })
   }
 
@@ -63,14 +83,14 @@ export class IncidentService extends BaseService<IncidentRepository> {
     const ep = episodes(await this.repo.events(project, { from: started, to: now + MINUTE }, rule)).find((e) => Date.parse(e.started) === started)
     if (!ep) throw fail(404, 'no such incident')
     const end = ep.ended ? Date.parse(ep.ended) : now
-    const [events, actions, deploys, fresh, notes, ruleView] = await Promise.all([
+    const [events, actions, deploys, fresh, notes, subjects] = await Promise.all([
       this.repo.events(project, { from: started, to: end + 1 }, rule),
       this.repo.actions(project, rule, { from: started - 10 * MINUTE, to: end + 10 * MINUTE }),
       // Deploys in the hour before are the usual suspects.
       this.deployments.list(project, { from: started - 60 * MINUTE, to: end }).catch(() => []),
       this.exceptions.newGroups(project, { from: started - 30 * MINUTE, to: end }, {}).catch(() => []),
       this.repo.notes(project, id),
-      this.alerts.get(project, rule).catch(() => null),
+      this.subjects(project),
     ])
     const timeline: TimelineItem[] = []
     let firstSeen = false
@@ -86,9 +106,9 @@ export class IncidentService extends BaseService<IncidentRepository> {
     for (const g of fresh) timeline.push({ at: g.first_seen, kind: 'exception', text: `New: ${g.g_type} in ${g.g_service} (${g.events}): ${g.last_message.slice(0, 200)}`, link: { fingerprint: g.fingerprint }, bad: true })
     for (const n of notes) timeline.push({ at: n.at, kind: 'note', text: n.text, actor: n.author })
     timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    const r = ruleView
+    const r = subjects.get(rule)
     return {
-      incident: { ...ep, rule: r ? { id: r.id, name: r.name, severity: r.severity ?? 'warning', query: r.query, condition: r.condition } : null, acked_by: !ep.ended ? r?.state?.acked_by : undefined },
+      incident: { ...ep, rule: r ? { id: r.id, name: r.name, severity: r.severity, kind: r.kind, query: r.query, condition: r.condition } : null, acked_by: !ep.ended ? r?.acked_by : undefined },
       timeline,
     }
   }
@@ -102,7 +122,7 @@ export class IncidentService extends BaseService<IncidentRepository> {
   /** The saved review, or a draft from the timeline; with the facts, and the whole as Markdown. */
   async review(project: string, id: string) {
     const [{ incident, timeline }, saved] = await Promise.all([this.get(project, id), this.repo.review(project, id)])
-    const name = incident.rule?.name ?? 'A deleted rule'
+    const name = incident.rule?.name ?? deletedName(incident.rule_id)
     const severity = incident.rule?.severity ?? 'warning'
     const f = facts(incident, timeline)
     const review: Review = saved ? JSON.parse(saved.body) : draft(name, severity, f, timeline)
@@ -120,8 +140,8 @@ export class IncidentService extends BaseService<IncidentRepository> {
    * by the incident, newest first.
    */
   async actions(project: string, status: 'open' | 'done' | 'all') {
-    const [reviews, rules] = await Promise.all([this.repo.allReviews(project), this.alerts.list(project)])
-    const names = new Map(rules.map((r) => [r.id, { name: r.name, severity: r.severity ?? 'warning' }]))
+    const [reviews, subjects] = await Promise.all([this.repo.allReviews(project), this.subjects(project)])
+    const names = new Map([...subjects].map(([id, r]) => [id, { name: r.name, severity: r.severity, kind: r.kind }]))
     const items = reviews.flatMap((r) => {
       const [rule, started] = [r.incident.slice(0, r.incident.lastIndexOf('~')), Number(r.incident.slice(r.incident.lastIndexOf('~') + 1))]
       const review = JSON.parse(r.body) as Review
