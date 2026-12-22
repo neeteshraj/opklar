@@ -543,7 +543,7 @@ done
         </p>
         <H2 id="browser-checks">Browser checks</H2>
         <p>
-          A check can also load its page in a real browser (<strong>Browser</strong> in its editor): it waits for an element (a CSS selector) and text you name, fails on a bad status or a load slower than you allow, and records the time to first byte, page ready, load and largest paint, with how many console errors and failed requests there were. When it fails, a screenshot of the page is kept for a week and shown on the check&apos;s page. Oriel does not bundle a browser: run a headless Chrome beside it and set <code>BROWSER_URL</code> to its DevTools endpoint. The Docker Compose file has one ready (<code>docker compose --profile browser up -d</code>, then <code>BROWSER_URL=http://chrome:9222</code>). Browser checks run from the server, not from probe agents.
+          A check can also load its page in a real browser (<strong>Browser</strong> in its editor): it waits for an element (a CSS selector) and text you name, fails on a bad status or a load slower than you allow, and records the time to first byte, page ready, load and largest paint, with how many console errors and failed requests there were. When it fails, a screenshot of the page is kept for a week and shown on the check&apos;s page. Oriel does not bundle a browser: run a headless Chrome beside it and set <code>BROWSER_URL</code> to its DevTools endpoint. The Docker Compose file has one ready (<code>docker compose --profile browser up -d</code>, then <code>BROWSER_URL=http://chrome:9222</code>). Probe agents can run them too, with a browser of their own (below).
         </p>
         <p>
           After the page loads, a browser check can go through a journey: click, type into a field, press Enter (or Tab, Escape), wait for an element, expect text, go to another address, or pause, in order. Clicks and typing are real mouse and keyboard events, as a person&apos;s would be. Typed values can be secrets (<code>{'{{secret.password}}'}</code>), masked in what is reported; a failing action is named, with a screenshot of the page.
@@ -565,6 +565,18 @@ docker run -d --restart unless-stopped --name oriel-probe \\
   ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
 `}</Code>
         <p>A check is then down when any, most or all of its active locations are failing; a location that stops reporting drops out of the count.</p>
+        <p>
+          To run browser checks from a location, give its agent a headless Chrome and set <code>BROWSER_URL</code>; its location then reads <strong>runs browser checks</strong>. Agents without one are not sent browser checks. Timings, web vitals and the screenshot of a failure come back as they would from the server, and the check&apos;s page says where the screenshot was taken.
+        </p>
+        <Code lang="sh">{`
+docker network create oriel-probe
+docker run -d --restart unless-stopped --name oriel-chrome --network oriel-probe --shm-size 1g chromedp/headless-shell
+docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe \\
+  -e ORIEL_URL=${CONSOLE} \\
+  -e ORIEL_PROBE_TOKEN=<token shown when the location was added> \\
+  -e BROWSER_URL=http://oriel-chrome:9222 \\
+  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
+`}</Code>
         <H2 id="status-pages">Status pages</H2>
         <p>
           A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance; during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>.

@@ -90,7 +90,7 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get('/:id/screenshot')
   async screenshot(req: ById, reply: FastifyReply) {
     const shot = await this.service.screenshot(req.project, req.params.id)
-    return reply.type('image/jpeg').header('cache-control', 'private, max-age=60').header('x-taken-at', shot.at).send(Buffer.from(shot.image, 'base64'))
+    return reply.type('image/jpeg').header('cache-control', 'private, max-age=60').header('x-taken-at', shot.at).header('x-taken-from', shot.location ?? 'server').send(Buffer.from(shot.image, 'base64'))
   }
 
   @Get('/:id')
@@ -126,6 +126,9 @@ export class UptimeController extends BaseController<UptimeService> {
   }
 }
 
+/** A screenshot's base64, at most: a JPEG at quality 60 of a page is a few hundred KB. */
+const SHOT_MAX = 3 * 1024 * 1024
+
 const resultsBody = z.array(
   z.object({
     check_id: z.string().max(64),
@@ -135,6 +138,9 @@ const resultsBody = z.array(
     duration_ms: z.number().min(0).max(120_000),
     error: z.string().max(2000).default(''),
     cert_expires_at: z.iso.datetime({ offset: true }).nullable().default(null),
+    // From a browser check: its page's timings, and a JPEG of the page when it failed.
+    timings: z.record(z.string(), z.number().nullable()).nullable().optional(),
+    screenshot: z.base64().max(SHOT_MAX).nullable().optional(),
   }),
 ).max(1000)
 
@@ -149,7 +155,7 @@ export class ProbeController extends BaseController<UptimeService> {
     return { location: req.probeLocation, checks: await this.service.agentChecks(req.project, req.probeLocation, req.headers['x-probe-version']?.toString()) }
   }
 
-  @Post('/results', { scope: false, bodyLimit: 2 * 1024 * 1024 })
+  @Post('/results', { scope: false, bodyLimit: 16 * 1024 * 1024 })
   report(req: FastifyRequest) {
     return this.service.report(req.project, req.probeLocation, this.parse(resultsBody, req.body))
   }

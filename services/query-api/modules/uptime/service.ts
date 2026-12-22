@@ -3,6 +3,7 @@ import { fail } from '../../lib/http.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
+import type { BrowserTimings } from '../../lib/browser-check.ts'
 import { Recording, VIEWPORT } from '../../lib/recorder.ts'
 import { randomUUID } from 'node:crypto'
 import { secretNames, SecretService } from '../secrets/service.ts'
@@ -27,7 +28,21 @@ const PARALLEL = 20
 const BARS = 48
 /** The checks probed from more than one place: their availability follows their quorum. */
 export const multiOf = (checks: Pick<Check, 'id' | 'locations'>[]) => checks.filter((c) => (c.locations ?? [SERVER]).length > 1).map((c) => c.id)
-export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
+export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null; timings?: Partial<BrowserTimings> | null; screenshot?: string | null }
+
+/** The agent version a probe agent sent (x-probe-version), 1 when it sent none. */
+const agentVersion = (version: string) => Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
+
+/**
+ * Whether an agent can run a check: agents before version 2 would probe a step check's URL alone, and before 3
+ * would send {{secret.name}} as it is. Browser checks need version 4 and a browser beside the agent, which it
+ * says with "+browser" in its version. An agent is not sent the checks it cannot run.
+ */
+export function agentCanRun(c: Pick<Check, 'steps' | 'browser'>, version = '') {
+  const v = agentVersion(version)
+  if (c.browser) return v >= 4 && /\+browser\b/.test(version)
+  return !c.steps?.length || v >= 3 || (v >= 2 && !secretNames(JSON.stringify(c.steps)).length)
+}
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
@@ -137,12 +152,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /** What an agent at a location should probe: only what a probe needs, never channels or names. */
   async agentChecks(project: string, location: string, version = '') {
-    // Agents before version 2 would probe a step check's URL alone, and before 3 would send {{secret.name}} as it
-    // is: they are not sent the checks they cannot run. A version-3 agent gets the secrets its checks use, no others.
-    const v = Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
-    // Browser checks need the browser beside this server: agents are not sent them.
-    const usable = (c: Check) => !c.browser && (!c.steps?.length || (v >= 2 && (v >= 3 || !secretNames(JSON.stringify(c.steps)).length)))
-    const checks = (await this.repo.list(project)).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && usable(c))
+    const checks = (await this.repo.list(project)).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && agentCanRun(c, version))
     return Promise.all(
       checks.map(async (c) => ({
         id: c.id,
@@ -154,7 +164,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
         body_contains: c.body_contains,
         follow_redirects: c.follow_redirects,
         steps: c.steps ?? [],
-        ...(v >= 3 ? { secrets: await this.secretsFor(project, c) } : {}),
+        ...(c.browser ? { browser: c.browser } : {}),
+        ...(agentVersion(version) >= 3 ? { secrets: await this.secretsFor(project, c) } : {}),
       })),
     )
   }
@@ -168,7 +179,10 @@ export class UptimeService extends BaseService<UptimeRepository> {
       // Not from the future, and not older than ten minutes: an agent's clock or a replayed batch cannot rewrite history.
       .map((r) => ({ r, at: Math.min(now, Date.parse(r.at)) }))
       .filter(({ at }) => now - at < 10 * 60_000)
-      .map(({ r, at }) => ({ check: checks.get(r.check_id)!, at, location, result: { ok: r.ok, status: r.status, duration_ms: r.duration_ms, error: r.error.slice(0, 500), cert_expires_at: r.cert_expires_at } }))
+      .map(({ r, at }) => ({ check: checks.get(r.check_id)!, at, location, screenshot: r.screenshot, result: { ok: r.ok, status: r.status, duration_ms: r.duration_ms, error: r.error.slice(0, 500), cert_expires_at: r.cert_expires_at, ...(r.timings ? { timings: r.timings } : {}) } }))
+    // A browser check's failure keeps its screenshot, as one from this server would: the latest wins.
+    const shots = items.filter((x) => x.screenshot && x.check.browser).sort((a, b) => a.at - b.at)
+    for (const x of shots) await this.repo.setShot(x.check, new Date(x.at).toISOString(), x.screenshot!, location)
     await this.settle(items)
     return { accepted: items.length, ignored: results.length - items.length }
   }

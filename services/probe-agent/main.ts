@@ -1,13 +1,17 @@
 // A probe agent: runs a project's uptime checks from wherever it is started, and reports to Oriel.
 //   ORIEL_URL           the address of Oriel's console and API, e.g. https://oriel.example.com
 //   ORIEL_PROBE_TOKEN   the token Settings showed when the location was added (Monitor, Uptime, Locations)
+//   BROWSER_URL         optional: a headless Chrome's DevTools address (http://chrome:9222), to run browser checks
 // It needs to reach Oriel and the addresses it checks, nothing else: no database, no queue.
 import { log } from '../shared/logger.ts'
 import type { ProbeSpec } from '../query-api/lib/probe.ts'
-import { runCheck, type Step } from '../query-api/lib/api-check.ts'
+import { type BrowserOptions, runCheck, type Step } from '../query-api/lib/api-check.ts'
+import type { BrowserTimings } from '../query-api/lib/browser-check.ts'
 
-// 2: runs multi-step API checks; 3: with the secrets they use. Oriel sends each only to agents that say so.
-const VERSION = 'oriel-probe/3'
+// 2: runs multi-step API checks; 3: with the secrets they use; 4: browser checks, when "+browser" says there is a
+// browser to run them in. Oriel sends each only to agents that say so.
+const browserUrl = process.env.BROWSER_URL || undefined
+const VERSION = `oriel-probe/4${browserUrl ? ' +browser' : ''}`
 const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
 const token = process.env.ORIEL_PROBE_TOKEN ?? ''
 if (!base || !token) {
@@ -15,8 +19,8 @@ if (!base || !token) {
   process.exit(1)
 }
 
-type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[]; secrets?: Record<string, string> }
-type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
+type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[]; browser?: BrowserOptions; secrets?: Record<string, string> }
+type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null; timings?: BrowserTimings | null; screenshot?: string | null }
 
 const headers = { 'x-probe-token': token, 'x-probe-version': VERSION, 'content-type': 'application/json' }
 let checks: Check[] = []
@@ -52,8 +56,8 @@ function tick() {
     next.set(c.id, now + c.interval_seconds * 1000)
     inFlight++
     const at = new Date().toISOString()
-    void runCheck(c, c.secrets)
-      .then((r) => pending.push({ check_id: c.id, at, ...r }))
+    void runCheck(c, c.secrets, browserUrl)
+      .then((r) => pending.push({ check_id: c.id, at, ok: r.ok, status: r.status, duration_ms: r.duration_ms, error: r.error, cert_expires_at: r.cert_expires_at, timings: r.timings, screenshot: r.screenshot }))
       .finally(() => inFlight--)
   }
 }
@@ -61,18 +65,23 @@ function tick() {
 /** Sends what has been probed; kept for the next try if Oriel cannot be reached, up to a limit. */
 async function flush() {
   if (!pending.length) return
-  const batch = pending.splice(0, 1000)
+  // Up to 1000 results, and screenshots up to about 8 MB, so a batch stays under what Oriel accepts.
+  let size = 0
+  let n = 0
+  while (n < Math.min(pending.length, 1000) && (n === 0 || size + (pending[n]!.screenshot?.length ?? 0) < 8_000_000)) size += pending[n++]!.screenshot?.length ?? 0
+  const batch = pending.splice(0, n)
   try {
     const res = await fetch(`${base}/v1/probe/results`, { method: 'POST', headers, body: JSON.stringify(batch), signal: AbortSignal.timeout(15_000) })
     if (!res.ok) throw new Error(`Oriel answered ${res.status}`)
   } catch (err) {
-    pending.unshift(...batch)
+    // ponytail: screenshots are dropped from what waits, so an outage cannot fill memory with them.
+    pending.unshift(...batch.map((r) => ({ ...r, screenshot: null })))
     pending.splice(5000)
     log.warn({ err: (err as Error).message, pending: pending.length }, 'could not report results; will retry')
   }
 }
 
-log.info({ oriel: base, version: VERSION }, 'probe agent starting')
+log.info({ oriel: base, version: VERSION, browser: !!browserUrl }, 'probe agent starting')
 await refresh()
 const timers = [setInterval(refresh, 60_000), setInterval(tick, 1000), setInterval(() => void flush(), 5000)]
 for (const signal of ['SIGINT', 'SIGTERM'] as const)

@@ -139,10 +139,10 @@ export class UptimeRepository extends BaseRepository {
   }
 
   /** The latest failure's screenshot of a browser check (JPEG, base64), kept a week. */
-  setShot(c: Pick<Check, 'project' | 'id'>, at: string, image: string) {
-    return this.redis.set(`uptime:shot:${c.project}:${c.id}`, JSON.stringify({ at, image }), 'EX', 7 * 86_400)
+  setShot(c: Pick<Check, 'project' | 'id'>, at: string, image: string, location = 'server') {
+    return this.redis.set(`uptime:shot:${c.project}:${c.id}`, JSON.stringify({ at, image, location }), 'EX', 7 * 86_400)
   }
-  async shot(project: string, id: string): Promise<{ at: string; image: string } | null> {
+  async shot(project: string, id: string): Promise<{ at: string; image: string; location?: string } | null> {
     const raw = await this.redis.get(`uptime:shot:${project}:${id}`)
     return raw ? JSON.parse(raw) : null
   }

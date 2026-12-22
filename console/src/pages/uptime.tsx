@@ -220,7 +220,10 @@ function Locations({ canEdit }: { canEdit: boolean }) {
             <span className={cn('size-2 rounded-full', alive(l) ? 'bg-ok' : 'bg-muted-foreground/40')} />
             <span className="font-medium">{l.name}</span>
             <span className="num text-[12px] text-faint">{l.id}</span>
-            <span className="text-[12px] text-muted-foreground">{l.last_seen ? `${alive(l) ? 'reporting' : 'silent'} · last heard ${ago(l.last_seen)}` : 'waiting for its agent'}</span>
+            <span className="text-[12px] text-muted-foreground">
+              {l.last_seen ? `${alive(l) ? 'reporting' : 'silent'} · last heard ${ago(l.last_seen)}` : 'waiting for its agent'}
+              {l.version?.includes('+browser') && ' · runs browser checks'}
+            </span>
             {canEdit && (
               <Button
                 size="icon"
@@ -900,6 +903,11 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               </Field>
             </div>
           )}
+          {inBrowser && places.some((l) => s.locations.includes(l.id) && 'version' in l && !l.version?.includes('+browser')) && (
+            <p className="text-[12px] text-warn">
+              Some chosen locations have no browser: their agents skip this check until they run with <code>BROWSER_URL</code> set.
+            </p>
+          )}
           <Field label="Severity">
             <div className="justify-self-start">
               <Segmented label="Severity" value={s.severity} onChange={(severity) => set({ severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />
@@ -966,14 +974,14 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
 /** A browser check's latest failure, as the browser saw it: fetched with the project header, shown from a blob. */
 function LastFailure({ id }: { id: string }) {
   const project = useProjectId()
-  const [shot, setShot] = useState<{ url: string; at: string } | null | 'none'>(null)
+  const [shot, setShot] = useState<{ url: string; at: string; from: string } | null | 'none'>(null)
   useEffect(() => {
     let url = ''
     fetch(`/v1/uptime/${id}/screenshot`, { headers: project ? { 'x-oriel-project': project } : {}, credentials: 'same-origin' })
       .then(async (r) => {
         if (!r.ok) return setShot('none')
         url = URL.createObjectURL(await r.blob())
-        setShot({ url, at: r.headers.get('x-taken-at') ?? '' })
+        setShot({ url, at: r.headers.get('x-taken-at') ?? '', from: r.headers.get('x-taken-from') ?? 'server' })
       })
       .catch(() => setShot('none'))
     return () => {
@@ -982,7 +990,7 @@ function LastFailure({ id }: { id: string }) {
   }, [id, project])
   if (shot === null) return null
   return (
-    <Panel title={shot === 'none' ? 'Last failure' : `Last failure, ${ago(shot.at)}`} bodyClassName="p-3">
+    <Panel title={shot === 'none' ? 'Last failure' : `Last failure, ${ago(shot.at)}${shot.from === 'server' ? '' : ` from ${shot.from}`}`} bodyClassName="p-3">
       {shot === 'none' ? <p className="text-[12.5px] text-muted-foreground">It has not failed in the last week.</p> : <img src={shot.url} alt="The page when the check last failed" className="w-full max-w-4xl rounded-md border" />}
     </Panel>
   )
