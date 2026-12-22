@@ -291,6 +291,28 @@ export class UptimeService extends BaseService<UptimeRepository> {
     return runCheck(spec, await this.secretsFor(project, spec), this.browserUrl)
   }
 
+  /** A browser check's web vitals over a period, p75 per bucket (about 100 buckets). */
+  async vitals(project: string, id: string, w: { from: number; to: number }) {
+    await this.find(project, id)
+    const step = Math.max(300, Math.ceil((w.to - w.from) / 1000 / 100 / 300) * 300)
+    const rows = await this.repo.vitals(project, id, w.from, w.to, step)
+    const n = (v: number | null) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000)
+    return { step, points: rows.map((r) => ({ t: Number(r.t), ttfb_ms: n(r.ttfb), lcp_ms: n(r.lcp), cls: n(r.cls), load_ms: n(r.load), runs: Number(r.n) })) }
+  }
+
+  /** Every browser check's web vitals over the last week, p75: beside what real visits measure. */
+  async browserVitals(project: string) {
+    const checks = (await this.repo.list(project)).filter((c) => c.browser)
+    const to = Date.now()
+    const rows = await this.repo.vitalsByCheck(project, checks.map((c) => c.id), to - 7 * 86_400_000, to)
+    const by = new Map(rows.map((r) => [r.check_id, r]))
+    const n = (v: number | null | undefined) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000)
+    return checks.map((c) => {
+      const r = by.get(c.id)
+      return { id: c.id, name: c.name, url: c.url, ttfb_ms: n(r?.ttfb), lcp_ms: n(r?.lcp), cls: n(r?.cls), load_ms: n(r?.load), runs: Number(r?.n ?? 0) }
+    })
+  }
+
   /** The latest failure's screenshot of a browser check. */
   async screenshot(project: string, id: string) {
     await this.find(project, id)

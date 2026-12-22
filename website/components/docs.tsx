@@ -551,6 +551,9 @@ done
         <p>
           Rather than write a journey, record it: <strong>Record by clicking through it</strong> opens the address in the server&apos;s browser and shows it in the console. Click and type on it as a visitor would, add what must show with <strong>Expect</strong>, and the steps are written down with selectors that find the same elements next time (ids, test ids, form field names and labels before anything structural). Typing into a password field is recorded as <code>{'{{secret.password}}'}</code>, never as typed: save the password as a secret named <code>password</code>.
         </p>
+        <p>
+          Each run also measures the page&apos;s web vitals: time to first byte, largest contentful paint, layout shift (counted through the journey, so a shift after a click shows) and load. A browser check&apos;s page charts them over the week, and the Web vitals page sets each check&apos;s 75th percentile beside real visits to the same path. A check is one browser in one place, so it shows what the page itself costs; when visits are much slower, the difference is your visitors&apos; networks and devices.
+        </p>
         <H2 id="locations">From more than one place</H2>
         <p>
           Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:

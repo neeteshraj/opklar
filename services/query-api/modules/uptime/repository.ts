@@ -55,6 +55,8 @@ export class UptimeRepository extends BaseRepository {
         at: chTime(at),
         ok: result.ok,
         status: result.status,
+        // Browser checks' page timings, as web vitals; null for other checks.
+        ...vitalsOf(result),
         duration_ms: result.duration_ms,
         error: result.error,
         cert_expires_at: result.cert_expires_at ? result.cert_expires_at.replace('T', ' ').slice(0, 19) : null,
@@ -108,6 +110,34 @@ export class UptimeRepository extends BaseRepository {
   setState(c: Pick<Check, 'project' | 'id'>, s: CheckState) {
     return this.redis.hset(STATE, `${c.project}:${c.id}`, JSON.stringify(s))
   }
+  /** A browser check's web vitals over time: p75 of each, per bucket. */
+  vitals(project: string, id: string, from: number, to: number, step: number) {
+    return this.rows<{ t: number; ttfb: number | null; lcp: number | null; cls: number | null; load: number | null; n: number }>(
+      `SELECT toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS t,
+              quantileIf(0.75)(ttfb_ms, ttfb_ms IS NOT NULL) AS ttfb, quantileIf(0.75)(lcp_ms, lcp_ms IS NOT NULL) AS lcp,
+              quantileIf(0.75)(cls, cls IS NOT NULL) AS cls, quantileIf(0.75)(load_ms, load_ms IS NOT NULL) AS load, count() AS n
+       FROM uptime_results
+       WHERE project_id = {project:String} AND check_id = {id:String} AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+         AND (lcp_ms IS NOT NULL OR ttfb_ms IS NOT NULL)
+       GROUP BY t ORDER BY t`,
+      { project, id, from, to, step },
+    )
+  }
+
+  /** Each browser check's web vitals over a window: p75 of each. */
+  vitalsByCheck(project: string, ids: string[], from: number, to: number) {
+    if (!ids.length) return Promise.resolve([])
+    return this.rows<{ check_id: string; ttfb: number | null; lcp: number | null; cls: number | null; load: number | null; n: number }>(
+      `SELECT check_id, quantileIf(0.75)(ttfb_ms, ttfb_ms IS NOT NULL) AS ttfb, quantileIf(0.75)(lcp_ms, lcp_ms IS NOT NULL) AS lcp,
+              quantileIf(0.75)(cls, cls IS NOT NULL) AS cls, quantileIf(0.75)(load_ms, load_ms IS NOT NULL) AS load, count() AS n
+       FROM uptime_results
+       WHERE project_id = {project:String} AND check_id IN {ids:Array(String)} AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+         AND (lcp_ms IS NOT NULL OR ttfb_ms IS NOT NULL)
+       GROUP BY check_id`,
+      { project, ids, from, to },
+    )
+  }
+
   /** The latest failure's screenshot of a browser check (JPEG, base64), kept a week. */
   setShot(c: Pick<Check, 'project' | 'id'>, at: string, image: string) {
     return this.redis.set(`uptime:shot:${c.project}:${c.id}`, JSON.stringify({ at, image }), 'EX', 7 * 86_400)
@@ -167,4 +197,10 @@ export class UptimeRepository extends BaseRepository {
   async lock(seconds: number) {
     return (await this.redis.set('uptime:lock', String(process.pid), 'EX', Math.max(1, seconds), 'NX')) === 'OK'
   }
+}
+
+type Timed = { timings?: { ttfb_ms: number | null; lcp_ms: number | null; cls: number | null; load_ms: number | null } | null }
+const vitalsOf = (r: object) => {
+  const t = (r as Timed).timings
+  return { ttfb_ms: t?.ttfb_ms ?? null, lcp_ms: t?.lcp_ms ?? null, cls: t?.cls ?? null, load_ms: t?.load_ms ?? null }
 }

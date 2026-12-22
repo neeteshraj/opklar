@@ -19,6 +19,8 @@ const pages: Record<string, [number, string]> = {
   '/': [200, '<title>Shop</title><body><h1>Shop</h1><script>setTimeout(() => { const b = document.createElement("button"); b.id = "buy"; b.textContent = "Buy now"; document.body.append(b) }, 300)</script>'],
   '/broken': [500, '<h1>Something went wrong</h1>'],
   '/noisy': [200, '<body>Hello<script>console.error("boom"); fetch("/missing.json")</script><img src="http://127.0.0.1:1/x.png"></body>'],
+  // Content pushed down after it is shown: a layout shift.
+  '/shifty': [200, '<body style="margin:0"><p style="font-size:40px">Prices</p><p style="font-size:40px">Basket</p><script>setTimeout(() => { const d = document.createElement("div"); d.style.height = "300px"; document.body.prepend(d) }, 300)</script></body>'],
   '/slow': [200, '<body>Slow<img src="/slow.png"></body>'],
   // A sign-in form, handled in the page as a framework would: a click or Enter submits; the right password leads on.
   '/login': [200, '<body><input id="user"><input id="pass" type="password"><button id="go">Sign in</button><p id="msg"></p><script>const go = () => { if (document.getElementById("pass").value === "hunter2!") location.href = "/home?u=" + encodeURIComponent(document.getElementById("user").value); else document.getElementById("msg").textContent = "Wrong password" }; document.getElementById("go").addEventListener("click", go); document.getElementById("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") go() })</script></body>'],
@@ -108,4 +110,12 @@ test('a journey: typing (a secret too), a click, a key, and what the next page s
   assert.equal(shown.error, 'action 1 (expect_text shop {{secret.pw}}): the page does not show “shop ••••••”')
   const gone = await browserCheck(browserUrl, spec('/', { actions: [{ action: 'goto', value: `${site}/broken` }, { action: 'click', selector: '#nowhere' }], timeout_ms: 2500 }))
   assert.equal(gone.error, 'action 2 (click #nowhere): #nowhere did not appear')
+})
+
+test('layout shift is measured: content pushed down counts, a steady page does not', { skip }, async () => {
+  const shifty = await browserCheck(browserUrl, spec('/shifty', { actions: [{ action: 'wait_ms', value: '600' }] }))
+  assert.equal(shifty.ok, true)
+  assert.ok((shifty.timings!.cls ?? 0) > 0.05, `cls ${shifty.timings!.cls}`)
+  const steady = await browserCheck(browserUrl, spec('/', { wait_for: '#buy' }))
+  assert.ok((steady.timings!.cls ?? 0) < 0.05, `cls ${steady.timings!.cls}`)
 })

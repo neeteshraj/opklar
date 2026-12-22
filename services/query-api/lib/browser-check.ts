@@ -23,7 +23,8 @@ export type BrowserSpec = {
 /** One thing a person would do on the page. value may hold {{secret.name}} (a password to type, say). */
 export type Action = { action: 'goto' | 'click' | 'type' | 'press' | 'wait_for' | 'expect_text' | 'wait_ms'; selector?: string; value?: string }
 export type ActionResult = { action: string; target: string; ok: boolean; duration_ms: number; error: string }
-export type BrowserTimings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; console_errors: number; failed_requests: number }
+/** cls: layout shift, summed as web vitals count it (shifts just after input left out). */
+export type BrowserTimings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; cls: number | null; console_errors: number; failed_requests: number }
 export type BrowserResult = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: null; timings: BrowserTimings | null; screenshot: string | null; actions?: ActionResult[] }
 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string }
@@ -157,17 +158,17 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
     await Promise.all([cdp.send('Page.enable'), cdp.send('Network.enable'), cdp.send('Runtime.enable')])
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     // Largest paint, buffered: read after load.
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__lcp=null;try{new PerformanceObserver(l=>{const e=l.getEntries();if(e.length)window.__lcp=e[e.length-1].startTime}).observe({type:"largest-contentful-paint",buffered:true})}catch(e){}' })
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__lcp=null;window.__cls=0;try{new PerformanceObserver(l=>{const e=l.getEntries();if(e.length)window.__lcp=e[e.length-1].startTime}).observe({type:"largest-contentful-paint",buffered:true});new PerformanceObserver(l=>{for(const e of l.getEntries())if(!e.hadRecentInput)window.__cls+=e.value}).observe({type:"layout-shift",buffered:true})}catch(e){}' })
     const nav = (await cdp.send('Page.navigate', { url: spec.url })) as { errorText?: string }
     if (nav.errorText) return result(false, 0, `could not load the page: ${nav.errorText}`)
     const remaining = () => deadline - Date.now()
     const timedOut = await Promise.race([loaded.then(() => false), sleep(Math.max(0, remaining())).then(() => true)])
     const timings = async (): Promise<BrowserTimings> => {
-      const t = await cdp!.evaluate<{ ttfb: number; dom: number; load: number; lcp: number | null } | null>(
-        `(() => { const n = performance.getEntriesByType('navigation')[0]; return n ? { ttfb: n.responseStart, dom: n.domContentLoadedEventEnd, load: n.loadEventEnd || performance.now(), lcp: window.__lcp } : null })()`,
+      const t = await cdp!.evaluate<{ ttfb: number; dom: number; load: number; lcp: number | null; cls: number | null } | null>(
+        `(() => { const n = performance.getEntriesByType('navigation')[0]; return n ? { ttfb: n.responseStart, dom: n.domContentLoadedEventEnd, load: n.loadEventEnd || performance.now(), lcp: window.__lcp, cls: typeof window.__cls === 'number' ? window.__cls : null } : null })()`,
       ).catch(() => null)
       const r = (v: number | null | undefined) => (v == null || !Number.isFinite(v) || v <= 0 ? null : Math.round(v))
-      return { ttfb_ms: r(t?.ttfb), dom_ms: r(t?.dom), load_ms: r(t?.load), lcp_ms: r(t?.lcp), ...counts }
+      return { ttfb_ms: r(t?.ttfb), dom_ms: r(t?.dom), load_ms: r(t?.load), lcp_ms: r(t?.lcp), cls: t?.cls == null || !Number.isFinite(t.cls) ? null : Math.round(t.cls * 1000) / 1000, ...counts }
     }
     // Awaited where it is returned: unawaited, `finally` would close the page while it is still being read.
     const fail = async (why: string) => result(false, status, why, await timings(), await shot())
@@ -196,9 +197,10 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
         r.error = (err as Error).message
       }
       r.duration_ms = Math.round(performance.now() - started)
-      if (!r.ok) return result(false, status, `action ${i + 1} (${a.action}${target ? ` ${masked(target)}` : ''}): ${r.error}`, t, await shot())
+      if (!r.ok) return result(false, status, `action ${i + 1} (${a.action}${target ? ` ${masked(target)}` : ''}): ${r.error}`, await timings(), await shot())
     }
-    return result(true, status, '', t)
+    // Read again at the end: layout shift and the largest paint keep growing after load, through the journey.
+    return result(true, status, '', await timings())
   } catch (err) {
     return result(false, status, (err as Error).message, null, cdp?.session ? await shot() : null)
   } finally {

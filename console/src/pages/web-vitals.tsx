@@ -166,7 +166,64 @@ export function WebVitalsPage() {
             </Panel>
           </>
         )}
+        <BrowserVitals overview={data} />
       </div>
     </>
+  )
+}
+
+type Synthetic = { id: string; name: string; url: string; ttfb_ms: number | null; lcp_ms: number | null; cls: number | null; load_ms: number | null; runs: number }
+
+/**
+ * What browser checks measure, beside what real visits do: the same page, the lab and the field. A check runs
+ * from one place on one machine, so it shows the page's own weight; visits add every network and device.
+ */
+function BrowserVitals({ overview }: { overview?: Overview }) {
+  const checks = useApi<{ checks: Synthetic[] }>('/v1/uptime/vitals').data?.checks ?? []
+  if (!checks.length) return null
+  const limits = (m: MetricName) => overview?.metrics.find((x) => x.metric === m)?.thresholds
+  const rate = (m: MetricName, v: number | null): Rating => {
+    const t = limits(m)
+    return v === null || !t ? null : v <= t[0] ? 'good' : v <= t[1] ? 'needs-improvement' : 'poor'
+  }
+  const pathOf = (u: string) => {
+    try {
+      return new URL(u).pathname
+    } catch {
+      return u
+    }
+  }
+  const real = (c: Synthetic, m: MetricName) => overview?.pages.find((p) => p.page === pathOf(c.url))?.metrics[m]?.p75 ?? null
+  const both = (m: MetricName, key: 'lcp_ms' | 'ttfb_ms' | 'cls') => (c: Synthetic) => {
+    const v = c[key]
+    const r = real(c, m)
+    return (
+      <span className="num whitespace-nowrap">
+        <span className={cn(rate(m, v) && TONE[rate(m, v)!])}>{show(m, v)}</span>
+        {r !== null && <span className="text-faint"> · visits {show(m, r)}</span>}
+      </span>
+    )
+  }
+  const columns: Column<Synthetic>[] = [
+    {
+      key: 'check',
+      header: 'Browser check',
+      cell: (c) => (
+        <Link to="/uptime/$id" params={{ id: c.id }} className="grid hover:underline">
+          <span>{c.name}</span>
+          <span className="num truncate text-[11.5px] text-faint">{pathOf(c.url)}</span>
+        </Link>
+      ),
+    },
+    { key: 'runs', header: 'Runs', cell: (c) => <span className="num text-muted-foreground">{compact(c.runs)}</span>, align: 'right', width: '80px' },
+    { key: 'lcp', header: 'LCP', cell: both('LCP', 'lcp_ms'), sort: (c) => c.lcp_ms ?? -1, align: 'right', width: '170px' },
+    { key: 'ttfb', header: 'TTFB', cell: both('TTFB', 'ttfb_ms'), sort: (c) => c.ttfb_ms ?? -1, align: 'right', width: '170px' },
+    { key: 'cls', header: 'CLS', cell: both('CLS', 'cls'), sort: (c) => c.cls ?? -1, align: 'right', width: '150px' },
+  ]
+  return (
+    <Panel title="From browser checks, the last week" bodyClassName="p-0">
+      <DataTable rows={checks} columns={columns} rowKey={(c) => c.id} />
+      <p className="px-4 py-2 text-[11.5px] text-faint">The 75th percentile of each check&apos;s runs, beside real visits to the same page where there are any. A check is one browser in one place: when visits are much slower than the check, the difference is your visitors&apos; networks and devices.</p>
+    </Panel>
   )
 }

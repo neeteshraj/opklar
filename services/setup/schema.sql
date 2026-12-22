@@ -584,3 +584,8 @@ CREATE TABLE IF NOT EXISTS oriel.incident_reviews
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (project_id, incident);
+-- Browser checks' page timings, as web vitals: time to first byte, largest paint, layout shift, load.
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS ttfb_ms Nullable(Float32);
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS lcp_ms Nullable(Float32);
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS cls Nullable(Float32);
+ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS load_ms Nullable(Float32);

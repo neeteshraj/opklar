@@ -706,6 +706,7 @@ export function CheckPage() {
             />
           </Panel>
         )}
+        {c.browser && <CheckVitals id={id} />}
         {c.browser && <LastFailure id={id} />}
         <Panel title="Recent checks" bodyClassName="p-0">
           <DataTable
@@ -983,6 +984,38 @@ function LastFailure({ id }: { id: string }) {
   return (
     <Panel title={shot === 'none' ? 'Last failure' : `Last failure, ${ago(shot.at)}`} bodyClassName="p-3">
       {shot === 'none' ? <p className="text-[12.5px] text-muted-foreground">It has not failed in the last week.</p> : <img src={shot.url} alt="The page when the check last failed" className="w-full max-w-4xl rounded-md border" />}
+    </Panel>
+  )
+}
+
+type VitalsPoint = { t: number; ttfb_ms: number | null; lcp_ms: number | null; cls: number | null; load_ms: number | null; runs: number }
+
+/** The page's web vitals as this check's browser measured them, the last week: p75 per bucket. */
+function CheckVitals({ id }: { id: string }) {
+  const { data } = useApi<{ step: number; points: VitalsPoint[] }>(`/v1/uptime/${id}/vitals`)
+  const points = data?.points ?? []
+  const last = points.at(-1)
+  return (
+    <Panel title="Web vitals from this check, last 7 days" bodyClassName="p-3">
+      {points.length ? (
+        <>
+          <TimeSeries
+            times={points.map((p) => p.t)}
+            series={[
+              { label: 'LCP', color: 'var(--s1)', values: points.map((p) => p.lcp_ms) },
+              { label: 'TTFB', color: 'var(--s2)', values: points.map((p) => p.ttfb_ms) },
+              { label: 'Load', color: 'var(--s3)', values: points.map((p) => p.load_ms) },
+            ]}
+            format={(v) => duration(v)}
+            height={200}
+          />
+          <p className="px-1 pt-2 text-[11.5px] text-faint">
+            Latest CLS {last?.cls == null ? '–' : last.cls.toFixed(3)}. One browser in one place: compare with real visits on the Web vitals page.
+          </p>
+        </>
+      ) : (
+        <Empty title="No measurements yet" />
+      )}
     </Panel>
   )
 }

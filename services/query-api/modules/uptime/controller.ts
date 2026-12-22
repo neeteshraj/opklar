@@ -3,6 +3,7 @@ import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
 import { z } from 'zod'
+import { DAY, windowSchema } from '../../lib/http.ts'
 import { checkSchema } from './schema.ts'
 import { UptimeService } from './service.ts'
 
@@ -22,6 +23,8 @@ const inputBody = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('expect'), text: z.string().trim().min(1).max(500) }),
   z.strictObject({ type: z.literal('goto'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
 ])
+
+const vitalsWindow = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days: uptime results are kept 90 days')
 
 @Controller('/v1/uptime', UptimeService)
 export class UptimeController extends BaseController<UptimeService> {
@@ -70,6 +73,17 @@ export class UptimeController extends BaseController<UptimeService> {
   @Delete('/recordings/:id', { scope: 'alerts:write', status: 200 })
   stopRecording(req: ById) {
     return this.service.stopRecording(req.project, req.user, req.params.id)
+  }
+
+  /** Web vitals from every browser check, over the last week. */
+  @Get('/vitals')
+  async browserVitals(req: FastifyRequest) {
+    return { checks: await this.service.browserVitals(req.project) }
+  }
+
+  @Get('/:id/vitals')
+  vitals(req: ById) {
+    return this.service.vitals(req.project, req.params.id, this.parse(vitalsWindow, req.query))
   }
 
   /** The latest failure's screenshot of a browser check, as a JPEG. */
