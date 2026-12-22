@@ -3,6 +3,7 @@ import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { fail } from '../../lib/http.ts'
 import { SloRepository } from './repository.ts'
+import { UptimeRepository } from '../uptime/repository.ts'
 import type { Bucket, Slo, SloSpec } from './schema.ts'
 
 const HOUR = 3_600_000
@@ -40,19 +41,29 @@ export function summarise(spec: SloSpec, window: Bucket[], recent: Bucket[], now
   return { sli, total, bad: total - good, remaining, burn_1h, burn_6h, status, budget }
 }
 
-@Service(SloRepository)
+@Service(SloRepository, UptimeRepository)
 export class SloService extends BaseService<SloRepository> {
+  private readonly uptime: UptimeRepository
+
+  constructor(repo: SloRepository, uptime: UptimeRepository) {
+    super(repo)
+    this.uptime = uptime
+  }
+
   async list(project: string) {
     const slos = await this.repo.list(project)
-    const views = await Promise.all(slos.map((s) => this.measure(project, s)))
+    const checks = slos.some((s) => s.kind === 'uptime') ? await this.uptime.list(project) : []
+    const views = await Promise.all(slos.map((s) => this.measure(project, s, checks)))
     return views.map(({ budget: _, ...v }) => v).sort((a, b) => (a.remaining ?? 2) - (b.remaining ?? 2))
   }
 
   async get(project: string, id: string) {
-    return this.measure(project, await this.find(project, id))
+    const slo = await this.find(project, id)
+    return this.measure(project, slo, slo.kind === 'uptime' ? await this.uptime.list(project) : [])
   }
 
   async create(project: string, spec: SloSpec) {
+    await this.checkExists(project, spec)
     const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
     return { id, ...spec }
@@ -60,6 +71,7 @@ export class SloService extends BaseService<SloRepository> {
 
   async update(project: string, id: string, spec: SloSpec) {
     await this.find(project, id)
+    await this.checkExists(project, spec)
     await this.repo.save(project, id, spec)
     return { id, ...spec }
   }
@@ -69,14 +81,22 @@ export class SloService extends BaseService<SloRepository> {
     await this.repo.save(project, id, spec, true)
   }
 
-  private async measure(project: string, s: Slo) {
+  private async checkExists(project: string, spec: SloSpec) {
+    if (spec.kind === 'uptime' && !(await this.uptime.list(project)).some((c) => c.id === spec.check_id)) throw fail(400, 'no such uptime check')
+  }
+
+  private async measure(project: string, s: Slo, checks: Awaited<ReturnType<UptimeRepository['list']>>) {
     const now = Date.now()
     const step = s.window_days <= 2 ? 600 : s.window_days <= 7 ? 3600 : 6 * 3600
+    const c = s.kind === 'uptime' ? checks.find((x) => x.id === s.check_id) : undefined
+    const multi = (c?.locations ?? ['server']).length > 1
     const [window, recent] = await Promise.all([
-      this.repo.buckets(project, s, now - s.window_days * DAY, now, step),
-      this.repo.buckets(project, s, now - 6 * HOUR, now, 300),
+      this.repo.buckets(project, s, now - s.window_days * DAY, now, step, multi),
+      this.repo.buckets(project, s, now - 6 * HOUR, now, 300, multi),
     ])
-    return { ...s, ...summarise(s, window, recent, now), interval_seconds: step }
+    // An uptime SLO names its check (null once the check is deleted); each probe stands for its interval of time.
+    const check = s.kind === 'uptime' ? (c ? { id: c.id, name: c.name, url: c.url, interval_seconds: c.interval_seconds } : null) : undefined
+    return { ...s, ...summarise(s, window, recent, now), interval_seconds: step, ...(check !== undefined ? { check } : {}) }
   }
 
   private async find(project: string, id: string) {

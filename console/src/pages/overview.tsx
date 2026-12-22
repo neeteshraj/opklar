@@ -201,7 +201,7 @@ function ServiceHealth({ range, services, keep }: { range: Range; services: Serv
 function Attention({ range }: { range: Range }) {
   const alerts = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const exceptions = useApi<{ groups: ExceptionGroup[] }>('/v1/exceptions', { from: iso(range.from), to: iso(range.to), origin: 'true' })
-  const slos = useApi<{ slos: { id: string; name: string; service: string; status: string; remaining: number | null; burn_1h: number | null }[] }>('/v1/slos', {}, { refetchInterval: 60_000 })
+  const slos = useApi<{ slos: { id: string; name: string; service: string; check?: { name: string } | null; status: string; remaining: number | null; burn_1h: number | null }[] }>('/v1/slos', {}, { refetchInterval: 60_000 })
   const firing = (alerts.data?.rules ?? []).filter((r) => r.enabled && r.state?.state === 'firing')
   // Worst first: breached, then burning fast, then running low.
   const troubled = (slos.data?.slos ?? []).filter((o) => ['breached', 'burning fast', 'at risk'].includes(o.status)).sort((a, b) => (a.remaining ?? 0) - (b.remaining ?? 0))
@@ -235,7 +235,7 @@ function Attention({ range }: { range: Range }) {
             <span className={cn('ml-auto shrink-0 rounded-[3px] px-1 text-[10px] font-medium', o.status === 'at risk' ? 'bg-warn/15 text-warn' : 'bg-error/15 text-error')}>{o.status}</span>
           </span>
           <span className="truncate pl-5.5 text-[11.5px] text-muted-foreground">
-            {o.service} · {o.remaining === null ? '' : o.remaining <= 0 ? 'error budget spent' : `${Math.round(o.remaining * 100)}% of the error budget left`}
+            {o.check !== undefined ? (o.check?.name ?? 'deleted check') : o.service} · {o.remaining === null ? '' : o.remaining <= 0 ? 'error budget spent' : `${Math.round(o.remaining * 100)}% of the error budget left`}
             {o.burn_1h !== null && ` · burning ${o.burn_1h.toFixed(1)}× over the last hour`}
           </span>
         </Link>

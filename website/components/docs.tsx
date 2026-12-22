@@ -577,6 +577,10 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
   -e BROWSER_URL=http://oriel-chrome:9222 \\
   ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
 `}</Code>
+        <H2 id="uptime-slos">Error budgets</H2>
+        <p>
+          An SLO can be about an uptime check rather than a service (<strong>New SLO</strong>, measured on <strong>An uptime check</strong>): the share of its checks that pass over 1 to 30 days, outside planned maintenance. A check run from several places counts as failing when it is down by its own rule (any, most or all locations). The budget is shown as downtime too: 99.9% over 30 days at one check a minute allows about 43 minutes down.
+        </p>
         <H2 id="status-pages">Status pages</H2>
         <p>
           A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance; during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>.

@@ -29,7 +29,17 @@ export class SloRepository extends BaseRepository {
    * Total and good requests per `step` seconds. Entry spans (what callers see) when the service has
    * any in the range, else all its spans, as the services list counts them.
    */
-  async buckets(project: string, s: SloSpec, from: number, to: number, step: number): Promise<Bucket[]> {
+  async buckets(project: string, s: SloSpec, from: number, to: number, step: number, multi = false): Promise<Bucket[]> {
+    if (s.kind === 'uptime')
+      // A check probed from several places is judged on its combined outcome (location '*'), as its availability is.
+      return this.rows<Bucket>(
+        `SELECT toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) * 1000 AS t, count() AS total, countIf(ok) AS good
+         FROM uptime_results
+         WHERE project_id = {project:String} AND check_id = {check:String} AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+           AND (location = '*') = {multi:Bool} AND NOT maintenance
+         GROUP BY t ORDER BY t`,
+        { project, check: s.check_id ?? '', from: Math.round(from), to: Math.round(to), step, multi },
+      )
     const params = { project, service: s.service, from: from / 1000, to: to / 1000, step, idx: LATENCY_THRESHOLDS_MS.indexOf(s.threshold_ms as never) + 1 }
     const scope = 'project_id = {project:String} AND service = {service:String} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})'
     const good = s.kind === 'latency' ? 'sumForEachMerge(within)[{idx:UInt8}]' : 'sum(calls) - sum(errors)'

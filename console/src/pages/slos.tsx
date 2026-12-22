@@ -1,7 +1,7 @@
-// Service level objectives: promises about a service, and how much room is left to keep them.
+// Service level objectives: promises about a service or an uptime check, and how much room is left to keep them.
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Plus, Target, Trash2 } from '@/components/icons'
+import { ArrowLeft, BellRing, Globe, Plus, Target, Trash2 } from '@/components/icons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
@@ -18,9 +18,11 @@ import { compact, duration } from '@/lib/format'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-type SloSpec = { name: string; description: string; service: string; kind: 'availability' | 'latency'; threshold_ms?: number; objective: number; window_days: number }
+type SloSpec = { name: string; description: string; service: string; kind: 'availability' | 'latency' | 'uptime'; threshold_ms?: number; check_id?: string; objective: number; window_days: number }
+/** An uptime SLO's check; null once it is deleted. */
+type CheckRef = { id: string; name: string; url: string; interval_seconds: number } | null
 type Status = 'healthy' | 'at risk' | 'burning fast' | 'breached' | 'no data'
-type Slo = SloSpec & { id: string; sli: number | null; total: number; bad: number; remaining: number | null; burn_1h: number | null; burn_6h: number | null; status: Status }
+type Slo = SloSpec & { id: string; check?: CheckRef; sli: number | null; total: number; bad: number; remaining: number | null; burn_1h: number | null; burn_6h: number | null; status: Status }
 type SloDetail = Slo & { budget: [number, number][]; interval_seconds: number }
 
 const TONE: Record<Status, string> = {
@@ -33,7 +35,18 @@ const TONE: Record<Status, string> = {
 
 /** 0.999 as "99.9%", keeping the nines that matter. */
 const nines = (v: number | null) => (v === null ? '–' : `${Number((v * 100).toFixed(v >= 0.999 ? 3 : 2))}%`)
-const what = (s: SloSpec) => (s.kind === 'availability' ? 'requests succeed' : `requests finish within ${duration(s.threshold_ms!)}`)
+const what = (s: SloSpec) => (s.kind === 'uptime' ? 'checks pass' : s.kind === 'availability' ? 'requests succeed' : `requests finish within ${duration(s.threshold_ms!)}`)
+
+/** What an SLO is about: its service, or its uptime check. */
+function Subject({ s }: { s: Slo }) {
+  if (s.kind !== 'uptime') return <ServiceName name={s.service} />
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="truncate">{s.check ? s.check.name : 'deleted check'}</span>
+    </span>
+  )
+}
 const burnText = (b: number | null) => (b === null ? '–' : `${b < 10 ? b.toFixed(1) : Math.round(b)}×`)
 
 function StatusTag({ status }: { status: Status }) {
@@ -107,7 +120,7 @@ export function SlosPage() {
                   ),
                   sort: (s) => s.name.toLowerCase(),
                 },
-                { key: 'service', header: 'Service', cell: (s) => <ServiceName name={s.service} />, sort: (s) => s.service },
+                { key: 'service', header: 'Of', cell: (s) => <Subject s={s} />, sort: (s) => (s.kind === 'uptime' ? (s.check?.name ?? '') : s.service) },
                 { key: 'sli', header: 'Now', align: 'right', cell: (s) => <span className={cn('num', s.sli !== null && s.sli < s.objective && 'text-error')}>{nines(s.sli)}</span>, sort: (s) => s.sli ?? -1 },
                 { key: 'budget', header: 'Error budget left', cell: (s) => <BudgetBar remaining={s.remaining} />, sort: (s) => s.remaining ?? -99 },
                 { key: 'burn', header: 'Burn 1h / 6h', align: 'right', cell: (s) => <span className="num text-muted-foreground">{burnText(s.burn_1h)} / {burnText(s.burn_6h)}</span>, sort: (s) => s.burn_1h ?? 0 },
@@ -156,14 +169,22 @@ export function SloPage() {
           </span>
         }
       >
-        <Link
-          to="/services/$service"
-          params={{ service: s.service }}
-          search={{ range: s.window_days <= 1 ? '24h' : '7d' }}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary"
-        >
-          <ServiceName name={s.service} />
-        </Link>
+        {s.kind === 'uptime' ? (
+          s.check && (
+            <Link to="/uptime/$id" params={{ id: s.check.id }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary">
+              <Subject s={s} />
+            </Link>
+          )
+        ) : (
+          <Link
+            to="/services/$service"
+            params={{ service: s.service }}
+            search={{ range: s.window_days <= 1 ? '24h' : '7d' }}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary"
+          >
+            <ServiceName name={s.service} />
+          </Link>
+        )}
         {canAlert && s.kind === 'availability' && (
           <Button
             variant="outline"
@@ -188,19 +209,20 @@ export function SloPage() {
       </PageBar>
       <div className="grid gap-3 p-4">
         <p className="text-[12.5px] text-muted-foreground">
-          {nines(s.objective)} of {s.service}'s {what(s)}, measured over a rolling {s.window_days} days.
+          {nines(s.objective)} of {s.kind === 'uptime' ? (s.check ? `${s.check.name}'s` : 'a deleted check’s') : `${s.service}'s`} {what(s)}, measured over a rolling {s.window_days} days
+          {s.kind === 'uptime' && ', outside planned maintenance; a check run from several places counts as failing when it is down'}.
           {s.description && <span className="block text-faint">{s.description}</span>}
         </p>
         <StatStrip>
           <Stat label="Now" value={nines(s.sli)} tone={s.sli !== null && s.sli < s.objective ? 'error' : undefined} hint={`objective ${nines(s.objective)}`} />
-          <Stat label="Error budget left" value={s.remaining === null ? '–' : s.remaining <= 0 ? 'spent' : `${Math.round(s.remaining * 100)}%`} tone={s.remaining !== null && s.remaining <= 0 ? 'error' : undefined} hint={`${compact(s.bad)} of ${compact(allowed)} allowed bad requests`} />
+          <Stat label="Error budget left" value={s.remaining === null ? '–' : s.remaining <= 0 ? 'spent' : `${Math.round(s.remaining * 100)}%`} tone={s.remaining !== null && s.remaining <= 0 ? 'error' : undefined} hint={s.check ? `${duration(s.bad * s.check.interval_seconds * 1000)} down of ${duration(s.total * (1 - s.objective) * s.check.interval_seconds * 1000)} allowed` : `${compact(s.bad)} of ${compact(allowed)} allowed bad ${s.kind === 'uptime' ? 'checks' : 'requests'}`} />
           <Stat label="Burn, last hour" value={burnText(s.burn_1h)} tone={(s.burn_1h ?? 0) >= 14.4 ? 'error' : undefined} hint="1× spends it over the window" />
           <Stat label="Burn, last 6 hours" value={burnText(s.burn_6h)} tone={(s.burn_6h ?? 0) >= 6 ? 'error' : undefined} />
-          <Stat label="Requests" value={compact(s.total)} hint={`in the last ${s.window_days}d`} />
+          <Stat label={s.kind === 'uptime' ? 'Checks' : 'Requests'} value={compact(s.total)} hint={`in the last ${s.window_days}d`} />
         </StatStrip>
         <Panel title="Error budget left over the window" bodyClassName="p-3">
           {s.budget.length < 2 ? (
-            <Empty title="Not enough data yet">The service has had too few requests in this window to draw.</Empty>
+            <Empty title="Not enough data yet">{s.kind === 'uptime' ? 'The check has not run enough in this window to draw.' : 'The service has had too few requests in this window to draw.'}</Empty>
           ) : (
             <TimeSeries
               times={s.budget.map(([t]) => t / 1000)}
@@ -250,11 +272,14 @@ function SloEditor({ thresholds, onClose }: { thresholds: number[]; onClose: () 
   const queryClient = useQueryClient()
   const [day] = useState(() => ({ from: iso(Date.now() - 86_400_000), to: iso(Date.now()) }))
   const services = useApi<{ services: { service: string }[] }>('/v1/services', day)
+  const checks = useApi<{ checks: { id: string; name: string }[] }>('/v1/uptime')
   const [spec, setSpec] = useState<SloSpec>({ name: '', description: '', service: '', kind: 'availability', objective: 0.999, window_days: 30 })
   const set = (patch: Partial<SloSpec>) => setSpec((s) => ({ ...s, ...patch }))
-  const ready = spec.name.trim() && spec.service && (spec.kind === 'availability' || spec.threshold_ms)
+  const uptime = spec.kind === 'uptime'
+  const ready = spec.name.trim() && (uptime ? spec.check_id : spec.service && (spec.kind === 'availability' || spec.threshold_ms))
   const save = async () => {
-    const created = await api<{ id: string }>('/v1/slos', {}, { method: 'POST', body: { ...spec, threshold_ms: spec.kind === 'latency' ? spec.threshold_ms : undefined } })
+    const body = uptime ? { ...spec, service: '', threshold_ms: undefined } : { ...spec, check_id: undefined, threshold_ms: spec.kind === 'latency' ? spec.threshold_ms : undefined }
+    const created = await api<{ id: string }>('/v1/slos', {}, { method: 'POST', body })
     queryClient.invalidateQueries({ queryKey: ['/v1/slos'] })
     navigate({ to: '/slos/$id', params: { id: created.id } })
   }
@@ -263,7 +288,7 @@ function SloEditor({ thresholds, onClose }: { thresholds: number[]; onClose: () 
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New SLO</DialogTitle>
-          <DialogDescription>A promise about one service, measured on its requests.</DialogDescription>
+          <DialogDescription>A promise about one service, measured on its requests, or about one uptime check, measured on its checks.</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-3"
@@ -275,6 +300,36 @@ function SloEditor({ thresholds, onClose }: { thresholds: number[]; onClose: () 
           <Field label="Name">
             <Input value={spec.name} onChange={(e) => set({ name: e.target.value })} placeholder="Checkout succeeds" maxLength={200} className="h-8 text-[13px]" />
           </Field>
+          <Field label="Measured on">
+            <div className="justify-self-start">
+              <Segmented
+                label="Measured on"
+                value={uptime ? 'uptime' : 'service'}
+                onChange={(on) => set(on === 'uptime' ? { kind: 'uptime', threshold_ms: undefined } : { kind: 'availability' })}
+                options={[
+                  { value: 'service', label: 'A service' },
+                  { value: 'uptime', label: 'An uptime check' },
+                ]}
+              />
+            </div>
+          </Field>
+          {uptime ? (
+            <Field label="Uptime check">
+              <Select value={spec.check_id ?? ''} onValueChange={(check_id) => set({ check_id })}>
+                <SelectTrigger size="sm" className="h-8 text-[13px]" aria-label="Uptime check">
+                  <SelectValue placeholder="Choose a check" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(checks.data?.checks ?? []).map((c) => (
+                    <SelectItem key={c.id} value={c.id} className="text-[12.5px]">
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : (
+          <>
           <Field label="Service">
             <Select value={spec.service} onValueChange={(service) => set({ service })}>
               <SelectTrigger size="sm" className="h-8 text-[13px]" aria-label="Service">
@@ -316,6 +371,8 @@ function SloEditor({ thresholds, onClose }: { thresholds: number[]; onClose: () 
               )}
             </div>
           </Field>
+          </>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Objective">
               <Select value={String(spec.objective)} onValueChange={(v) => set({ objective: Number(v) })}>
@@ -348,7 +405,7 @@ function SloEditor({ thresholds, onClose }: { thresholds: number[]; onClose: () 
           </div>
           <p className="text-[11.5px] text-faint">
             {nines(spec.objective)} over {spec.window_days} days leaves {duration((1 - spec.objective) * spec.window_days * 86_400_000)} of full outage, or{' '}
-            {nines(1 - spec.objective)} of requests, as the error budget.
+            {nines(1 - spec.objective)} of {uptime ? 'checks' : 'requests'}, as the error budget.
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
