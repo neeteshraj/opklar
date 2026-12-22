@@ -21,6 +21,7 @@ import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, servicesOf, targets } from './oncall.ts'
 import { activeWindow, listed, type SilenceWindow, type WindowSpec } from './windows.ts'
+import { asOf } from '../../lib/repeat.ts'
 import { AlertRepository } from './repository.ts'
 import { type Breach, type Reduce, type Result, type Rule, type RuleSpec, ruleSchema, type State } from './schema.ts'
 
@@ -413,13 +414,14 @@ export class AlertService extends BaseService<AlertRepository> {
   async windows(project: string) {
     const all = await this.repo.windows(project)
     const kept = listed(all)
-    await this.repo.removeWindows(project, all.filter((w) => !kept.includes(w)).map((w) => w.id))
+    const keep = new Set(kept.map((w) => w.id))
+    await this.repo.removeWindows(project, all.filter((w) => !keep.has(w.id)).map((w) => w.id))
     return kept
   }
 
   async addWindow(project: string, spec: WindowSpec, by: string) {
     const now = Date.now()
-    if (Date.parse(spec.ends_at) <= now) throw fail(400, 'that window has already ended')
+    if (Date.parse(asOf(spec, now).ends_at) <= now) throw fail(400, 'that window has already ended')
     if (Date.parse(spec.starts_at) > now + 90 * 86_400_000) throw fail(400, 'a window starts within 90 days')
     if ((await this.windows(project)).length >= 50) throw fail(400, 'at most 50 silence windows per project')
     const w: SilenceWindow = { ...spec, id: crypto.randomUUID(), created_by: by, created_at: new Date(now).toISOString() }
@@ -429,10 +431,12 @@ export class AlertService extends BaseService<AlertRepository> {
 
   /** Ends a window now (or, not begun, cancels it): kept in the list as ended. */
   async endWindow(project: string, id: string) {
-    const w = (await this.repo.windows(project)).find((x) => x.id === id)
-    if (!w) throw fail(404, 'no such silence window')
+    const found = (await this.repo.windows(project)).find((x) => x.id === id)
+    if (!found) throw fail(404, 'no such silence window')
+    // A repeating one ends as a series: its occurrence now (or next) is the last, ended now.
+    const w = asOf(found, Date.now())
     const now = new Date().toISOString()
-    if (w.ends_at > now) await this.repo.saveWindow(project, { ...w, ends_at: now, starts_at: [w.starts_at, now].sort()[0]! })
+    if (w.ends_at > now) await this.repo.saveWindow(project, { ...w, repeat: 'none', until: null, ends_at: now, starts_at: [w.starts_at, now].sort()[0]! })
   }
 
   /** Mutes the rule's notifications for `minutes`, or (null) ends a silence early. */

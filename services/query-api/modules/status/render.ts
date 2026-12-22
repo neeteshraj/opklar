@@ -14,6 +14,7 @@ export type PublicNotice = {
   components: string[]
   starts_at?: string
   ends_at?: string
+  repeat?: 'daily' | 'weekly'
   updates: { at: string; status?: string; message: string }[]
 }
 export type Summary = {
@@ -48,7 +49,8 @@ function notice(n: PublicNotice, open: boolean) {
     .reverse()
     .map((u) => `<li><b>${esc(u.status ? (LABEL[u.status] ?? u.status) : 'Update')}</b> <time>${esc(when(u.at))}</time><p>${esc(u.message)}</p></li>`)
     .join('')
-  const window = n.kind === 'maintenance' && n.starts_at && n.ends_at ? `<p class="window">${esc(when(n.starts_at))} to ${esc(when(n.ends_at))}</p>` : ''
+  const every = n.repeat === 'weekly' ? ', every week' : n.repeat === 'daily' ? ', every day' : ''
+  const window = n.kind === 'maintenance' && n.starts_at && n.ends_at ? `<p class="window">${esc(when(n.starts_at))} to ${esc(when(n.ends_at))}${every}</p>` : ''
   const affects = n.components.length ? `<p class="affects">Affects ${n.components.map(esc).join(', ')}</p>` : ''
   const tone = n.kind === 'maintenance' ? 'maint' : n.status === 'resolved' ? 'done' : n.impact === 'major' ? 'bad' : 'some'
   const tag = n.kind === 'maintenance' ? n.status.charAt(0).toUpperCase() + n.status.slice(1) : (LABEL[n.status] ?? n.status)

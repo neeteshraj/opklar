@@ -5,7 +5,7 @@ import { activeWindow, listed, type SilenceWindow, windowSchema } from './window
 const H = 3_600_000
 const now = Date.UTC(2026, 11, 22, 12)
 const at = (h: number) => new Date(now + h * H).toISOString()
-const win = (id: string, from: number, to: number, services: string[] = []): SilenceWindow => ({ id, reason: id, starts_at: at(from), ends_at: at(to), services, created_by: 'a', created_at: at(-48) })
+const win = (id: string, from: number, to: number, services: string[] = []): SilenceWindow => ({ id, reason: id, starts_at: at(from), ends_at: at(to), services, created_by: 'a', created_at: at(-48), repeat: 'none', until: null })
 
 test('a window silences rules about its services while it lasts; with no services, every rule', () => {
   const ws = [win('db move', -1, 2, ['orders']), win('later', 5, 6)]
@@ -26,4 +26,13 @@ test('a window ends after it starts, and lasts at most 7 days', () => {
   assert.equal(windowSchema.safeParse({ reason: 'x', starts_at: at(1), ends_at: at(0) }).success, false)
   assert.equal(windowSchema.safeParse({ reason: 'x', starts_at: at(0), ends_at: at(7 * 24 + 1) }).success, false)
   assert.deepEqual(windowSchema.parse({ reason: 'x', starts_at: at(0), ends_at: at(2) }).services, [])
+})
+
+test('a weekly window silences each week while it lasts, and lists as its next occurrence', () => {
+  const weekly: SilenceWindow = { ...win('patch night', -1, 1), repeat: 'weekly' }
+  assert.equal(activeWindow([weekly], new Set(), now + 7 * 24 * H)?.id, 'patch night', 'a week on')
+  assert.equal(activeWindow([weekly], new Set(), now + 3 * H), null, 'between them')
+  const [shown] = listed([weekly], now + 3 * H)
+  assert.equal(shown!.starts_at, at(7 * 24 - 1))
+  assert.equal(windowSchema.safeParse({ reason: 'x', starts_at: at(0), ends_at: at(25), repeat: 'daily' }).success, false)
 })

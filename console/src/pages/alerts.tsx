@@ -7,6 +7,7 @@ import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ImpactPanel } from '@/components/impact'
 import { Transfer } from '@/components/transfer'
+import { everyText, RepeatFields, repeatBody, type RepeatValue } from '@/components/repeat-fields'
 import { ChangeList } from '@/components/history'
 import { MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
@@ -797,7 +798,7 @@ function incidentOf(r: AlertRule & { events: AlertEvent[] }): { from: string; to
   return { from: r.events[i]!.at, to: end, label: `last incident, ${clock(r.events[i]!.at)} to ${clock(end)}` }
 }
 
-type SilenceWindow = { id: string; reason: string; starts_at: string; ends_at: string; services: string[]; created_by: string }
+type SilenceWindow = { id: string; reason: string; starts_at: string; ends_at: string; services: string[]; created_by: string; repeat?: 'none' | 'daily' | 'weekly' }
 /** A datetime-local value for a time, in the browser's zone. */
 const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
@@ -833,7 +834,7 @@ function SilenceWindows({ canEdit }: { canEdit: boolean }) {
               <span className={cn('w-20 text-[11.5px] font-medium', phase(w) === 'now' ? 'text-warn' : phase(w) === 'scheduled' ? 'text-foreground' : 'text-faint')}>{phase(w) === 'now' ? 'silencing' : phase(w)}</span>
               <span className="min-w-0 flex-1 truncate font-medium">{w.reason}</span>
               <span className="text-muted-foreground">{w.services.length ? w.services.join(', ') : 'every rule'}</span>
-              <span className="num text-muted-foreground">{clock(w.starts_at)} – {clock(w.ends_at)}</span>
+              <span className="num text-muted-foreground">{clock(w.starts_at)} – {clock(w.ends_at)}{everyText(w.repeat) && `, ${everyText(w.repeat)}`}</span>
               <span className="text-faint">{w.created_by}</span>
               {canEdit && phase(w) !== 'ended' && (
                 <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => api(`/v1/alerts/windows/${w.id}`, {}, { method: 'DELETE' }).then(refresh, (e: Error) => toast.error(e.message))}>
@@ -852,13 +853,13 @@ function SilenceWindows({ canEdit }: { canEdit: boolean }) {
 }
 
 function PlanSilence({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState(() => ({ reason: '', starts: localInput(Date.now()), ends: localInput(Date.now() + 2 * 3_600_000), services: '' }))
+  const [form, setForm] = useState(() => ({ reason: '', starts: localInput(Date.now()), ends: localInput(Date.now() + 2 * 3_600_000), services: '', every: { repeat: 'none', until: '' } as RepeatValue }))
   const [busy, setBusy] = useState(false)
   const save = async () => {
     setBusy(true)
     try {
       const services = [...new Set(form.services.split(',').map((s) => s.trim()).filter(Boolean))]
-      await api('/v1/alerts/windows', {}, { method: 'POST', body: { reason: form.reason, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString(), services } })
+      await api('/v1/alerts/windows', {}, { method: 'POST', body: { reason: form.reason, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString(), services, ...repeatBody(form.every) } })
       toast.success('Silence planned')
       onSaved()
     } catch (e) {
@@ -882,10 +883,11 @@ function PlanSilence({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             <Field label="Starts (your time)"><Input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} className="h-8 text-[12.5px]" /></Field>
             <Field label="Ends (your time)"><Input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} className="h-8 text-[12.5px]" /></Field>
           </div>
+          <RepeatFields value={form.every} onChange={(every) => setForm({ ...form, every })} />
           <Field label="Services (optional)">
             <Input value={form.services} placeholder="every rule; or orders, payments" onChange={(e) => setForm({ ...form, services: e.target.value })} className="h-8 text-[12.5px]" />
           </Field>
-          <p className="text-[11.5px] text-faint">A rule is about a service when its query names it, or when it breaches there. At most 7 days, starting within 90.</p>
+          <p className="text-[11.5px] text-faint">A rule is about a service when its query names it, or when it breaches there. At most 7 days, starting within 90; a repeating one is shorter than how often it repeats, and repeats in UTC.</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

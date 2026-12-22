@@ -50,3 +50,13 @@ test('maintenance holds alerts only inside its window and for its checks', () =>
   assert.ok(!inMaintenance([work], 'api', NOW))
   assert.ok(!inMaintenance([work], 'db', NOW + 2 * H))
 })
+
+test('weekly maintenance holds checks each week, and lists as its next occurrence', () => {
+  const first = Date.parse('2026-12-22T02:00:00Z')
+  const weekly = { id: 'm', page_id: 'p', kind: 'maintenance' as const, title: 'Patch night', components: ['c1'], starts_at: new Date(first).toISOString(), ends_at: new Date(first + 2 * 3600_000).toISOString(), repeat: 'weekly' as const, until: null, created_at: '', updates: [] }
+  const week = 7 * 86_400_000
+  assert.equal(inMaintenance([weekly], 'c1', first + week + 3600_000), true)
+  assert.equal(inMaintenance([weekly], 'c1', first + week + 3 * 3600_000), false)
+  const upcoming = sortNotices([weekly], first + 3 * 3600_000).maintenance
+  assert.equal(upcoming[0]?.starts_at, new Date(first + week).toISOString())
+})

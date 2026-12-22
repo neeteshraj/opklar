@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { fitsItsPeriod, type Repeat, repeatFields } from '../../lib/repeat.ts'
 
 export const pageSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -43,9 +44,11 @@ export const incidentSchema = z.object({
   message,
 })
 export const maintenanceSchema = z
-  .object({ kind: z.literal('maintenance'), title: z.string().trim().min(1).max(200), components, starts_at: iso, ends_at: iso, message })
+  // Daily or weekly from the first window (UTC), until an optional last start: a patch night every Tuesday.
+  .object({ kind: z.literal('maintenance'), title: z.string().trim().min(1).max(200), components, starts_at: iso, ends_at: iso, message, ...repeatFields })
   .refine((m) => Date.parse(m.ends_at) > Date.parse(m.starts_at), { path: ['ends_at'], message: 'must be after the start' })
   .refine((m) => Date.parse(m.ends_at) - Date.parse(m.starts_at) <= 7 * 86_400_000, { path: ['ends_at'], message: 'a window is at most 7 days' })
+  .refine(fitsItsPeriod, { path: ['ends_at'], message: 'a repeating window must be shorter than how often it repeats' })
 export const noticeSchema = z.discriminatedUnion('kind', [incidentSchema, maintenanceSchema])
 /** A later update: an incident's new status and what is known; a maintenance window only says what is happening. */
 export const updateSchema = z.object({ status: z.enum(INCIDENT_STATUSES).optional(), message })
@@ -60,6 +63,9 @@ export type Notice = {
   components: string[]
   starts_at?: string
   ends_at?: string
+  /** Maintenance that comes round again, from starts_at, until an optional last start. */
+  repeat?: Repeat
+  until?: string | null
   created_at: string
   /** Oldest first. */
   updates: Update[]

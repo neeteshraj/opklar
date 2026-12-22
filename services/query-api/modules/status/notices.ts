@@ -1,6 +1,10 @@
 // What incidents and maintenance mean for a status page right now: which are active, upcoming or past, how
 // they change each component's state, and the page's overall state.
 import type { Notice } from './schema.ts'
+import { asOf } from '../../lib/repeat.ts'
+
+/** Repeating maintenance as it stands at `now`: the occurrence under way or next, so it is judged as a one-off. */
+const current = (notices: Notice[], now: number) => notices.map((n) => (n.kind === 'maintenance' && n.starts_at && n.ends_at ? (asOf(n as Notice & { starts_at: string; ends_at: string }, now) as Notice) : n))
 
 export type ComponentStatus = 'up' | 'down' | 'degraded' | 'maintenance' | 'unknown'
 export type Overall = 'operational' | 'degraded' | 'partial' | 'major' | 'maintenance' | 'unknown'
@@ -16,7 +20,8 @@ export function isActive(n: Notice, now: number) {
 }
 
 /** Sorted into what a page shows: active incidents, maintenance now or soon, and the last month's past ones. */
-export function sortNotices(notices: Notice[], now: number) {
+export function sortNotices(all: Notice[], now: number) {
+  const notices = current(all, now)
   const recent = (n: Notice) => now - Date.parse(n.updates.at(-1)?.at ?? n.created_at) < PAST_DAYS * 86_400_000
   return {
     incidents: notices.filter((n) => n.kind === 'incident' && isActive(n, now)),
@@ -33,7 +38,8 @@ export function sortNotices(notices: Notice[], now: number) {
  * A component's state: planned maintenance under way wins (failures are expected then, and the public should
  * read maintenance, not an outage); then its check down; then an open incident naming it.
  */
-export function componentStatus(check: 'up' | 'down' | 'unknown', checkId: string, notices: Notice[], now: number): ComponentStatus {
+export function componentStatus(check: 'up' | 'down' | 'unknown', checkId: string, all: Notice[], now: number): ComponentStatus {
+  const notices = current(all, now)
   const active = notices.filter((n) => n.components.includes(checkId) && isActive(n, now))
   if (active.some((n) => n.kind === 'maintenance')) return 'maintenance'
   if (check === 'down') return 'down'
@@ -42,7 +48,8 @@ export function componentStatus(check: 'up' | 'down' | 'unknown', checkId: strin
 }
 
 /** The banner: a declared major incident is a major outage even while checks pass. */
-export function overallOf(components: ComponentStatus[], notices: Notice[], now: number): Overall {
+export function overallOf(components: ComponentStatus[], all: Notice[], now: number): Overall {
+  const notices = current(all, now)
   const active = notices.filter((n) => isActive(n, now))
   if (active.some((n) => n.kind === 'incident' && n.impact === 'major')) return 'major'
   const known = components.filter((c) => c !== 'unknown')
@@ -55,4 +62,4 @@ export function overallOf(components: ComponentStatus[], notices: Notice[], now:
 
 /** Whether a check is inside a maintenance window now: its alerts wait. */
 export const inMaintenance = (notices: Notice[], checkId: string, now: number) =>
-  notices.some((n) => n.kind === 'maintenance' && n.components.includes(checkId) && isActive(n, now))
+  current(notices, now).some((n) => n.kind === 'maintenance' && n.components.includes(checkId) && isActive(n, now))

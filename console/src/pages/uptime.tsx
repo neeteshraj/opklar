@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
 import { Transfer } from '@/components/transfer'
+import { everyText, RepeatFields, repeatBody, type RepeatValue } from '@/components/repeat-fields'
 import { ChangeList } from '@/components/history'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip, Switch } from '@/components/kit'
 import { Field } from '@/components/query-fields'
@@ -504,6 +505,8 @@ type Notice = {
   components: string[]
   starts_at?: string
   ends_at?: string
+  /** Maintenance that comes round again; starts_at and ends_at are then its occurrence under way or next. */
+  repeat?: 'none' | 'daily' | 'weekly'
   created_at: string
   updates: { at: string; status?: IncidentStatus; message: string }[]
 }
@@ -526,7 +529,7 @@ function NoticesDialog({ page, onClose }: { page: StatusPage; onClose: () => voi
   const [mode, setMode] = useState<'list' | 'incident' | 'maintenance'>('list')
   const [busy, setBusy] = useState(false)
   const names = new Map(page.components.map((c) => [c.check_id, c.name]))
-  const blank = { title: '', impact: 'minor' as 'minor' | 'major', status: 'investigating' as IncidentStatus, message: '', components: [] as string[], starts: localInput(Date.now() + 86_400_000), ends: localInput(Date.now() + 86_400_000 + 3_600_000) }
+  const blank = { title: '', impact: 'minor' as 'minor' | 'major', status: 'investigating' as IncidentStatus, message: '', components: [] as string[], starts: localInput(Date.now() + 86_400_000), ends: localInput(Date.now() + 86_400_000 + 3_600_000), every: { repeat: 'none', until: '' } as RepeatValue }
   const [form, setForm] = useState(blank)
   const notices = [...(data?.notices ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.created_at.localeCompare(a.created_at))
   const refresh = () => queryClient.invalidateQueries({ queryKey: [path] })
@@ -552,7 +555,7 @@ function NoticesDialog({ page, onClose }: { page: StatusPage; onClose: () => voi
           body:
             mode === 'incident'
               ? { kind: 'incident', title: form.title, impact: form.impact, status: form.status, message: form.message, components: form.components }
-              : { kind: 'maintenance', title: form.title, message: form.message, components: form.components, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString() },
+              : { kind: 'maintenance', title: form.title, message: form.message, components: form.components, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString(), ...repeatBody(form.every) },
         }),
       mode === 'incident' ? 'Incident posted on the status page' : 'Maintenance scheduled',
     ).then((ok) => {
@@ -594,6 +597,7 @@ function NoticesDialog({ page, onClose }: { page: StatusPage; onClose: () => voi
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Starts (your time)"><Input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} className="h-8 text-[12.5px]" /></Field>
                 <Field label="Ends (your time)"><Input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+                <div className="sm:col-span-2"><RepeatFields value={form.every} onChange={(every) => setForm({ ...form, every })} /></div>
               </div>
             )}
             <Field label="Affected components">
@@ -637,7 +641,7 @@ function NoticeCard({ notice: n, names, busy, onUpdate, onDelete }: { notice: No
         <span className="text-[13px] font-medium">{n.title}</span>
         <Button size="icon" variant="ghost" className="ml-auto size-6 text-faint hover:text-error" aria-label={`Remove ${n.title}`} onClick={onDelete}><Trash2 className="size-3" /></Button>
       </div>
-      {n.kind === 'maintenance' && <p className="text-[12px] text-muted-foreground">{clock(n.starts_at!)} to {clock(n.ends_at!)}</p>}
+      {n.kind === 'maintenance' && <p className="text-[12px] text-muted-foreground">{clock(n.starts_at!)} to {clock(n.ends_at!)}{everyText(n.repeat) && `, ${everyText(n.repeat)}`}</p>}
       {n.components.length > 0 && <p className="text-[12px] text-muted-foreground">Affects {n.components.map((c) => names.get(c) ?? 'a removed component').join(', ')}</p>}
       <ol className="grid gap-1.5 border-t pt-2">
         {[...n.updates].reverse().map((u) => (

@@ -1,3 +1,4 @@
+import { asOf } from '../../lib/repeat.ts'
 import { BaseService } from '../../lib/core.ts'
 import { fail } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
@@ -207,6 +208,7 @@ export class StatusService extends BaseService<StatusRepository> {
       components: n.components.map((id) => names.get(id)).filter((x): x is string => !!x),
       starts_at: n.starts_at,
       ends_at: n.ends_at,
+      repeat: n.repeat && n.repeat !== 'none' ? n.repeat : undefined,
       updates: n.updates,
     })
     const sorted = sortNotices(notices, now)
@@ -225,9 +227,11 @@ export class StatusService extends BaseService<StatusRepository> {
 
   // ---------- incidents and maintenance ----------
 
+  /** A page's notices; repeating maintenance as its occurrence under way or next. */
   async notices(project: string, pageId: string) {
     await this.page(project, pageId)
-    return this.repo.notices(project, pageId)
+    const now = Date.now()
+    return (await this.repo.notices(project, pageId)).map((n) => (n.kind === 'maintenance' && n.starts_at && n.ends_at ? { ...asOf(n as Notice & { starts_at: string; ends_at: string }, now), first_starts_at: n.starts_at } : n))
   }
 
   async createNotice(project: string, pageId: string, input: z.infer<typeof noticeSchema>) {
@@ -244,7 +248,7 @@ export class StatusService extends BaseService<StatusRepository> {
       created_at: now,
       ...(input.kind === 'incident'
         ? { impact: input.impact, updates: [{ at: now, status: input.status, message: input.message }] }
-        : { starts_at: new Date(input.starts_at).toISOString(), ends_at: new Date(input.ends_at).toISOString(), updates: [{ at: now, message: input.message }] }),
+        : { starts_at: new Date(input.starts_at).toISOString(), ends_at: new Date(input.ends_at).toISOString(), repeat: input.repeat, until: input.until, updates: [{ at: now, message: input.message }] }),
     }
     await this.repo.saveNotice(project, n)
     this.cache.clear()
