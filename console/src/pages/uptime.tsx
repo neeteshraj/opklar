@@ -52,7 +52,7 @@ type ProbeLocation = { id: string; name: string; created_at: string; last_seen?:
 type Bar = { t: number; n: number; failed: number; avg_ms: number | null }
 type Check = Spec & {
   id: string
-  state: { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string }
+  state: { status: 'up' | 'down' | 'unknown'; since: string; fails: number; last_at?: string; last_error?: string; acked_at?: string; acked_by?: string; escalated?: boolean }
   uptime: { day: number | null; week: number | null; month: number | null }
   response: { avg_ms: number | null; p95_ms: number | null }
   cert_expires_at: string | null
@@ -741,6 +741,23 @@ export function CheckPage() {
             {c.enabled && c.state.since && <span className="font-normal text-muted-foreground"> for {lasted(c.state.since)}</span>}
           </span>
           {c.state.last_error && <span className="text-error">{c.state.last_error}</span>}
+          {c.enabled && c.state.status === 'down' &&
+            (c.state.acked_at ? (
+              <span className="text-muted-foreground">{c.state.acked_by} is on it, {ago(c.state.acked_at)}</span>
+            ) : (
+              canEdit && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  title="Stops escalation to the next person on call until it is up again"
+                  onClick={() => api(`/v1/uptime/${id}/ack`, {}, { method: 'PUT' }).then(refresh, (e: Error) => toast.error(e.message))}
+                >
+                  I&apos;m on it
+                </Button>
+              )
+            ))}
+          {c.state.escalated && !c.state.acked_at && <span className="text-[12px] text-warn">escalated to the next on call</span>}
           <span className="num ml-auto text-muted-foreground">
             {target(c)} · every {every(c.interval_seconds)}
             {c.state.last_at && ` · last checked ${ago(c.state.last_at)}`}

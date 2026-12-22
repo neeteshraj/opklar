@@ -129,6 +129,12 @@ export class UptimeController extends BaseController<UptimeService> {
     await this.service.remove(req.project, req.params.id)
   }
 
+  /** "I'm on it": stops escalation for this outage. */
+  @Put('/:id/ack', { scope: 'alerts:write' })
+  ack(req: ById) {
+    return this.service.ack(req.project, req.params.id, req.userEmail || 'an API key')
+  }
+
   @Post('/:id/run', { scope: 'alerts:write' })
   run(req: ById) {
     return this.service.runNow(req.project, req.params.id)

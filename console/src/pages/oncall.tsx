@@ -70,7 +70,7 @@ export function OncallPage() {
       </PageBar>
       <div className="grid gap-3 p-4">
         <p className="max-w-3xl text-[12.5px] text-muted-foreground">
-          Schedules say who answers alerts, turn by turn. Routes send each alert to whoever is on call, and to any channels, by its severity and the services it is about; the first route that matches wins unless it says to continue. If nobody acknowledges a firing alert in time, the next person on the schedule is told too.
+          Schedules say who answers alerts, turn by turn. Routes send each alert to whoever is on call, and to any channels, by its severity and the services it is about; the first route that matches wins unless it says to continue. If nobody acknowledges a firing alert in time, the next person on the schedule is told too. Uptime checks take the same routes, by their severity, with their tags standing for services.
         </p>
         <ErrorBox error={error} />
         {isLoading ? (
@@ -225,7 +225,7 @@ function RouteDialog({ initial, id, schedules, email, onClose, onSaved }: { init
               <span className="ml-2 self-center text-[11.5px] text-faint">{r.severities.length ? '' : 'none picked: every severity'}</span>
             </div>
           </Field>
-          <Field label="Services"><Input value={services} onChange={(e) => setServices(e.target.value)} placeholder="every service" className="h-8" /></Field>
+          <Field label="Services, or uptime check tags"><Input value={services} onChange={(e) => setServices(e.target.value)} placeholder="every service" className="h-8" /></Field>
           <Field label="On call">
             <select value={r.schedule_id ?? ''} onChange={(e) => setR({ ...r, schedule_id: e.target.value || null })} className="h-8 rounded-md border bg-background px-2 text-[12.5px]">
               <option value="">nobody: channels only</option>

@@ -108,6 +108,10 @@ export type CheckState = {
   last_error?: string
   cert_warned?: boolean
   held?: boolean
+  /** While down: who said they are on it, and whether the next person on call has been told. */
+  acked_at?: string
+  acked_by?: string
+  escalated?: boolean
   /** Each location's own run of failures, and when it last reported. */
   locations?: Record<string, LocationState>
 }

@@ -15,6 +15,8 @@ import { log } from '../../../shared/runtime.ts'
 import { Service } from '../../../shared/di.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import type { Rule } from '../alerts/schema.ts'
+import { AlertRepository } from '../alerts/repository.ts'
+import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from '../alerts/oncall.ts'
 import { UptimeRepository } from './repository.ts'
 import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 import { advance, type Change, SERVER, toAnnounce } from './state.ts'
@@ -31,6 +33,26 @@ export const multiOf = (checks: Pick<Check, 'id' | 'locations'>[]) => checks.fil
 export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null; timings?: Partial<BrowserTimings> | null; screenshot?: string | null }
 
 const isHeartbeat = (c: Pick<Check, 'url'>) => c.url.startsWith('heartbeat:')
+
+/** A check as the notifier and on-call routes see an alert rule; a certificate warning is its own incident. */
+function asRule(check: Check, cert: boolean, days: number | null = null) {
+  return {
+    id: cert ? `${check.id}-cert` : check.id,
+    project: check.project,
+    name: cert ? `${check.name}: TLS certificate` : check.name,
+    severity: cert ? 'warning' : check.severity,
+    channels: check.channels,
+    // A route's services match a check's tags: it has no service of its own.
+    query: { service: check.tags ?? [] },
+    path: `/uptime/${check.id}`,
+    words: cert ? { firing: `expires in ${days} days`, resolved: 'renewed' } : { firing: 'is down', resolved: 'is back up' },
+  } as unknown as Rule & { severity: 'critical' | 'warning' | 'info' }
+}
+
+/** The on-call routes a check's notification takes: by its severity, and by its tags against routes' services. */
+export function uptimeRoutes(routes: Route[], check: Check, rule = asRule(check, false)) {
+  return matchingRoutes(routes, rule, { breaches: [] })
+}
 
 /**
  * Why a heartbeat counts as missed now, or null: silent past its interval and grace, counted from the later of
@@ -61,15 +83,17 @@ export function agentCanRun(c: Pick<Check, 'steps' | 'browser'> & { url?: string
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
-@Service(UptimeRepository, Notifier, StatusRepository, SecretService, BROWSER_URL)
+@Service(UptimeRepository, Notifier, StatusRepository, SecretService, BROWSER_URL, AlertRepository)
 export class UptimeService extends BaseService<UptimeRepository> {
   private readonly notifier: Notifier
   private readonly status: StatusRepository
   private readonly secrets: SecretService
   private readonly browserUrl: string | undefined
+  private readonly alerts: AlertRepository
 
-  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService, browserUrl: string | null) {
+  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService, browserUrl: string | null, alerts: AlertRepository) {
     super(repo)
+    this.alerts = alerts
     this.notifier = notifier
     this.status = status
     this.secrets = secrets
@@ -179,9 +203,20 @@ export class UptimeService extends BaseService<UptimeRepository> {
         let [state] = await this.repo.states([check])
         for (const { result, at, location } of list.sort((a, b) => a.at - b.at)) {
           const moved = advance(state ?? null, location, result, check, at)
+          // A new outage, or the end of one: nobody is on it yet, and nobody has been escalated to.
+          if (moved.changes.includes('down') || moved.changes.includes('up')) for (const k of ['acked_at', 'acked_by', 'escalated'] as const) delete moved.state[k]
           const out = toAnnounce(moved.state, moved.changes, inMaintenance(notices.get(check.project) ?? [], check.id, at))
           state = out.state
           for (const change of out.send) await this.announce(check, change, out.state, result.cert_expires_at)
+          // Down, unacknowledged, past a route's wait: the next person on call is told, once per outage.
+          if (state.status === 'down' && !state.held && !state.acked_at && !state.escalated) {
+            const { routes, schedules } = await this.oncall(check.project)
+            const escalate = escalations(uptimeRoutes(routes, check), schedules, { state: 'firing', since: state.since, acked_at: state.acked_at, escalated: state.escalated } as never, at)
+            if (escalate.length) {
+              state.escalated = true
+              await this.notifier.send(asRule(check, false), { state: 'firing', value: null, breaches: [], message: `${check.url} has been down since ${state.since.slice(0, 16).replace('T', ' ')} UTC: ${state.last_error}`, since: state.since, evaluated_at: new Date().toISOString() }, false, escalate, 'Escalated')
+            }
+          }
         }
         if (state) await this.repo.setState(check, state)
         // Probed from several places: the check's own outcome after each step, for its availability.
@@ -268,23 +303,34 @@ export class UptimeService extends BaseService<UptimeRepository> {
     if (!change || !check.channels.length) return
     const cert = change === 'cert' || change === 'cert_ok'
     const days = certExpires ? Math.max(0, Math.floor((Date.parse(certExpires) - Date.now()) / 86_400_000)) : null
-    const rule = {
-      // A certificate warning is its own incident, apart from the check being down.
-      id: cert ? `${check.id}-cert` : check.id,
-      project: check.project,
-      name: cert ? `${check.name}: TLS certificate` : check.name,
-      severity: cert ? 'warning' : check.severity,
-      channels: check.channels,
-      path: `/uptime/${check.id}`,
-      words: cert ? { firing: `expires in ${days} days`, resolved: 'renewed' } : { firing: 'is down', resolved: 'is back up' },
-    } as unknown as Rule
+    const rule = asRule(check, cert, days)
+    // The check's own channels, each on-call route it matches, and whoever is on call there.
+    const { routes, schedules } = await this.oncall(check.project)
+    const channels = targets(rule, uptimeRoutes(routes, check, rule), schedules)
+    if (!channels.length) return
     const firing = change === 'down' || change === 'cert'
     const message =
       change === 'down' ? `${check.url} failed ${check.failures} ${check.failures === 1 ? 'check' : 'checks in a row'}: ${state.last_error}` :
       change === 'up' ? `${check.url} answers again.` :
       change === 'cert' ? `The TLS certificate of ${new URL(check.url).host} expires on ${certExpires?.slice(0, 10)}.` :
       `The TLS certificate of ${new URL(check.url).host} now expires on ${certExpires?.slice(0, 10)}.`
-    await this.notifier.send(rule, { state: firing ? 'firing' : 'ok', value: null, breaches: [], message, since: state.since, evaluated_at: new Date().toISOString() })
+    await this.notifier.send(rule, { state: firing ? 'firing' : 'ok', value: null, breaches: [], message, since: state.since, evaluated_at: new Date().toISOString() }, false, channels)
+  }
+
+  /** A project's on-call routes and schedules. ponytail: read on each outage change, not cached; cache if it shows. */
+  private async oncall(project: string) {
+    const [routes, schedules] = await Promise.all([this.alerts.oncall(project, 'route'), this.alerts.oncall(project, 'schedule')])
+    return { routes, schedules: new Map<string, ScheduleSpec>(schedules.map((s) => [s.id, s])) }
+  }
+
+  /** "I'm on it": the down check's escalation stops until it is up, or down again. */
+  async ack(project: string, id: string, who: string) {
+    const check = await this.find(project, id)
+    const [state] = await this.repo.states([check])
+    if (state?.status !== 'down') throw fail(409, 'only a check that is down can be acknowledged')
+    const next: CheckState = { ...state, acked_at: new Date().toISOString(), acked_by: who }
+    await this.repo.setState(check, next)
+    return next
   }
 
   // ---------- reading ----------
