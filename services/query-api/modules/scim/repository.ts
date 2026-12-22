@@ -5,6 +5,7 @@ import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
 
+export type Grant = { project: string; role: 'viewer' | 'editor' | 'admin' }
 export type StoredGroup = { id: string; displayName: string; externalId?: string; created_at: string }
 
 @Repository(REDIS)
@@ -59,6 +60,15 @@ export class ScimRepository {
     for (const g of groups) m.srem(`scim:group:${g}:members`, userId)
     await m.exec()
   }
+  /** Group mappings set from the console (scim:mappings, JSON): group name (lower case) -> grants. */
+  async mappings(): Promise<Record<string, Grant[]>> {
+    const raw = await this.redis.get('scim:mappings')
+    return raw ? JSON.parse(raw) : {}
+  }
+  saveMappings(m: Record<string, Grant[]>) {
+    return this.redis.set('scim:mappings', JSON.stringify(m))
+  }
+
   isManaged(project: string, userId: string) {
     return this.redis.sismember(`scim:managed:${project}`, userId).then((n) => n === 1)
   }

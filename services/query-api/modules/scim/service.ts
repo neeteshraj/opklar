@@ -7,7 +7,8 @@ import { log } from '../../../shared/runtime.ts'
 import { AccountRepository, type StoredUser } from '../auth/repository.ts'
 import { AUTH_CONFIG, type AuthConfig } from '../auth/schema.ts'
 import { AuthService, hashPassword } from '../auth/service.ts'
-import { ScimRepository, type StoredGroup } from './repository.ts'
+import { type Grant, ScimRepository, type StoredGroup } from './repository.ts'
+import { fail } from '../../../shared/validation.ts'
 
 export const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User'
 export const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group'
@@ -354,7 +355,7 @@ export class ScimService {
    * follows the groups' role but is never taken away by them. The owner is never removed.
    */
   async sync(userIds: string[]) {
-    const map = this.config.scim?.groups ?? {}
+    const map = await this.mappings()
     const projects = [...new Set(Object.values(map).flatMap((grants) => grants.map((g) => g.project)))]
     if (!projects.length) return
     const owner = await this.repo.owner()
@@ -382,5 +383,58 @@ export class ScimService {
         }
       }
     }
+  }
+
+  // ---------- mappings: from SCIM_GROUPS, and from the console (which wins for the same group) ----------
+
+  /** The mappings in force: the server's SCIM_GROUPS, with those saved from the console in their place. */
+  async mappings(): Promise<Record<string, Grant[]>> {
+    return { ...(this.config.scim?.groups ?? {}), ...(await this.groups.mappings()) }
+  }
+
+  private async owner(userId: string | undefined) {
+    if (!userId || userId !== (await this.repo.owner())) throw fail(403, "only this server's owner (its first account) can change provisioning")
+  }
+
+  /** What Settings shows: whether SCIM is on, the groups pushed and what each grants, and the mappings. */
+  async view(userId: string | undefined) {
+    const owner = await this.repo.owner()
+    const [saved, effective, ids] = await Promise.all([this.groups.mappings(), this.mappings(), this.groups.groupIds()])
+    const settings = this.config.scim?.groups ?? {}
+    const groups = await Promise.all(
+      ids.map(async (id) => {
+        const g = (await this.groups.group(id))!
+        const key = g?.displayName.toLowerCase() ?? ''
+        return { id, name: g?.displayName ?? id, members: (await this.groups.members(id)).length, grants: effective[key] ?? [], from: key in saved ? 'console' : key in settings ? 'settings' : null }
+      }),
+    )
+    // Projects to choose from: the owner's, and any a mapping names.
+    const named = [...new Set(Object.values(effective).flatMap((gs) => gs.map((g) => g.project)))]
+    const mine = userId ? await this.repo.projectsOf(userId) : []
+    const others = await Promise.all(named.filter((p) => !mine.some((m) => m.id === p)).map((p) => this.repo.project(p)))
+    return {
+      enabled: this.enabled,
+      can_edit: !!userId && userId === owner,
+      groups: groups.filter((g) => g.name),
+      mappings: saved,
+      settings_mappings: settings,
+      projects: [...mine, ...others.filter((p): p is NonNullable<typeof p> => !!p)].map((p) => ({ id: p.id, name: p.name })),
+    }
+  }
+
+  /** Saves the console's mappings and applies them to everyone in a group at once. */
+  async saveMappings(userId: string | undefined, mappings: Record<string, Grant[]>) {
+    await this.owner(userId)
+    const clean: Record<string, Grant[]> = {}
+    for (const [name, grants] of Object.entries(mappings)) {
+      const key = name.trim().toLowerCase()
+      if (!key) continue
+      for (const g of grants) if (!(await this.repo.project(g.project))) throw fail(400, `mappings: no project ${g.project}`)
+      clean[key] = grants
+    }
+    await this.groups.saveMappings(clean)
+    const everyone = (await Promise.all((await this.groups.groupIds()).map((id) => this.groups.members(id)))).flat()
+    await this.sync(everyone)
+    return this.view(userId)
   }
 }

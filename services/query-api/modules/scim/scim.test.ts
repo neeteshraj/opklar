@@ -10,6 +10,7 @@ function memoryGroups() {
   const groups = new Map<string, Record<string, string>>()
   const members = new Map<string, Set<string>>()
   const managed = new Set<string>()
+  let saved: Record<string, unknown> = {}
   const of = (id: string) => members.get(id) ?? members.set(id, new Set()).get(id)!
   return {
     group: async (id: string) => groups.get(id) ?? null,
@@ -32,6 +33,10 @@ function memoryGroups() {
     groupsOf: async (uid: string) => [...members].filter(([, m]) => m.has(uid)).map(([g]) => g),
     forgetUser: async (uid: string) => {
       for (const m of members.values()) m.delete(uid)
+    },
+    mappings: async () => saved,
+    saveMappings: async (m: Record<string, unknown>) => {
+      saved = m
     },
     isManaged: async (p: string, uid: string) => managed.has(`${p}/${uid}`),
     setManaged: async (p: string, uid: string, on: boolean) => {
@@ -263,4 +268,30 @@ test('SCIM_GROUPS: names to project roles', () => {
   })
   assert.deepEqual(parseScimGroups(''), {})
   assert.throws(() => parseScimGroups('X=p1:owner'), /not project:viewer\|editor\|admin/)
+})
+
+test('mappings from the console: owner only, checked, in place of the setting for that group, applied at once', async () => {
+  const { scim, repo } = setup()
+  repo.users.set('owner', { id: 'owner', email: 'own@acme.example', name: 'Owner', created_at: '' })
+  const bo = (await scim.create({ userName: 'bo@acme.example' }, BASE)).id
+  await scim.createGroup({ displayName: 'Lab Staff', members: [{ value: bo }] }, BASE)
+  await scim.createGroup({ displayName: 'Night shift' }, BASE)
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'viewer')
+
+  await assert.rejects(scim.saveMappings(bo, { 'lab staff': [{ project: 'p2', role: 'admin' }] }), /only this server's owner/)
+  await assert.rejects(scim.saveMappings('owner', { 'lab staff': [{ project: 'nope', role: 'admin' }] }), /no project nope/)
+
+  const view = await scim.saveMappings('owner', { 'Lab Staff ': [{ project: 'p2', role: 'editor' }, { project: 'p1', role: 'viewer' }] })
+  // The console's grant replaced the setting's, for everyone in the group, at once.
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'editor')
+  assert.deepEqual(Object.keys(view.mappings), ['lab staff'])
+  const lab = view.groups.find((g) => g.name === 'Lab Staff')!
+  assert.deepEqual([lab.members, lab.from, lab.grants.length], [1, 'console', 2])
+  assert.deepEqual(view.groups.find((g) => g.name === 'Night shift')?.from, null)
+  assert.equal(view.can_edit, true)
+  assert.equal((await scim.view(bo)).can_edit, false)
+
+  // Cleared: back to the setting's grant.
+  await scim.saveMappings('owner', {})
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'viewer')
 })

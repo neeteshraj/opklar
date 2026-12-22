@@ -18,6 +18,7 @@ import { SourceMaps } from '@/components/source-maps'
 import { Avatar } from '@/components/avatar'
 import { RetentionSettings } from '@/components/retention'
 import { AuditLog, SecuritySettings } from '@/components/audit'
+import { ProvisioningSettings } from '@/components/provisioning'
 import { TwoFactor } from '@/components/two-factor'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
@@ -28,7 +29,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'audit' | 'retention' | 'security' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'audit' | 'retention' | 'security' | 'provisioning' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -47,6 +48,7 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
     items: [
       { id: 'retention', label: 'Data retention', icon: Server },
       { id: 'security', label: 'Security', icon: ShieldCheck },
+      { id: 'provisioning', label: 'Provisioning', icon: Users },
     ],
   },
   {
@@ -65,6 +67,7 @@ const HEADINGS: Record<Section, [string, string]> = {
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
   sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
   audit: ['Audit log', 'Who changed what, who signed in, and what was refused: the record HIPAA and SOC 2 reviews ask for.'],
+  provisioning: ['Provisioning', 'Accounts and groups from your identity provider (SCIM), and the project roles its groups grant. These apply to every project on this server.'],
   security: ['Security', 'What the audit trail records, and when sign-ins end on their own. These apply to every project on this server.'],
   retention: ['Data retention', 'How long this server keeps each kind of data, for every project on it, and when older data moves to object storage.'],
   account: ['Account', 'You, as you sign in, wherever you are signed in.'],
@@ -141,6 +144,7 @@ export function SettingsPage() {
           {section === 'audit' && <AuditSection />}
           {section === 'retention' && <RetentionSettings />}
           {section === 'security' && <SecuritySettings />}
+          {section === 'provisioning' && <ProvisioningSettings />}
           {section === 'account' && <AccountSection />}
           {section === 'projects' && <Projects />}
         </section>
