@@ -34,6 +34,24 @@ export class IncidentRepository extends BaseRepository {
     )
   }
 
+  /** Acknowledgements in the window, by rule: for time to acknowledge. */
+  async acks(project: string, w: Window) {
+    const rows = await this.rows<{ at: string; target: string }>(
+      `SELECT ${AT} AS at, target FROM audit_log
+       WHERE project_id = {project:String} AND action = 'PUT /v1/alerts/:id/ack' AND outcome = 'ok'
+         AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
+       ORDER BY at LIMIT 10000`,
+      { project, from: w.from, to: w.to },
+    )
+    return rows.flatMap((r) => {
+      try {
+        return [{ rule: String((JSON.parse(r.target) as { id?: string }).id ?? ''), at: r.at }]
+      } catch {
+        return []
+      }
+    })
+  }
+
   notes(project: string, incident: string) {
     return this.rows<{ at: string; author: string; text: string }>(
       `SELECT ${AT} AS at, author_email AS author, text FROM incident_notes

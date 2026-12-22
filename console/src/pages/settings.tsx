@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces, Server, ScrollText } from '@/components/icons'
+import { Inbox, ArrowRight, FolderKanban, KeyRound, LayoutGrid, type LucideIcon, Plug, Plus, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Users, Braces, Server, ScrollText } from '@/components/icons'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { CopyButton, DataTable, Empty, Panel, Segmented, Stat, StatStrip, Loading } from '@/components/kit'
@@ -19,6 +19,7 @@ import { Avatar } from '@/components/avatar'
 import { RetentionSettings } from '@/components/retention'
 import { AuditLog, SecuritySettings } from '@/components/audit'
 import { ProvisioningSettings } from '@/components/provisioning'
+import { WeeklyReportSettings } from '@/components/weekly-report'
 import { TwoFactor } from '@/components/two-factor'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
@@ -29,7 +30,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'audit' | 'retention' | 'security' | 'provisioning' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'report' | 'audit' | 'retention' | 'security' | 'provisioning' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -40,6 +41,7 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
       { id: 'members', label: 'Members', icon: Users },
       { id: 'roles', label: 'Roles and access', icon: ShieldCheck },
       { id: 'sourcemaps', label: 'Source maps', icon: Braces },
+      { id: 'report', label: 'Weekly report', icon: Inbox },
       { id: 'audit', label: 'Audit log', icon: ScrollText },
     ],
   },
@@ -66,6 +68,7 @@ const HEADINGS: Record<Section, [string, string]> = {
   members: ['Members', 'Everyone here reads everything in the project; their role says what else they may change.'],
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
   sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
+  report: ['Weekly report', 'A weekly email on how this project held up: incidents, how fast they were handled, deploys that made things worse, and the action items still open.'],
   audit: ['Audit log', 'Who changed what, who signed in, and what was refused: the record HIPAA and SOC 2 reviews ask for.'],
   provisioning: ['Provisioning', 'Accounts and groups from your identity provider (SCIM), and the project roles its groups grant. These apply to every project on this server.'],
   security: ['Security', 'What the audit trail records, and when sign-ins end on their own. These apply to every project on this server.'],
@@ -82,6 +85,7 @@ export function SettingsPage() {
   const canKeys = useCan('keys:manage')
   const canMembers = useCan('members:manage')
   const canRoles = useCan('roles:manage')
+  const canAlerts = useCan('alerts:write')
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<Config>('/v1/auth/config') })
   const ingestKey = welcomeKeys.find((k) => k.scope === 'ingest')?.key
   const self = project?.kind === 'self'
@@ -141,6 +145,7 @@ export function SettingsPage() {
           {section === 'members' && project && !self && <Members projectId={project.id} projectName={project.name} admin={canMembers} />}
           {section === 'roles' && project && !self && <Roles projectId={project.id} editable={canRoles} />}
           {section === 'sourcemaps' && <SourceMaps />}
+          {section === 'report' && project && !self && <WeeklyReportSettings editable={canAlerts} />}
           {section === 'audit' && <AuditSection />}
           {section === 'retention' && <RetentionSettings />}
           {section === 'security' && <SecuritySettings />}

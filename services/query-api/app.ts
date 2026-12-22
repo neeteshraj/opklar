@@ -25,6 +25,8 @@ import { AuthController, ProjectController, SamlAnswerController, sessionToken }
 import { ScimController } from './modules/scim/controller.ts'
 import { ProvisioningController } from './modules/scim/admin-controller.ts'
 import { IncidentController } from './modules/incidents/controller.ts'
+import { ReportController } from './modules/reports/controller.ts'
+import { ReportService } from './modules/reports/service.ts'
 import { ERROR_SCHEMA, ScimError, ScimService } from './modules/scim/service.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
@@ -86,6 +88,7 @@ const CONTROLLERS = [
   ProfileController,
   ProvisioningController,
   IncidentController,
+  ReportController,
 ]
 
 declare module 'fastify' {
@@ -306,10 +309,12 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   })
 
   const stopEvaluator = container.get(AlertService).startEvaluator(config.alertEvalSeconds)
+  const stopReports = container.get(ReportService).startScheduler()
   const stopRetention = container.get(ServerService).startRefresh()
   const stopUptime = uptime.startRunner()
   app.addHook('onClose', async () => {
     stopEvaluator()
+    stopReports()
     stopRetention()
     stopUptime()
   })
