@@ -51,6 +51,8 @@ export function stats(r: ReportInput) {
   }
 }
 
+const resolveText = (s: ReturnType<typeof stats>) => (s.median_resolve === null ? 'none resolved yet' : `median ${span(s.median_resolve)}, longest ${span(s.longest)}`)
+
 /** The email: a subject, and the same report as text and as HTML. */
 export function render(r: ReportInput) {
   const s = stats(r)
@@ -67,7 +69,7 @@ export function render(r: ReportInput) {
     ...(s.incidents
       ? [
           `Time to acknowledge: median ${span(s.median_ack)}${s.unacknowledged ? `; ${s.unacknowledged} never acknowledged` : ''}`,
-          `Time to resolve: median ${span(s.median_resolve)}, longest ${span(s.longest)}`,
+          `Time to resolve: ${resolveText(s)}`,
           `Most often: ${s.noisiest.map(([n, c]) => `${n} (${c})`).join(', ')}`,
         ]
       : []),
@@ -87,7 +89,7 @@ export function render(r: ReportInput) {
 <table style="border-collapse:collapse;width:100%">
 ${row('Incidents', s.incidents ? `<b>${s.incidents}</b> (${esc(sev)})${s.firing ? `, <b style="color:#d0304b">${s.firing} still firing</b>` : ''}` : 'None')}
 ${s.incidents ? row('Time to acknowledge', `median ${esc(span(s.median_ack))}${s.unacknowledged ? `; <b style="color:#d0304b">${s.unacknowledged} never acknowledged</b>` : ''}`) : ''}
-${s.incidents ? row('Time to resolve', `median ${esc(span(s.median_resolve))}, longest ${esc(span(s.longest))}`) : ''}
+${s.incidents ? row('Time to resolve', esc(resolveText(s))) : ''}
 ${s.incidents ? row('Most often', s.noisiest.map(([n, c]) => `${esc(n)} (${c})`).join('<br>')) : ''}
 ${row('Deploys that made things worse', r.worse_deploys.length ? r.worse_deploys.map((d) => `${esc(d.service)} ${esc(d.version)}`).join('<br>') : 'None')}
 </table>

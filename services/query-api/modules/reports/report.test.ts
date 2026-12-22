@@ -35,6 +35,7 @@ test('render: subject, text and escaped HTML, with links into the console', () =
   assert.match(r.html, /<h1[^>]*>Shop &lt;prod&gt;<\/h1>/)
   assert.match(r.html, /Orders &lt;failing&gt; \(1\)/)
   assert.doesNotMatch(r.html, /<failing>|<prod>/)
+  assert.match(render({ ...base, incidents: [inc('Lag', 'warning', '18T10:00', null, null)] }).text, /Time to resolve: none resolved yet/)
   const quiet = render({ ...base, incidents: [], worse_deploys: [], open_actions: [] })
   assert.equal(quiet.subject, 'Shop <prod>: no incidents this week')
   assert.match(quiet.text, /Incidents: none\nDeploys that made things worse: none\n\nOpen action items: none/)
