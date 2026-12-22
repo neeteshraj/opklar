@@ -7,6 +7,7 @@ import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ImpactPanel } from '@/components/impact'
 import { Transfer } from '@/components/transfer'
+import { ChangeList } from '@/components/history'
 import { MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
@@ -353,6 +354,11 @@ export function AlertPage() {
         <Panel title="History" bodyClassName="p-1">
           <EventList events={r.events} />
         </Panel>
+        {canEdit && (
+          <Panel title="Changes to the rule" bodyClassName="px-4 py-1">
+            <ChangeList id={r.id} limit={10} showName={false} />
+          </Panel>
+        )}
       </div>
       {editing && <RuleEditor initial={spec} id={r.id} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh() }} />}
       <Dialog open={deleting} onOpenChange={setDeleting}>

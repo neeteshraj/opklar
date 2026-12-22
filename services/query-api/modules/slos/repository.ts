@@ -22,6 +22,7 @@ export class SloRepository extends BaseRepository {
   }
 
   async save(project: string, id: string, spec: SloSpec, deleted = false) {
+    await this.recordChange('slo', project, id, spec.name, await this.find(project, id), spec, deleted)
     await this.insert('slos', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 

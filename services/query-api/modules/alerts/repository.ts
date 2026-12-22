@@ -41,6 +41,8 @@ export class AlertRepository extends BaseRepository {
 
   /** Saves the whole rule; the latest save wins, and a delete is a tombstone. */
   async save(project: string, id: string, spec: RuleSpec, deleted = false) {
+    const before = await this.find(project, id)
+    await this.recordChange('alert_rule', project, id, spec.name, before, spec, deleted)
     await this.insert('alert_rules', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
@@ -55,6 +57,8 @@ export class AlertRepository extends BaseRepository {
   }
 
   async saveOncall(project: string, kind: 'schedule' | 'route', id: string, spec: ScheduleSpec | RouteSpec, deleted = false) {
+    const before = (await this.oncall(project, kind)).find((x) => x.id === id)
+    await this.recordChange(kind, project, id, spec.name, before, spec, deleted)
     await this.insert('oncall', [{ project_id: project, kind, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 

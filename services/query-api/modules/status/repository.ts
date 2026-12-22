@@ -65,7 +65,8 @@ export class StatusRepository extends BaseRepository {
   async bySlug(slug: string) {
     return StatusRepository.parse(await this.rows(`SELECT project_id, id, spec FROM status_pages FINAL WHERE slug = {slug:String} AND NOT deleted LIMIT 1`, { slug }))[0] ?? null
   }
-  save(project: string, id: string, spec: PageSpec, deleted = false) {
+  async save(project: string, id: string, spec: PageSpec, deleted = false) {
+    await this.recordChange('status_page', project, id, spec.title, (await this.list(project)).find((p) => p.id === id), spec, deleted)
     return this.insert('status_pages', [{ project_id: project, id, slug: spec.slug, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 

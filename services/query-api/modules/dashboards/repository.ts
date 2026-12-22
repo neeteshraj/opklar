@@ -21,6 +21,9 @@ export class DashboardRepository extends BaseRepository {
 
   // ponytail: last write wins; add a version check if several people edit one dashboard at once.
   async save(project: string, id: string, d: DashboardSpec, deleted = false) {
+    const was = await this.find(project, id)
+    const shape = (x: DashboardSpec) => ({ title: x.title, description: x.description, panels: x.panels, variables: x.variables ?? [] })
+    await this.recordChange('dashboard', project, id, d.title, was ? shape(was) : null, shape(d), deleted)
     const now = Date.now()
     await this.insert('dashboards', [
       { project_id: project, id, title: d.title, description: d.description, panels: JSON.stringify(d.panels), variables: JSON.stringify(d.variables ?? []), updated_at: chTime(now), deleted },

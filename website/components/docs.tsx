@@ -1007,6 +1007,10 @@ curl -fsS -X POST "${CONSOLE}/v1/configuration/import?dry_run=true" -H 'x-api-ke
 curl -fsS -X POST "${CONSOLE}/v1/configuration/import" -H 'x-api-key: <query key>' \\
   -H 'content-type: application/json' --data-binary @oriel.json
 `}</Code>
+        <H2 id="setup-history">Setup history</H2>
+        <p>
+          Every save of an alert rule, on-call schedule or route, uptime check, dashboard, SLO or status page is kept for 400 days: who made it (a person, an API key, or Oriel itself for its own runs) and the settings before and after, whether it came from the console, the API, an import or a bulk pause. Settings, Setup history lists them with what changed field by field; a rule&apos;s and a check&apos;s pages show their own. Reading it needs permission to change alerts, since settings carry their channels. <code>GET /v1/history?kind=alert_rule&amp;id=…</code> returns the same, newest first, a page at a time.
+        </p>
         <H2 id="endpoints">A few endpoints</H2>
         <Settings
           rows={[

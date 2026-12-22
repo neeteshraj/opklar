@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
 import { ArrowLeft, Globe, BellRing, Pencil, Play, Plus, Trash2 } from '@/components/icons'
 import { Transfer } from '@/components/transfer'
+import { ChangeList } from '@/components/history'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented, Stat, StatStrip, Switch } from '@/components/kit'
 import { Field } from '@/components/query-fields'
 import { CodeBlock } from '@/components/setup'
@@ -835,6 +836,11 @@ export function CheckPage() {
             empty={<Empty title="Not checked yet" />}
           />
         </Panel>
+        {canEdit && (
+          <Panel title="Changes to the check" bodyClassName="px-4 py-1">
+            <ChangeList id={id} limit={10} showName={false} />
+          </Panel>
+        )}
       </div>
       {editing && <CheckDialog id={id} initial={specOf(c)} onClose={() => setEditing(false)} />}
     </>

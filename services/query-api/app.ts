@@ -17,7 +17,9 @@ import { AuditController } from './modules/audit/controller.ts'
 import { HeartbeatController, ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { StatusService } from './modules/status/service.ts'
+import { requestContext } from './lib/history.ts'
 import { ConfigurationController } from './modules/configuration/controller.ts'
+import { HistoryController } from './modules/history/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
 import { VitalsController } from './modules/vitals/controller.ts'
@@ -64,6 +66,7 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 const CONTROLLERS = [
   ProjectController,
   ConfigurationController,
+  HistoryController,
   CatalogController,
   EventStatsController,
   AnalysisController,
@@ -187,6 +190,11 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   app.decorateRequest('keyId', '')
   app.decorateRequest('probeLocation', '')
   app.decorateRequest('can', null as unknown as FastifyRequest['can'])
+  // Who is acting, for the setup history: read when a save happens, after sign-in has said who it is. A callback
+  // hook, so every later hook and the handler run inside the context.
+  app.addHook('onRequest', (req, _reply, done) => {
+    requestContext.run({ actor: () => req.userEmail || (req.keyId ? `API key ${req.keyId}` : '') }, done)
+  })
   // Every answer: never sniffed, never framed, never cached when it carries account data.
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')

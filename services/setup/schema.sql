@@ -589,3 +589,22 @@ ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS ttfb_ms Nullable(Float
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS lcp_ms Nullable(Float32);
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS cls Nullable(Float32);
 ALTER TABLE oriel.uptime_results ADD COLUMN IF NOT EXISTS load_ms Nullable(Float32);
+
+-- The history of each project's setup: every save of an alert rule, on-call schedule or route, uptime check,
+-- dashboard, SLO or status page, with who made it and the settings before and after (JSON; empty when created
+-- or deleted). Kept 400 days, for a year's reviews.
+CREATE TABLE IF NOT EXISTS oriel.setup_changes
+(
+    project_id LowCardinality(String),
+    at         DateTime64(3, 'UTC'),
+    kind       LowCardinality(String),
+    item_id    String,
+    name       String,
+    actor      String,
+    action     LowCardinality(String),
+    before     String CODEC(ZSTD(3)),
+    after      String CODEC(ZSTD(3))
+)
+ENGINE = MergeTree
+ORDER BY (project_id, at, kind, item_id)
+TTL toDateTime(at) + INTERVAL 400 DAY;

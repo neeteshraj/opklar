@@ -41,7 +41,8 @@ export class UptimeRepository extends BaseRepository {
   async get(project: string, id: string): Promise<Check | null> {
     return UptimeRepository.parse(await this.rows(`SELECT project_id, id, spec FROM uptime_checks FINAL WHERE project_id = {project:String} AND id = {id:String} AND NOT deleted`, { project, id }))[0] ?? null
   }
-  save(project: string, id: string, spec: CheckSpec, deleted = false) {
+  async save(project: string, id: string, spec: CheckSpec, deleted = false) {
+    await this.recordChange('uptime_check', project, id, spec.name, await this.get(project, id), spec, deleted)
     return this.insert('uptime_checks', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 

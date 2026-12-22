@@ -5,6 +5,8 @@
 //               the service, and shapes the response
 import type { ClickHouseSettings } from '@clickhouse/client'
 import { createRows, type Db, insert, type Rows } from './clickhouse.ts'
+import { type ChangeKind, changeRow } from './history.ts'
+import { log } from '../../shared/runtime.ts'
 
 export { DB, REDIS } from '../../shared/tokens.ts'
 
@@ -20,6 +22,15 @@ export abstract class BaseRepository {
 
   protected insert(table: string, values: object[]) {
     return insert(this.db, table, values)
+  }
+
+  /**
+   * Records a save in the setup history (lib/history.ts). A history that cannot be written does not stop the
+   * save: it is said in the log instead.
+   */
+  protected async recordChange(kind: ChangeKind, project: string, id: string, name: string, before: unknown, after: unknown, deleted: boolean) {
+    const row = changeRow(kind, project, id, name, before, after, deleted)
+    if (row) await insert(this.db, 'setup_changes', [row]).catch((err) => log.warn({ err: (err as Error).message, kind, id }, 'setup change not recorded'))
   }
 }
 
