@@ -6,7 +6,7 @@ import { Site } from '@/components/site'
 
 export const metadata: Metadata = {
   title: 'Features · Oriel',
-  description: 'Everything in Oriel, area by area as the console has it: services, traces, logs, metrics, exceptions, profiles and LLM calls; the service map, infrastructure and dependencies; dashboards, alerts and SLOs; product analytics; log pipelines and the event stream.',
+  description: 'Everything in Oriel, area by area as the console has it: services, traces, logs, metrics, exceptions, profiles and LLM calls; the service map, infrastructure, dependencies and deployments; dashboards, alerts, incidents and on-call, SLOs, uptime and synthetic checks and status pages; product analytics; log pipelines and the event stream.',
 }
 
 type Feature = { title: string; text: string; points: string[]; shot: React.ReactNode }
@@ -83,6 +83,12 @@ const AREAS: Area[] = [
         points: ['Postgres, MySQL, MongoDB, Redis, ClickHouse and more', 'Kafka and other brokers, by topic', 'Outside APIs by endpoint', 'p50, p95, p99 and error rates'],
         shot: <Shot.DepsShot />,
       },
+      {
+        title: 'Deployments',
+        text: 'Every deploy judged on its first half hour against the half hour before, so a release that made things worse is named before anyone has to guess.',
+        points: ['Worse, better or no change, by errors and p95', 'Found on their own from the version services report, or sent from CI', 'Markers on charts at each deploy', 'Alerts when a deploy makes things worse'],
+        shot: <Shot.DeploysShot />,
+      },
     ],
   },
   {
@@ -98,13 +104,31 @@ const AREAS: Area[] = [
       {
         title: 'Alerts',
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Uptime checks and public status pages'],
+        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Replay a rule on past data before you save it', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
         shot: <Shot.AlertsShot />,
       },
       {
+        title: 'Incidents and on-call',
+        text: 'Rotations say who answers; routes bring each alert to them by severity and service, and escalate when nobody says they are on it. Every firing becomes an incident with its timeline and review.',
+        points: ['Daily or weekly rotations, escalation to the next person', 'A timeline of alerts, acknowledgements, deploys and new exceptions', 'Reviews drafted from the timeline, action items tracked', 'A weekly reliability report by email'],
+        shot: <Shot.IncidentShot />,
+      },
+      {
+        title: 'Uptime and synthetics',
+        text: 'Check your sites, APIs, ports and jobs from your server and from places you choose, and publish their state on status pages.',
+        points: [
+          'HTTP with TLS certificate warnings, multi-step API checks, TCP ports and DNS records',
+          'Browser checks in a real Chrome: journeys you write or record by clicking, with web vitals and a screenshot when they fail',
+          'Heartbeats from cron jobs and backups: late, failed, and how long runs take',
+          'Probe agents in other regions; secrets kept encrypted; tags to filter and pause together',
+          'Public status pages, on your own domain too, with incidents, maintenance and email subscribers',
+        ],
+        shot: <Shot.UptimeShot />,
+      },
+      {
         title: 'SLOs',
-        text: 'Promise that requests succeed, or finish in time, over 1 to 30 days, and see how much room is left.',
-        points: ['Availability or latency objectives', 'Error budget left, in time and requests', 'Burn rate over the last hour and six', 'Flagged when it burns fast'],
+        text: 'Promise that requests succeed, finish in time, or that an uptime check passes, over 1 to 30 days, and see how much room is left.',
+        points: ['Availability, latency or uptime-check objectives', 'Error budget left, in time and requests', 'Burn rate over the last hour and six', 'Flagged when it burns fast'],
         shot: <Shot.SloShot />,
       },
     ],
@@ -128,7 +152,7 @@ const AREAS: Area[] = [
       {
         title: 'Web vitals',
         text: 'How fast each page loads, answers and settles for the people who use it: Core Web Vitals from real visits, page by page.',
-        points: ['LCP, INP, CLS, FCP and TTFB at the 75th percentile', "Judged by Google's own thresholds", 'Per page, with ids folded: /orders/:id', 'Mobile, tablet and desktop apart'],
+        points: ['LCP, INP, CLS, FCP and TTFB at the 75th percentile', "Judged by Google's own thresholds", 'Per page, with ids folded: /orders/:id', 'Mobile, tablet and desktop apart', 'Browser checks’ own measurements beside real visits'],
         shot: <Shot.VitalsShot />,
       },
     ],

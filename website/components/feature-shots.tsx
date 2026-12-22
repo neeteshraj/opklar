@@ -478,3 +478,66 @@ export function ProfilesShot() {
     </Frame>
   )
 }
+
+/** Rows of state: a dot, a name, its state and a note, as the alerts list draws them. */
+function StateRows({ rows }: { rows: [string, string, string, string][] }) {
+  return (
+    <div className="fs-alerts">
+      {rows.map(([name, state, tone, note]) => (
+        <div key={name}>
+          <i className={tone} />
+          <span className="n">{name}</span>
+          <span className={`s ${tone}`}>{state}</span>
+          <span className="to">{note}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function UptimeShot() {
+  return (
+    <Frame crumb={['Monitor', 'Uptime']} right={<Pill tone="err">1 down</Pill>}>
+      <StateRows
+        rows={[
+          ['Checkout API · 3 places', 'up', 'ok', 'GET 2xx · 184 ms'],
+          ['Sign-in journey', 'up', 'ok', 'browser · LCP 1.4 s'],
+          ['Nightly backup', 'late', 'err', 'heartbeat · no ping since 02:00'],
+          ['orders-db:5432', 'up', 'ok', 'TCP port · 3 ms'],
+          ['MX example.com', 'up', 'ok', 'DNS'],
+        ]}
+      />
+    </Frame>
+  )
+}
+
+export function IncidentShot() {
+  return (
+    <Frame crumb={['Monitor', 'Incidents']} right={<Pill tone="warn">acknowledged</Pill>}>
+      <StateRows
+        rows={[
+          ['09:12 p95 latency on payments fired', 'firing', 'err', 'Slack #oncall'],
+          ['09:14 told the person on call', 'paged', 'warn', 'ops rotation'],
+          ['09:16 Dana: on it', 'ack', 'ok', 'escalation stopped'],
+          ['09:05 deploy payments v2.14.0', 'deploy', 'warn', '7 min before'],
+          ['09:41 resolved', 'ok', 'ok', 'review drafted'],
+        ]}
+      />
+    </Frame>
+  )
+}
+
+export function DeploysShot() {
+  return (
+    <Frame crumb={['Systems', 'Deployments']} right={<Pill tone="err">1 worse</Pill>}>
+      <StateRows
+        rows={[
+          ['payments v2.14.0', 'worse', 'err', 'p95 +38% in its first 30 min'],
+          ['search v1.9.2', 'better', 'ok', 'errors −0.4 pts'],
+          ['checkout v3.2.1', 'no change', 'ok', 'errors and p95 as before'],
+          ['web v5.0.0', 'watching', 'warn', '12 of 30 min'],
+        ]}
+      />
+    </Frame>
+  )
+}

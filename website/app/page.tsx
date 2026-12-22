@@ -5,7 +5,7 @@ import { Scene } from '@/components/scene'
 import { Site } from '@/components/site'
 
 const PAGES = [
-  { href: '/features', k: '/features', title: 'Ten signals, linked.', text: 'Traces, logs, metrics, exceptions, the service map, dashboards, alerts and SLOs, Kubernetes, LLM calls and product analytics.' },
+  { href: '/features', k: '/features', title: 'Ten signals, linked.', text: 'Traces, logs, metrics, exceptions, the service map, dashboards, alerts, on-call and SLOs, uptime and browser checks with status pages, Kubernetes, LLM calls and product analytics.' },
   { href: '/sources', k: '/sources', title: 'Speaks what you send.', text: 'OpenTelemetry, Prometheus remote write, Elasticsearch bulk from Filebeat, Logstash, Vector or Fluent Bit, and the browser.' },
   { href: '/self-host', k: '/self-host', title: 'Running in five minutes.', text: 'One script on any machine with Docker, or a Helm chart for the Kafka, ClickHouse and Redis you already run.' },
 ]
