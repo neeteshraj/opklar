@@ -76,7 +76,6 @@ export default function Faq() {
       <section className="block page-top">
         <div className="wrap faq-layout">
           <aside className="faq-side">
-            <div className="eyebrow">FAQ</div>
             <h1>Questions, answered.</h1>
             <p>What Oriel is, what it is not, and what running it takes.</p>
             <nav aria-label="Topics">

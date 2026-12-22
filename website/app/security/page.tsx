@@ -92,7 +92,6 @@ export default function Security() {
     <Site>
       <section className="block page-top sec-hero">
         <div className="wrap">
-          <div className="eyebrow">Security and compliance</div>
           <h1>
             Built to help you meet <em>HIPAA</em> and <em>SOC 2</em>.
           </h1>
@@ -123,7 +122,7 @@ export default function Security() {
           <div className="sec-grid">
             {CONTROLS.map((c) => (
               <article key={c.k} className="reveal">
-                <span className="k">/ {c.k}</span>
+                <span className="k">{c.k}</span>
                 <h3>{c.title}</h3>
                 <p>{c.text}</p>
                 <div className="refs">
@@ -140,7 +139,6 @@ export default function Security() {
       <section className="block">
         <div className="wrap sec-split">
           <div className="reveal">
-            <div className="eyebrow">Audit trail</div>
             <h2 className="sec-h2">Who did what, when, from where.</h2>
             <p className="sec-p">
               Admins read their project’s trail and export it as CSV for access reviews. The server owner also sees every sign-in and every change to server settings.
@@ -220,17 +218,17 @@ export default function Security() {
           </div>
           <div className="own">
             <div className="reveal">
-              <span className="k">/ oriel gives you</span>
+              
               <h3>The controls.</h3>
               <p>Accounts, single sign-on, roles and two-factor sign-in; session limits; the audit trail; retention, masking and erasure; TLS to every store; secure cookies, HSTS and a strict CSP.</p>
             </div>
             <div className="reveal">
-              <span className="k">/ you bring</span>
+              
               <h3>The infrastructure.</h3>
               <p>TLS at your ingress, encrypted disks and buckets, backups and restore tests, network rules, and access to ClickHouse and Redis kept to the few who need it.</p>
             </div>
             <div className="reveal">
-              <span className="k">/ your organisation</span>
+              
               <h3>The programme.</h3>
               <p>Risk analysis, policies, training, access reviews and incident response. And the auditor, if you want a SOC 2 report.</p>
             </div>
@@ -241,7 +239,6 @@ export default function Security() {
       <section className="block">
         <div className="wrap sec-split">
           <div className="reveal">
-            <div className="eyebrow">Known limits</div>
             <h2 className="sec-h2">What we would tell your auditor.</h2>
             <p className="sec-p">Better heard from us than found in an audit. The guide explains each one and what to do about it.</p>
           </div>

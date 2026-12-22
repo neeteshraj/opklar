@@ -32,9 +32,9 @@ export default function SelfHost() {
         <section className="block" id="open">
           <div className="wrap">
             <div className="own">
-              <div className="reveal"><span className="k">/ licence</span><h3>MIT, all of it.</h3><p>Every feature Oriel has is in the repository under the MIT licence. There is no paid edition and no feature held back.</p></div>
-              <div className="reveal"><span className="k">/ hosting</span><h3>Only on your servers.</h3><p>There is no Oriel cloud and no hosted plan. You run it, on a laptop, a VM or your cluster, and nobody else operates it for you.</p></div>
-              <div className="reveal"><span className="k">/ data</span><h3>Never phones home.</h3><p>Oriel sends no usage data, no crash reports and no licence checks. Your telemetry goes to your ClickHouse and stays there.</p></div>
+              <div className="reveal"><h3>MIT, all of it.</h3><p>Every feature Oriel has is in the repository under the MIT licence. There is no paid edition and no feature held back.</p></div>
+              <div className="reveal"><h3>Only on your servers.</h3><p>There is no Oriel cloud and no hosted plan. You run it, on a laptop, a VM or your cluster, and nobody else operates it for you.</p></div>
+              <div className="reveal"><h3>Never phones home.</h3><p>Oriel sends no usage data, no crash reports and no licence checks. Your telemetry goes to your ClickHouse and stays there.</p></div>
             </div>
             <p className="statement reveal">No account with us. No sales call. No limit on hosts, users or events. <span>Just the source, and your servers.</span></p>
           </div>

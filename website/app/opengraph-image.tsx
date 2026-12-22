@@ -1,27 +1,27 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { ImageResponse } from 'next/og'
 
 export const alt = 'Oriel: open-source observability you host yourself'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-// The mark's bars, as on the site: the letter O drawn in spans.
-const BARS = [[10.29, 2.8, 11.42], [5.22, 7.48, 21.56], [3.41, 12.16, 6.15], [22.44, 12.16, 6.15], [3.41, 16.84, 6.15], [22.44, 16.84, 6.15], [5.22, 21.52, 21.56], [10.29, 26.2, 11.42]]
+// The home page in one picture: the headline, and a trace with the span that broke.
+const SPANS = [[0, 1200], [40, 1100], [90, 190], [300, 330], [560, 150], [730, 260], [1010, 130]]
 
-export default function Image() {
-  const u = 12
+export default async function Image() {
+  const archivo = await readFile(path.join(process.cwd(), 'app/archivo-bold.woff'))
   return new ImageResponse(
-    <div style={{ width: '100%', height: '100%', display: 'flex', background: '#09090d', color: '#f3f1ea', padding: 80, alignItems: 'center', justifyContent: 'space-between' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 640 }}>
-        <div style={{ fontSize: 30, color: '#9a8dff', marginBottom: 28 }}>Oriel</div>
-        <div style={{ fontSize: 74, lineHeight: 1.02, letterSpacing: -2 }}>Open-source observability you host yourself.</div>
-        <div style={{ fontSize: 26, color: '#a3a1ad', marginTop: 32 }}>MIT licensed · Never phones home · OpenTelemetry native</div>
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#f2f4f5', color: '#101214', fontFamily: 'Archivo' }}>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '56px 56px 0', fontSize: 144, letterSpacing: -7, lineHeight: 1 }}>
+        Find what
+        <div style={{ display: 'flex', background: '#ff4b2b', borderRadius: 99, padding: '10px 38px 22px 32px', marginLeft: 24 }}>broke.</div>
       </div>
-      <div style={{ display: 'flex', position: 'relative', width: 32 * u, height: 32 * u }}>
-        {BARS.map(([x, y, w]) => (
-          <div key={`${x}-${y}`} style={{ position: 'absolute', left: x * u, top: y * u, width: w * u, height: 3 * u, borderRadius: 1.5 * u, background: 'linear-gradient(135deg, #22c3ff, #4e74f8 50%, #8b3dff)' }} />
-        ))}
-      </div>
+      <div style={{ display: 'flex', padding: '26px 60px 40px', fontSize: 34 }}>Oriel: open-source observability you host yourself</div>
+      {SPANS.map(([x, w]) => (
+        <div key={x} style={{ marginLeft: x, width: w, height: 28, marginBottom: 7, borderRadius: 14, background: x === 560 ? '#ff4b2b' : '#c5cbd0' }} />
+      ))}
     </div>,
-    size,
+    { ...size, fonts: [{ name: 'Archivo', data: archivo, weight: 700 }] },
   )
 }

@@ -184,14 +184,12 @@ export default function Features() {
       <section className="block page-top">
         <div className="wrap">
           <div className="page-head reveal">
-            <div className="eyebrow">Features</div>
             <h1>Everything your system says, in one place.</h1>
             <p>Five areas, as the console has them. Each view is joined to the others by trace, service and release, so one question leads straight to the next answer.</p>
           </div>
           <ol className="areas reveal">
             {AREAS.map((a, i) => (
               <li key={a.name}>
-                <span className="i">{String(i + 1).padStart(2, '0')}</span>
                 <b>{a.name}</b>
                 <span>{a.features.map((f) => f.title).join(' · ')}</span>
               </li>
@@ -204,16 +202,14 @@ export default function Features() {
         <section key={a.name} className="block area">
           <div className="wrap">
             <div className="area-head reveal">
-              <span className="i">{String(i + 1).padStart(2, '0')}</span>
               <h2>{a.name}</h2>
               <p>{a.line}</p>
             </div>
             {a.features.map((f) => {
               n += 1
               return (
-                <article key={f.title} className={`ft reveal${n % 2 === 0 ? ' flip' : ''}`}>
+                <article key={f.title} id={f.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')} className={`ft reveal${n % 2 === 0 ? ' flip' : ''}`}>
                   <div className="ft-text">
-                    <span className="num">{String(n).padStart(2, '0')}</span>
                     <h3>{f.title}</h3>
                     <p>{f.text}</p>
                     <ul>{f.points.map((p) => <li key={p}>{p}</li>)}</ul>

@@ -1,90 +1,71 @@
 import Link from 'next/link'
-import { GITHUB } from '@/components/links'
-import { ProductShot } from '@/components/product'
-import { Scene } from '@/components/scene'
+import * as Shot from '@/components/feature-shots'
+import { Install } from '@/components/interactive'
+import { Opening } from '@/components/opening'
+import { Signals, type Signal } from '@/components/signals'
 import { Site } from '@/components/site'
 
-const PAGES = [
-  { href: '/features', k: '/features', title: 'Ten signals, linked.', text: 'Traces, logs, metrics, exceptions, the service map, dashboards, alerts, on-call and SLOs, uptime and browser checks with status pages, Kubernetes, LLM calls and product analytics.' },
-  { href: '/sources', k: '/sources', title: 'Speaks what you send.', text: 'OpenTelemetry, Prometheus remote write, Elasticsearch bulk from Filebeat, Logstash, Vector or Fluent Bit, and the browser.' },
-  { href: '/self-host', k: '/self-host', title: 'Running in five minutes.', text: 'One script on any machine with Docker, or a Helm chart for the Kafka, ClickHouse and Redis you already run.' },
+const SIGNALS: Signal[] = [
+  { name: 'Services', href: '/features#services-and-apm', width: 100, shot: <Shot.ServicesShot /> },
+  { name: 'Traces', href: '/features#traces', width: 125, shot: <Shot.TraceShot /> },
+  { name: 'Logs', href: '/features#logs', width: 75, shot: <Shot.LogsShot /> },
+  { name: 'Metrics', href: '/features#metrics', width: 110, shot: <Shot.MetricsShot /> },
+  { name: 'Exceptions', href: '/features#exceptions', width: 70, shot: <Shot.ExceptionShot /> },
+  { name: 'Session replay', href: '/features#session-replay', width: 100, shot: <Shot.ReplayShot /> },
+  { name: 'Web vitals', href: '/features#web-vitals', width: 68, shot: <Shot.VitalsShot /> },
+  { name: 'Profiles', href: '/features#profiles', width: 120, shot: <Shot.ProfilesShot /> },
+  { name: 'LLM calls', href: '/features#llm-calls', width: 80, shot: <Shot.LlmShot /> },
+  { name: 'Service map', href: '/features#service-map', width: 105, shot: <Shot.MapShot /> },
+  { name: 'Kubernetes', href: '/features#kubernetes-and-hosts', width: 66, shot: <Shot.InfraShot /> },
+  { name: 'Deployments', href: '/features#deployments', width: 90, shot: <Shot.DeploysShot /> },
+  { name: 'Dashboards', href: '/features#dashboards', width: 64, shot: <Shot.DashboardShot /> },
+  { name: 'Alerts', href: '/features#alerts', width: 125, shot: <Shot.AlertsShot /> },
+  { name: 'On-call', href: '/features#incidents-and-on-call', width: 85, shot: <Shot.IncidentShot /> },
+  { name: 'Uptime', href: '/features#uptime-and-synthetics', width: 110, shot: <Shot.UptimeShot /> },
+  { name: 'SLOs', href: '/features#slos', width: 72, shot: <Shot.SloShot /> },
+  { name: 'Funnels', href: '/features#events-funnels-and-retention', width: 100, shot: <Shot.ProductShot2 /> },
 ]
 
 export default function Home() {
   return (
-    <Site
-      scene={
-        <>
-          <section className="hero2">
-            <div className="wrap intro">
-              <a className="tagline" href={GITHUB} rel="noopener"><b>MIT</b>Open source, self-hosted, all of it</a>
-              <h1>See what your software <em>actually</em> does.</h1>
-              <p className="lede">Traces, logs, metrics, exceptions, alerts, LLM calls and product analytics in one console, running on your own servers and stored in your own ClickHouse.</p>
-              <div className="ctas">
-                <Link className="btn primary" href="/self-host">Self-host in five minutes</Link>
-                <a className="btn" href={GITHUB} rel="noopener">Read the source</a>
-              </div>
-              <div className="facts"><span>Never phones home</span><span>OpenTelemetry native</span><span>No account with us</span></div>
-            </div>
-            <div className="wrap stage-shot">
-              <ProductShot />
-            </div>
-            <p className="caption">An illustration of the console. Figures are invented, and move in your browser.</p>
-          </section>
-          <Scene />
-        </>
-      }
-    >
-        <section className="block" id="proof">
-          <div className="wrap">
-            <div className="head reveal">
-              <h2>Built not to drop your data.</h2>
-              <p>Every batch is written to all Kafka replicas before it is acknowledged. When storage fails, clients resend and nothing is stored twice.</p>
-            </div>
-            <div className="proof reveal">
-              <div><b className="count" data-to="10000">10,000</b><span>events per second, sustained for five minutes</span></div>
-              <div><b>4.6 ms</b><span>p95 to acknowledge a batch of 50 events over REST</span></div>
-              <div><b>0%</b><span>failed batches across 3,000,000 events</span></div>
-              <div><b className="count" data-to="450050">450,050</b><span>of 450,050 stored exactly once while ClickHouse was killed and Redis frozen</span></div>
-            </div>
-            <p className="fine reveal">Measured with <code>make bench</code> and <code>make chaos</code> from the repository, on one Apple M5 Pro (Docker with 15 CPUs and 7.7 GiB), k6 on the same machine. Run them on your hardware; the README has the full table.</p>
+    <Site scene={<Opening />}>
+      <section className="ld-signals" id="explore">
+        <div className="wrap">
+          <h2>One place to look for all of it</h2>
+          <Signals items={SIGNALS} />
+        </div>
+      </section>
+
+      <section className="ld-kill" id="proof">
+        <div className="wrap">
+          <h2>We broke the storage while events were arriving.</h2>
+          <p className="big"><b>450,050</b> <span>sent</span></p>
+          <p className="cut">ClickHouse killed, Redis frozen</p>
+          <p className="big"><b>450,050</b> <span>stored, each exactly once</span></p>
+          <div className="notes">
+            <p>With nothing broken, Oriel took 10,000 events a second for five minutes and none of the 3,000,000 failed. A batch of 50 was acknowledged in 4.6 ms at the 95th percentile.</p>
+            <p className="small">Measured with <code>make bench</code> and <code>make chaos</code> from the repository, on one Apple M5 Pro (Docker with 15 CPUs and 7.7 GiB), k6 on the same machine. Run them on your hardware; the README has the full table.</p>
           </div>
-        </section>
-        <section className="block" id="open">
-          <div className="wrap">
-            <div className="own">
-              <div className="reveal"><span className="k">/ licence</span><h3>MIT, all of it.</h3><p>Every feature Oriel has is in the repository under the MIT licence. There is no paid edition and no feature held back.</p></div>
-              <div className="reveal"><span className="k">/ hosting</span><h3>Only on your servers.</h3><p>There is no Oriel cloud and no hosted plan. You run it, on a laptop, a VM or your cluster, and nobody else operates it for you.</p></div>
-              <div className="reveal"><span className="k">/ data</span><h3>Never phones home.</h3><p>Oriel sends no usage data, no crash reports and no licence checks. Your telemetry goes to your ClickHouse and stays there.</p></div>
-            </div>
-            <p className="statement reveal">No account with us. No sales call. No limit on hosts, users or events. <span>Just the source, and your servers.</span></p>
-          </div>
-        </section>
-        <section className="block" id="explore">
-          <div className="wrap">
-            <div className="own pages">
-              {PAGES.map((p) => (
-                <Link key={p.href} href={p.href} className="reveal">
-                  <span className="k">{p.k}</span>
-                  <h3>{p.title}</h3>
-                  <p>{p.text}</p>
-                  <span className="go" aria-hidden="true">→</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-        <section className="closing" id="start">
-          <div className="wrap">
-            <img className="mark reveal" src="/icon.svg" alt="" width={72} height={72} />
-            <h2 className="reveal">Let the light in.</h2>
-            <p className="reveal">An oriel is a window that leans out from the wall, so you can see further. Install it on your own machine and look.</p>
-            <div className="ctas reveal">
-              <Link className="btn primary" href="/self-host">Self-host Oriel</Link>
-              <a className="btn" href={GITHUB} rel="noopener">Star on GitHub</a>
-            </div>
-          </div>
-        </section>
+        </div>
+      </section>
+
+      <section className="ld-not" id="open">
+        <div className="wrap">
+          <h2>What Oriel doesn’t have</h2>
+          <ul>
+            {['A sales call', 'Per-host pricing', 'A paid edition', 'Usage data sent home', 'An account with us'].map((t) => <li key={t} className="reveal"><s>{t}</s></li>)}
+          </ul>
+          <p>It is MIT licensed, every feature included. It runs only on your servers, and your telemetry stays in your own ClickHouse.</p>
+        </div>
+      </section>
+
+      <section className="ld-run" id="start">
+        <div className="wrap">
+          <h2>Start it on your own machine</h2>
+          <p>Then point your apps at it. Oriel takes OpenTelemetry, Prometheus remote write, the Elasticsearch bulk format that Filebeat, Logstash, Vector and Fluent Bit speak, and events from the browser. <Link href="/sources">See every source</Link></p>
+          <Install />
+        </div>
+      </section>
     </Site>
   )
 }

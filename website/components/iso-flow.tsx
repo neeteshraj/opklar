@@ -109,7 +109,7 @@ export function IsoFlow() {
       </g>
 
       {/* Ingestion: the raised platform, violet at the edge. */}
-      <Slab x={0} y={0} w={T} d={T} z={zp - 22} h={22} side="#5a49ee" top="#141420" stroke="#3a3560" r={20}>
+      <Slab x={0} y={0} w={T} d={T} z={zp - 22} h={22} side="#4b5157" top="#141420" stroke="#3a3f45" r={20}>
         {TILES.map((row, j) =>
           row.map(([name, sub], i) => (
             <g key={name}>

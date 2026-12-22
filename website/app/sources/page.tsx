@@ -80,7 +80,6 @@ export default function Sources() {
       <section className="block page-top">
         <div className="wrap">
           <div className="page-head reveal">
-            <div className="eyebrow">Sources</div>
             <h1>Speaks what you already send.</h1>
             <p>OpenTelemetry first, and the formats your log shippers, Prometheus and browsers already speak. Point them at your Oriel; nothing needs rewriting.</p>
           </div>
