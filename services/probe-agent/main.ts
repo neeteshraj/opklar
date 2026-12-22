@@ -7,11 +7,12 @@ import { log } from '../shared/logger.ts'
 import type { ProbeSpec } from '../query-api/lib/probe.ts'
 import { type BrowserOptions, runCheck, type Step } from '../query-api/lib/api-check.ts'
 import type { BrowserTimings } from '../query-api/lib/browser-check.ts'
+import type { DnsOptions } from '../query-api/lib/net-check.ts'
 
 // 2: runs multi-step API checks; 3: with the secrets they use; 4: browser checks, when "+browser" says there is a
-// browser to run them in. Oriel sends each only to agents that say so.
+// browser to run them in; 5: TCP ports and DNS names. Oriel sends each only to agents that say so.
 const browserUrl = process.env.BROWSER_URL || undefined
-const VERSION = `oriel-probe/4${browserUrl ? ' +browser' : ''}`
+const VERSION = `oriel-probe/5${browserUrl ? ' +browser' : ''}`
 const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
 const token = process.env.ORIEL_PROBE_TOKEN ?? ''
 if (!base || !token) {
@@ -19,7 +20,7 @@ if (!base || !token) {
   process.exit(1)
 }
 
-type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[]; browser?: BrowserOptions; secrets?: Record<string, string> }
+type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[]; browser?: BrowserOptions; dns?: DnsOptions; secrets?: Record<string, string> }
 type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null; timings?: BrowserTimings | null; screenshot?: string | null }
 
 const headers = { 'x-probe-token': token, 'x-probe-version': VERSION, 'content-type': 'application/json' }

@@ -36,10 +36,12 @@ const agentVersion = (version: string) => Number(/oriel-probe\/(\d+)/.exec(versi
 /**
  * Whether an agent can run a check: agents before version 2 would probe a step check's URL alone, and before 3
  * would send {{secret.name}} as it is. Browser checks need version 4 and a browser beside the agent, which it
- * says with "+browser" in its version. An agent is not sent the checks it cannot run.
+ * says with "+browser" in its version. TCP and DNS checks need version 5. An agent is not sent the checks it cannot run.
  */
-export function agentCanRun(c: Pick<Check, 'steps' | 'browser'>, version = '') {
+export function agentCanRun(c: Pick<Check, 'steps' | 'browser'> & { url?: string }, version = '') {
   const v = agentVersion(version)
+  // TCP and DNS checks: version 5. An older agent would request tcp:// as a web address.
+  if (c.url && !/^https?:/.test(c.url)) return v >= 5
   if (c.browser) return v >= 4 && /\+browser\b/.test(version)
   return !c.steps?.length || v >= 3 || (v >= 2 && !secretNames(JSON.stringify(c.steps)).length)
 }
@@ -165,6 +167,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
         follow_redirects: c.follow_redirects,
         steps: c.steps ?? [],
         ...(c.browser ? { browser: c.browser } : {}),
+        ...(c.dns ? { dns: c.dns } : {}),
         ...(agentVersion(version) >= 3 ? { secrets: await this.secretsFor(project, c) } : {}),
       })),
     )

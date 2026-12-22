@@ -33,6 +33,8 @@ type Spec = {
   steps?: Step[]
   /** A browser check: a real browser loads the page. */
   browser?: { wait_for: string; text_contains: string; max_load_ms: number; actions?: BrowserAction[] } | null
+  /** A DNS check's lookup (dns://name). */
+  dns?: { type: DnsType; expect: string; resolver: string } | null
   failures: number
   cert_warn_days: number
   severity: Severity
@@ -41,6 +43,7 @@ type Spec = {
   locations: string[]
   quorum: 'any' | 'majority' | 'all'
 }
+type DnsType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS'
 type ProbeLocation = { id: string; name: string; created_at: string; last_seen?: string; version?: string }
 type Bar = { t: number; n: number; failed: number; avg_ms: number | null }
 type Check = Spec & {
@@ -60,6 +63,8 @@ type Detail = Check & {
 
 const BLANK: Spec = { name: '', url: 'https://', method: 'GET', interval_seconds: 60, timeout_ms: 10_000, expect_status: '2xx', body_contains: '', follow_redirects: true, failures: 2, cert_warn_days: 14, severity: 'critical', channels: [], enabled: true, locations: ['server'], quorum: 'majority' }
 const INTERVALS = [30, 60, 300, 600, 3600]
+/** What a check probes, as it reads: "GET https://…", "MX dns://…", "tcp://…". */
+const target = (c: Spec) => (c.url.startsWith('tcp:') ? c.url : c.url.startsWith('dns:') ? `${c.dns?.type ?? 'A'} ${c.url}` : `${c.method} ${c.url}`)
 const every = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${s / 60}m` : `${s / 3600}h`)
 const specOf = ({ id: _, state: _s, uptime: _u, response: _r, cert_expires_at: _c, bars: _b, ...spec }: Check): Spec => spec
 /** How long since a time, as a duration whatever the times preference: "4m", "3h 12m", "2d 5h". */
@@ -135,7 +140,7 @@ export function UptimePage() {
           <StatusDot status={c.enabled ? c.state.status : 'unknown'} />
           <span className="grid min-w-0">
             <span className="truncate font-medium">{c.name}{!c.enabled && <span className="ml-2 text-[11px] font-normal text-faint">paused</span>}</span>
-            <span className="num truncate text-[11.5px] text-faint">{c.method} {c.url}</span>
+            <span className="num truncate text-[11.5px] text-faint">{target(c)}</span>
           </span>
         </span>
       ),
@@ -672,7 +677,7 @@ export function CheckPage() {
           </span>
           {c.state.last_error && <span className="text-error">{c.state.last_error}</span>}
           <span className="num ml-auto text-muted-foreground">
-            {c.method} {c.url} · every {every(c.interval_seconds)}
+            {target(c)} · every {every(c.interval_seconds)}
             {c.state.last_at && ` · last checked ${ago(c.state.last_at)}`}
           </span>
         </div>
@@ -761,8 +766,14 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
   )
   const multi = !!s.steps?.length
   const inBrowser = !!s.browser
+  const tcp = s.url.startsWith('tcp:')
+  const dns = s.url.startsWith('dns:')
+  const web = !tcp && !dns
   const hasBrowser = useApi<{ browser: boolean }>('/v1/uptime').data?.browser ?? false
-  const valid = s.name.trim() && /^https?:\/\/[^/\s]+/.test(s.url) && s.locations.length > 0 && (!multi || s.steps!.every((x) => x.name.trim() && x.url.trim()))
+  const address = tcp ? /^tcp:\/\/[^/\s:]+:\d+\/?$/ : dns ? /^dns:\/\/[^/\s:]+\/?$/ : /^https?:\/\/[^/\s]+/
+  const valid = s.name.trim() && address.test(s.url) && s.locations.length > 0 && (!multi || s.steps!.every((x) => x.name.trim() && x.url.trim()))
+  // The host of whatever address is typed, to carry over when the kind changes.
+  const host = /^[a-z]+:\/\/([^/:\s]+)/.exec(s.url)?.[1] ?? ''
 
   const save = async () => {
     setBusy(true)
@@ -783,25 +794,30 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
       <DialogContent className={cn(multi ? 'sm:max-w-3xl' : 'sm:max-w-2xl')}>
         <DialogHeader>
           <DialogTitle>{id ? 'Edit uptime check' : 'New uptime check'}</DialogTitle>
-          <DialogDescription>{multi ? 'Each run makes these requests in order; every step must pass.' : 'This server requests the address on an interval.'} A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
+          <DialogDescription>{multi ? 'Each run makes these requests in order; every step must pass.' : 'This server checks the address on an interval.'} A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
           <Field label="Checks">
             <div className="justify-self-start">
               <Segmented
                 label="Kind of check"
-                value={inBrowser ? 'browser' : multi ? 'steps' : 'one'}
-                onChange={(v) =>
+                value={tcp ? 'tcp' : dns ? 'dns' : inBrowser ? 'browser' : multi ? 'steps' : 'one'}
+                onChange={(v) => {
+                  const url = v === 'tcp' ? (tcp ? s.url : `tcp://${host}:443`) : v === 'dns' ? (dns ? s.url : `dns://${host}`) : web ? s.url : `https://${host}`
                   set({
-                    steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(s.url) ? s.url : 'https://')] : [],
+                    url,
+                    steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(url) ? url : 'https://')] : [],
                     browser: v === 'browser' ? { wait_for: '', text_contains: '', max_load_ms: 0, actions: [] } : null,
+                    dns: v === 'dns' ? (s.dns ?? { type: 'A', expect: '', resolver: '' }) : null,
                     ...(v === 'browser' ? { timeout_ms: Math.max(s.timeout_ms, 20_000) } : {}),
                   })
-                }
+                }}
                 options={[
                   { value: 'one', label: 'One address' },
                   { value: 'steps', label: 'API steps' },
                   { value: 'browser', label: 'Browser' },
+                  { value: 'tcp', label: 'TCP port' },
+                  { value: 'dns', label: 'DNS' },
                 ]}
               />
             </div>
@@ -812,8 +828,8 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             </Field>
             <Field label={multi ? 'Address it is known by' : 'Address'}>
               <div className="flex gap-2">
-                {!multi && !inBrowser && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
-                <Input value={s.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder="https://api.example.com/health" className="num h-8 flex-1 text-[12.5px]" />
+                {web && !multi && !inBrowser && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
+                <Input value={s.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder={tcp ? 'tcp://db.example.com:5432' : dns ? 'dns://example.com' : 'https://api.example.com/health'} className="num h-8 flex-1 text-[12.5px]" />
               </div>
             </Field>
           </div>
@@ -854,6 +870,20 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               <p className="text-[11.5px] text-faint">A real browser loads the page as a visitor would. It records how long it took, counts console errors and failed requests, and keeps a screenshot when it fails. Runs from this server only.</p>
             </div>
           )}
+          {tcp && <p className="text-[11.5px] text-faint">Passes when the port accepts a connection in time; nothing is sent. For databases, mail servers, queues and anything else that is not a web address.</p>}
+          {dns && s.dns && (
+            <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)_200px]">
+              <Field label="Record">
+                <Segmented label="Record type" value={s.dns.type} onChange={(type) => set({ dns: { ...s.dns!, type } })} options={(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const).map((t) => ({ value: t, label: t }))} />
+              </Field>
+              <Field label="An answer contains (optional)">
+                <Input value={s.dns.expect} onChange={(e) => set({ dns: { ...s.dns!, expect: e.target.value } })} placeholder={s.dns.type === 'A' ? '203.0.113.10' : s.dns.type === 'TXT' ? 'v=spf1' : 'mail.example.com'} maxLength={200} className="num h-8 text-[12.5px]" />
+              </Field>
+              <Field label="Resolver (optional)">
+                <Input value={s.dns.resolver} onChange={(e) => set({ dns: { ...s.dns!, resolver: e.target.value.trim() } })} placeholder="1.1.1.1" className="num h-8 text-[12.5px]" />
+              </Field>
+            </div>
+          )}
           {multi && (
             <Field label="Steps">
               <StepsEditor steps={s.steps!} onChange={(steps) => set({ steps })} />
@@ -867,9 +897,9 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
           <div className="grid items-end gap-3 sm:grid-cols-3">
             {num('Timeout, ms', s.timeout_ms, (timeout_ms) => set({ timeout_ms }), 1000, 30_000)}
             {num('Down after failures', s.failures, (failures) => set({ failures }), 1, 10)}
-            {num('Cert warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
+            {web && num('Cert warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
           </div>
-          <div className={cn('grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]', multi && 'hidden')}>
+          <div className={cn('grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]', (multi || !web) && 'hidden')}>
             <Field label="Expected status">
               <Input value={s.expect_status} onChange={(e) => set({ expect_status: e.target.value })} placeholder="2xx, 301" className="num h-8 text-[12.5px]" />
             </Field>

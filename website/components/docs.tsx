@@ -527,12 +527,16 @@ done
     slug: 'uptime',
     group: 'Using Oriel',
     title: 'Uptime and status pages',
-    lead: 'HTTP checks from this server and from places you choose, with TLS certificate warnings, and public status pages with incidents and maintenance.',
+    lead: 'HTTP, TCP and DNS checks from this server and from places you choose, with TLS certificate warnings, and public status pages with incidents and maintenance.',
     body: (
       <>
         <H2 id="checks">Checks</H2>
         <p>
           Monitor, Uptime checks an address every 30 seconds to every hour: the status (<code>2xx</code>, <code>200-204</code>, lists), text the answer must contain, redirects and a timeout. A check is down after the failures in a row you choose, up again on its first pass, and warns once before its TLS certificate expires. It notifies through the same channels as alerts.
+        </p>
+        <H2 id="tcp-dns">TCP ports and DNS</H2>
+        <p>
+          Not everything worth watching is a web address. A <strong>TCP port</strong> check (<code>tcp://db.example.com:5432</code>) passes when the port accepts a connection in time, and sends nothing: for databases, mail servers, queues and brokers. A <strong>DNS</strong> check (<code>dns://example.com</code>) looks up a record (A, AAAA, CNAME, MX, TXT or NS) and passes when there is an answer, or one containing the text you give, such as the address a name must point to or <code>v=spf1</code> in its TXT. It asks the system resolver, or one you name (<code>1.1.1.1</code>), so a check from several places sees what each place sees. Probe agents run both from version 5.
         </p>
         <H2 id="api-steps">API steps</H2>
         <p>

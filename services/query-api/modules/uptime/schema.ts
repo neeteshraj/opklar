@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { channelSchema } from '../alerts/schema.ts'
+import { DNS_TYPES } from '../../lib/net-check.ts'
 
 const statusExpectation = z
   .string()
@@ -26,7 +27,8 @@ const stepSchema = z.strictObject({
 })
 export const checkSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  url: z.url({ protocol: /^https?$/ }).max(2048),
+  // http(s):// a page or API; tcp://host:port a port that must accept connections; dns://name a name that must resolve.
+  url: z.url({ protocol: /^(https?|tcp|dns)$/ }).max(2048),
   method: z.enum(['GET', 'HEAD']).default('GET'),
   /** How often: every 30 seconds to every hour. */
   interval_seconds: z.number().int().min(30).max(3600).default(60),
@@ -56,6 +58,15 @@ export const checkSchema = z.object({
     })
     .nullable()
     .default(null),
+  /** A DNS check's lookup: the record type, text one answer must contain (empty: any answer), and a resolver IP. */
+  dns: z
+    .strictObject({
+      type: z.enum(DNS_TYPES).default('A'),
+      expect: z.string().trim().max(200).default(''),
+      resolver: z.union([z.ipv4(), z.ipv6(), z.literal('')]).default(''),
+    })
+    .nullable()
+    .default(null),
   /** Down after this many failures in a row, so one lost packet pages nobody. */
   failures: z.number().int().min(1).max(10).default(2),
   /** Warn this many days before the TLS certificate expires; 0: never. */
@@ -67,7 +78,11 @@ export const checkSchema = z.object({
   severity: z.enum(['critical', 'warning', 'info']).default('critical'),
   channels: z.array(channelSchema).max(10).default([]),
   enabled: z.boolean().default(true),
-}).refine((c) => !(c.browser && c.steps.length), { path: ['browser'], message: 'a check runs API steps or a browser, not both' })
+})
+  .refine((c) => !(c.browser && c.steps.length), { path: ['browser'], message: 'a check runs API steps or a browser, not both' })
+  .refine((c) => /^https?:/.test(c.url) || (!c.browser && !c.steps.length), { path: ['url'], message: 'API steps and browser checks need an http(s) address' })
+  .refine((c) => !c.url.startsWith('tcp:') || /^tcp:\/\/[^/:]+(:\d+)$|^tcp:\/\/\[[^\]]+\]:\d+$/.test(c.url.replace(/\/$/, '')), { path: ['url'], message: 'a TCP check is tcp://host:port' })
+  .transform((c) => (c.url.startsWith('dns:') ? { ...c, dns: c.dns ?? { type: 'A' as const, expect: '', resolver: '' } } : { ...c, dns: null }))
 export type CheckSpec = z.infer<typeof checkSchema>
 export type Check = CheckSpec & { id: string; project: string }
 /** Where a check stands between probes, kept in Redis. */

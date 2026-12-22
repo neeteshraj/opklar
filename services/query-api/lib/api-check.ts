@@ -5,6 +5,7 @@ import { fill } from './template.ts'
 
 export { fill }
 import { probe, type ProbeResult, type ProbeSpec, statusAccepted } from './probe.ts'
+import { type DnsOptions, dnsProbe, tcpProbe } from './net-check.ts'
 
 export type Assertion = {
   /** What is checked: the status, the body's text, a value in the JSON body, a header, or how long it took. */
@@ -162,10 +163,12 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
 /** A check as uptime runs it: its steps when it has some, else the single request to its URL. */
 export type BrowserOptions = { wait_for: string; text_contains: string; max_load_ms: number; actions?: import('./browser-check.ts').Action[] }
 export function runCheck(
-  spec: ProbeSpec & { steps?: Step[]; browser?: BrowserOptions | null },
+  spec: ProbeSpec & { steps?: Step[]; browser?: BrowserOptions | null; dns?: Partial<DnsOptions> | null },
   secrets: Record<string, string> = {},
   browserUrl?: string,
 ): Promise<ProbeResult & { steps?: StepResult[]; timings?: BrowserResult['timings']; screenshot?: string | null }> {
+  if (spec.url.startsWith('tcp:')) return tcpProbe(spec.url, spec.timeout_ms)
+  if (spec.url.startsWith('dns:')) return dnsProbe(spec.url, spec.dns, spec.timeout_ms)
   if (spec.browser) return browserCheck(browserUrl, { url: spec.url, timeout_ms: spec.timeout_ms, expect_status: spec.expect_status, ...spec.browser }, secrets)
   return spec.steps?.length ? runSteps(spec.steps, spec.timeout_ms, spec.follow_redirects, secrets) : probe(spec)
 }
