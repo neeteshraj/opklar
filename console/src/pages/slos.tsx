@@ -215,7 +215,7 @@ export function SloPage() {
         </p>
         <StatStrip>
           <Stat label="Now" value={nines(s.sli)} tone={s.sli !== null && s.sli < s.objective ? 'error' : undefined} hint={`objective ${nines(s.objective)}`} />
-          <Stat label="Error budget left" value={s.remaining === null ? '–' : s.remaining <= 0 ? 'spent' : `${Math.round(s.remaining * 100)}%`} tone={s.remaining !== null && s.remaining <= 0 ? 'error' : undefined} hint={s.check ? `${duration(s.bad * s.check.interval_seconds * 1000)} down of ${duration(s.total * (1 - s.objective) * s.check.interval_seconds * 1000)} allowed` : `${compact(s.bad)} of ${compact(allowed)} allowed bad ${s.kind === 'uptime' ? 'checks' : 'requests'}`} />
+          <Stat label="Error budget left" value={s.remaining === null ? '–' : s.remaining <= 0 ? 'spent' : `${Math.round(s.remaining * 100)}%`} tone={s.remaining !== null && s.remaining <= 0 ? 'error' : undefined} hint={s.check ? `${duration(s.bad * s.check.interval_seconds * 1000)} down of ${duration(s.total * (1 - s.objective) * s.check.interval_seconds * 1000)} allowed so far` : `${compact(s.bad)} of ${compact(allowed)} allowed bad ${s.kind === 'uptime' ? 'checks' : 'requests'}`} />
           <Stat label="Burn, last hour" value={burnText(s.burn_1h)} tone={(s.burn_1h ?? 0) >= 14.4 ? 'error' : undefined} hint="1× spends it over the window" />
           <Stat label="Burn, last 6 hours" value={burnText(s.burn_6h)} tone={(s.burn_6h ?? 0) >= 6 ? 'error' : undefined} />
           <Stat label={s.kind === 'uptime' ? 'Checks' : 'Requests'} value={compact(s.total)} hint={`in the last ${s.window_days}d`} />
