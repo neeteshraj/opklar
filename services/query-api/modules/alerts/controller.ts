@@ -9,6 +9,9 @@ import { AlertService } from './service.ts'
 type ById = FastifyRequest<{ Params: { id: string } }>
 const eventsQuery = z.object({ limit: z.coerce.number().int().catch(100).transform((n) => Math.min(500, Math.max(1, n || 100))) })
 
+/** A rule to replay over the last days (at most 30: past that, rollups are coarse). */
+const backtestBody = z.strictObject({ rule: ruleSchema, days: z.number().int().min(1).max(30).default(14) })
+
 @Controller('/v1/alerts', AlertService)
 export class AlertController extends BaseController<AlertService> {
   @Get()
@@ -38,6 +41,13 @@ export class AlertController extends BaseController<AlertService> {
   @Post('/preview', { scope: false })
   preview(req: FastifyRequest) {
     return this.service.preview(req.project, this.parse(ruleSchema, req.body))
+  }
+
+  /** How often a rule, saved or not, would have fired over the last days: also a dry run. */
+  @Post('/backtest', { scope: false })
+  backtest(req: FastifyRequest) {
+    const body = this.parse(backtestBody, req.body)
+    return this.service.backtest(req.project, body.rule, body.days)
   }
 
   @Put('/:id', { scope: 'alerts:write' })

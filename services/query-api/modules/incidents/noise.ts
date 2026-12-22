@@ -17,7 +17,10 @@ export type RuleNoise = {
   firing_share: number
   verdict: Verdict
   suggestion: string
+  /** The change the suggestion amounts to, to apply in one step; none when it needs a person's judgement. */
+  change: RuleChange | null
 }
+export type RuleChange = { window_minutes?: number; reduce?: 'avg'; threshold?: number; severity?: 'info'; enabled?: false }
 
 const SHORT = 10 * 60_000
 const median = (v: number[]) => {
@@ -52,21 +55,27 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
 
   let verdict: Verdict = 'fine'
   let suggestion = 'Nothing to change.'
+  let change: RuleChange | null = null
+  const better = thresholdHint ? { threshold: suggested! } : null
   if (n === 0) suggestion = 'It did not fire in this period.'
   else if (firing >= 0.5) {
     verdict = 'always'
     suggestion = `It was firing ${Math.round(firing * 100)}% of the time, so it says little when it fires.${thresholdHint || ' Raise its threshold, or turn it off.'}`
+    change = better ?? { enabled: false }
   } else if (n >= 4 && short / n >= 0.5) {
     verdict = 'flapping'
+    change = condition?.type === 'threshold' ? { window_minutes: Math.max(15, (condition.window_minutes ?? 5) * 3), ...(condition.reduce === 'max' || condition.reduce === 'last' ? { reduce: 'avg' as const } : {}) } : null
     suggestion = `${short} of ${n} incidents were over within ten minutes. Judge it over a longer window (now ${condition?.window_minutes ?? '?'}m: try ${Math.max(15, (condition?.window_minutes ?? 5) * 3)}m)${condition?.reduce === 'max' || condition?.reduce === 'last' ? ', by its average rather than its ' + condition.reduce : ''}.${thresholdHint}`
   } else if (n >= 3 && actedShare < 0.2) {
     verdict = 'ignored'
+    change = { severity: 'info' }
     suggestion = `Nobody acknowledged or wrote about ${n - actedCount} of its ${n} incidents. If it does not need anyone, lower its severity to info, send it to a channel instead of paging, or delete it.${thresholdHint}`
   } else if (n / days >= 1) {
     verdict = 'noisy'
     suggestion = `It fired ${n} times in ${Math.round(days)} days.${thresholdHint || ' Check that every firing needed someone.'}`
+    change = better
   }
-  return { rule_id: ruleId, incidents: n, short, median_minutes: med === null ? null : Math.round(med * 10) / 10, acted_share: Math.round(actedShare * 100) / 100, firing_share: Math.round(firing * 1000) / 1000, verdict, suggestion }
+  return { rule_id: ruleId, incidents: n, short, median_minutes: med === null ? null : Math.round(med * 10) / 10, acted_share: Math.round(actedShare * 100) / 100, firing_share: Math.round(firing * 1000) / 1000, verdict, suggestion, change }
 }
 
 const RANK: Record<Verdict, number> = { always: 0, flapping: 1, ignored: 2, noisy: 3, fine: 4 }

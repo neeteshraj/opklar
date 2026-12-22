@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
@@ -9,9 +9,10 @@ import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { api, type PanelQuery, useApi } from '@/lib/api'
+import { type AlertRule, type AlertSpec, api, type PanelQuery, useApi } from '@/lib/api'
 import { ago, clock, duration } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
@@ -411,6 +412,7 @@ type NoiseRow = {
   firing_share: number
   verdict: 'flapping' | 'ignored' | 'always' | 'noisy' | 'fine'
   suggestion: string
+  change: { window_minutes?: number; reduce?: 'avg'; threshold?: number; severity?: 'info'; enabled?: false } | null
 }
 const VERDICT: Record<NoiseRow['verdict'], { label: string; tone: string }> = {
   always: { label: 'Always firing', tone: 'bg-error/15 text-error' },
@@ -428,6 +430,8 @@ function Noise({ views }: { views: React.ReactNode }) {
   const { data, error, isLoading } = useApi<{ rules: NoiseRow[] }>('/v1/incidents/noise', { days })
   const rows = data?.rules ?? []
   const loud = rows.filter((r) => r.verdict !== 'fine').length
+  const canWrite = useCan('alerts:write')
+  const [applying, setApplying] = useState<NoiseRow | null>(null)
   const pct = (v: number) => `${Math.round(v * 100)}%`
   const columns: Column<NoiseRow>[] = [
     {
@@ -441,6 +445,13 @@ function Noise({ views }: { views: React.ReactNode }) {
             {!r.rule.enabled && <span className="text-[11px] text-faint">off</span>}
           </span>
           <span className="text-[12px] text-muted-foreground">{r.suggestion}</span>
+          {canWrite && r.change && (
+            <span>
+              <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={() => setApplying(r)}>
+                Apply this
+              </Button>
+            </span>
+          )}
         </span>
       ),
     },
@@ -477,6 +488,111 @@ function Noise({ views }: { views: React.ReactNode }) {
           )}
         </Panel>
       </div>
+      {applying && <ApplyChange row={applying} onClose={() => setApplying(null)} />}
     </>
+  )
+}
+
+type Backtest = { days: number; firings: number; short: number; firing_share: number }
+const BACKTEST_DAYS = 14
+
+/** The rule as saved, without what the server adds (its id, state, silence). */
+const specOf = ({ id: _, state: __, silenced_until: ___, ...spec }: AlertRule & { events?: unknown }) => {
+  const { events: _e, ...rest } = spec as typeof spec & { events?: unknown }
+  return rest as AlertSpec
+}
+
+/** A noise suggestion, applied: what changes, how often the rule would have fired before and after, then save. */
+function ApplyChange({ row, onClose }: { row: NoiseRow; onClose: () => void }) {
+  const rule = useApi<AlertRule>(`/v1/alerts/${row.rule_id}`)
+  const queryClient = useQueryClient()
+  const [saving, setSaving] = useState(false)
+  const [compare, setCompare] = useState<{ before: Backtest; after: Backtest } | 'error' | null>(null)
+  // The replay runs once, when the rule has loaded.
+  const replayed = useRef(false)
+  const current = rule.data ? specOf(rule.data) : null
+  const c = row.change!
+  const next: AlertSpec | null = current
+    ? {
+        ...current,
+        ...(c.severity ? { severity: c.severity } : {}),
+        ...(c.enabled === false ? { enabled: false } : {}),
+        condition: current.condition.type === 'threshold' && (c.window_minutes || c.reduce || c.threshold !== undefined) ? { ...current.condition, ...(c.window_minutes ? { window_minutes: c.window_minutes } : {}), ...(c.reduce ? { reduce: c.reduce } : {}), ...(c.threshold !== undefined ? { threshold: c.threshold } : {}) } : current.condition,
+      }
+    : null
+  const replays = !!current && current.condition.type === 'threshold' && (c.window_minutes || c.reduce || c.threshold !== undefined)
+  useEffect(() => {
+    if (!current || !next || !replays || replayed.current) return
+    replayed.current = true
+    Promise.all([api<Backtest>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: current, days: BACKTEST_DAYS } }), api<Backtest>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: next, days: BACKTEST_DAYS } })])
+      .then(([before, after]) => setCompare({ before, after }))
+      .catch(() => setCompare('error'))
+  }, [current, next, replays, compare])
+  const lines: string[] = []
+  if (current && next) {
+    const a = current.condition
+    const b = next.condition
+    if (a.type === 'threshold' && b.type === 'threshold') {
+      if (a.window_minutes !== b.window_minutes) lines.push(`Judged over ${a.window_minutes} minutes → ${b.window_minutes} minutes`)
+      if (a.reduce !== b.reduce) lines.push(`Taking the ${a.reduce} → the ${b.reduce}`)
+      if (a.threshold !== b.threshold) lines.push(`Threshold ${a.threshold} → ${b.threshold}`)
+    }
+    if (current.severity !== next.severity) lines.push(`Severity ${current.severity ?? 'warning'} → ${next.severity}`)
+    if (current.enabled && next.enabled === false) lines.push('Turned off: it is no longer checked')
+  }
+  const share = (v: number) => `${Math.round(v * 1000) / 10}%`
+  const save = async () => {
+    if (!next) return
+    setSaving(true)
+    try {
+      await api(`/v1/alerts/${row.rule_id}`, {}, { method: 'PUT', body: next })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['/v1/incidents/noise'] }), queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })])
+      toast.success(`${row.rule.name} changed`)
+      onClose()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Change {row.rule.name}</DialogTitle>
+          <DialogDescription>{row.suggestion}</DialogDescription>
+        </DialogHeader>
+        {!current ? (
+          <Loading rows={3} />
+        ) : (
+          <div className="grid gap-3 text-[12.5px]">
+            <ul className="grid gap-1">
+              {lines.map((l) => (
+                <li key={l} className="num">{l}</li>
+              ))}
+            </ul>
+            {replays && (
+              <div className="rounded-md border bg-card px-3 py-2">
+                <span className="text-muted-foreground">Over the last {BACKTEST_DAYS} days, it would have fired:</span>
+                {compare === null ? (
+                  <span className="block py-1 text-faint">Replaying…</span>
+                ) : compare === 'error' ? (
+                  <span className="block py-1 text-faint">Could not replay it over its data.</span>
+                ) : (
+                  <span className="num block py-1">
+                    {compare.before.firings} times, {share(compare.before.firing_share)} of the time → <b>{compare.after.firings} times, {share(compare.after.firing_share)} of the time</b>
+                  </span>
+                )}
+                <span className="text-[11.5px] text-faint">Replayed on its data at the rollups&apos; resolution: close to, not exactly, what the evaluator would have done.</span>
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={!next || saving || !lines.length} onClick={save}>{saving ? 'Saving…' : 'Apply'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

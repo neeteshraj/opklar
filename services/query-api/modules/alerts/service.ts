@@ -11,6 +11,7 @@ import { TraceService } from '../traces/service.ts'
 import { VitalsService } from '../vitals/service.ts'
 import { DeploymentService } from '../deployments/service.ts'
 import { SETTLE_MS } from '../deployments/verdict.ts'
+import { backtest } from './backtest.ts'
 import { ProfileService } from '../profiles/service.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
@@ -187,6 +188,18 @@ export class AlertService extends BaseService<AlertRepository> {
     if (!values.length) return null
     const at = (q: number) => values[Math.min(values.length - 1, Math.floor(q * values.length))]!
     return { p50: at(0.5), p90: at(0.9), p99: at(0.99), max: values.at(-1)! }
+  }
+
+  /** What a threshold rule would have done over the last `days`: how often it would have fired, and for how long. */
+  async backtest(project: string, r: RuleSpec, days: number) {
+    const c = r.condition
+    if (c.type !== 'threshold') throw fail(400, 'only threshold rules can be replayed')
+    const to = Date.now()
+    const from = to - days * 86_400_000
+    // At most about 20,000 buckets a series; the window before `from` too, so the first moments are judged whole.
+    const step = Math.max(60, Math.ceil((to - from) / 1000 / 20_000))
+    const result = await this.series(project, r.query, from - c.window_minutes * MINUTE, to, step)
+    return { days, ...backtest(result.series.map((s) => s.points), c, from, to, result.interval_seconds || step) }
   }
 
   /** One pass over every enabled rule of every project. Only firing, and its end, notify. */
