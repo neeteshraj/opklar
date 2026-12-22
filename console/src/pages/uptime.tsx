@@ -768,10 +768,10 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className={cn(multi ? 'sm:max-w-3xl' : 'sm:max-w-2xl')}>
         <DialogHeader>
           <DialogTitle>{id ? 'Edit uptime check' : 'New uptime check'}</DialogTitle>
-          <DialogDescription>This server requests the address on an interval. A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
+          <DialogDescription>{multi ? 'Each run makes these requests in order; every step must pass.' : 'This server requests the address on an interval.'} A check is down after the failures in a row you choose, and up again on its first pass.</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
           <Field label="Checks">

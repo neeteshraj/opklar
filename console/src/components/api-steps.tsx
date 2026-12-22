@@ -61,12 +61,14 @@ function StepEditor({ step, index, count, taken, onChange, onRemove, onMove }: {
         <span className="num w-5 text-[12px] text-faint">{index + 1}</span>
         <Input value={step.name} onChange={(e) => set({ name: e.target.value })} maxLength={100} aria-label="Step name" className={cn(small, 'w-48')} />
         <Pick value={step.method} options={METHODS.map((m) => [m, m])} onChange={(method) => set({ method })} label="Method" className="w-24" />
-        <Input value={step.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder="https://api.example.com/orders/{{order_id}}" aria-label="URL" className={cn(small, 'num min-w-0 flex-1')} />
-        <span className="flex items-center">
+        <span className="ml-auto flex items-center">
           <Button variant="ghost" size="sm" className="h-8 px-2" disabled={index === 0} onClick={() => onMove(-1)} aria-label="Move up"><ArrowUp className="size-3.5" /></Button>
           <Button variant="ghost" size="sm" className="h-8 px-2" disabled={index === count - 1} onClick={() => onMove(1)} aria-label="Move down"><ArrowDown className="size-3.5" /></Button>
           <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground hover:text-error" disabled={count === 1} onClick={onRemove} aria-label="Remove this step"><Trash2 className="size-3.5" /></Button>
         </span>
+      </div>
+      <div className="pl-7">
+        <Input value={step.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder="https://api.example.com/orders/{{order_id}}" aria-label="URL" className={cn(small, 'num w-full')} />
       </div>
 
       <div className="grid gap-1.5 pl-7">
@@ -99,7 +101,7 @@ function StepEditor({ step, index, count, taken, onChange, onRemove, onMove }: {
           const put = (c: Partial<Assertion>) => set({ assertions: step.assertions.map((x, j) => (j === i ? { ...x, ...c } : x)) })
           return (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <Pick value={a.source} options={SOURCES} onChange={(source) => put({ source, path: source === 'json' || source === 'header' ? (a.path ?? '') : undefined })} label="What" className="w-28" />
+              <Pick value={a.source} options={SOURCES} onChange={(source) => put({ source, path: source === 'json' || source === 'header' ? (a.path ?? '') : undefined })} label="What" className="w-32" />
               {(a.source === 'json' || a.source === 'header') && <Input value={a.path ?? ''} onChange={(e) => put({ path: e.target.value })} placeholder={a.source === 'json' ? 'data.items[0].id' : 'content-type'} aria-label="Path" className={cn(small, 'num w-48')} />}
               <Pick value={a.op} options={OPS} onChange={(op) => put({ op })} label="Test" className="w-28" />
               {a.op !== 'exists' && <Input value={a.value ?? ''} onChange={(e) => put({ value: e.target.value })} aria-label="Value" className={cn(small, 'num min-w-0 flex-1')} />}
@@ -120,7 +122,7 @@ function StepEditor({ step, index, count, taken, onChange, onRemove, onMove }: {
             <div key={i} className="flex flex-wrap items-center gap-2 text-[12px]">
               <Input value={x.name} onChange={(e) => put({ name: e.target.value.replace(/[^\w-]/g, '') })} placeholder="token" aria-label="Name" className={cn(small, 'num w-32')} />
               <span className="text-muted-foreground">from</span>
-              <Pick value={x.from} options={[['json', 'JSON value'], ['header', 'header']]} onChange={(from) => put({ from })} label="From" className="w-28" />
+              <Pick value={x.from} options={[['json', 'JSON value'], ['header', 'header']]} onChange={(from) => put({ from })} label="From" className="w-32" />
               <Input value={x.path} onChange={(e) => put({ path: e.target.value })} placeholder={x.from === 'json' ? 'data.token' : 'location'} aria-label="Path" className={cn(small, 'num min-w-0 flex-1')} />
               <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground hover:text-error" onClick={() => set({ extract: step.extract.filter((_, j) => j !== i) })} aria-label="Remove"><Trash2 className="size-3.5" /></Button>
             </div>
