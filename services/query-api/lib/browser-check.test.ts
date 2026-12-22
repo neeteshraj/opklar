@@ -119,3 +119,9 @@ test('layout shift is measured: content pushed down counts, a steady page does n
   const steady = await browserCheck(browserUrl, spec('/', { wait_for: '#buy' }))
   assert.ok((steady.timings!.cls ?? 0) < 0.05, `cls ${steady.timings!.cls}`)
 })
+
+test('a page cannot reach the cloud metadata address, as the page or as anything it loads', { skip }, async () => {
+  const r = await browserCheck(browserUrl, { ...spec('/'), url: 'http://169.254.169.254/latest/meta-data/' })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /not allowed: 169\.254\.169\.254 is a link-local address/)
+})

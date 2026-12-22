@@ -2,7 +2,7 @@
 // screencast), their input goes to the real page, and each step is written down as a journey action with a
 // selector that finds the same element next time.
 import type { Action } from './browser-check.ts'
-import { Cdp, connect } from './browser-check.ts'
+import { Cdp, connect, guardRequests } from './browser-check.ts'
 
 export const VIEWPORT = { width: 1280, height: 800 }
 /** What a password field's typing is recorded as. */
@@ -96,6 +96,8 @@ export class Recording {
       if (!frame.parentId) r.url = frame.url
     })
     await cdp.send('Page.enable')
+    // The server's browser, shown live: kept off addresses closed to checks, as a check's page is.
+    await guardRequests(cdp)
     await cdp.send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, deviceScaleFactor: 1, mobile: false })
     await cdp.send('Page.bringToFront').catch(() => {})
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height })

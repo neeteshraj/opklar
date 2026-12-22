@@ -155,8 +155,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /**
    * A heartbeat's job calling: "start" notes when a run began, "ok" and "fail" end it. Unknown tokens are
-   * refused; a disabled check is answered but not recorded.
-   * ponytail: a job pinging many times a second writes a result each time; a per-check throttle if that happens.
+   * refused; a disabled check is answered but not recorded, and so is a ping within a second of the last one
+   * (a job in a tight loop, or anyone with the address, cannot flood the results).
    */
   async beat(token: string, kind: 'start' | 'ok' | 'fail', message = '') {
     if (!/^[\w-]{10,64}$/.test(token)) throw fail(404, 'no such heartbeat')
@@ -166,6 +166,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
     if (!check.enabled) return
     const now = Date.now()
     if (kind === 'start') return void (await this.repo.setBeat(check, { started: now }))
+    // Only the ends of runs: a start followed within a second by its end is one quick run, not a flood.
+    if (!(await this.repo.beatAllowed(check, 1000))) return
     const { started } = (await this.repo.beats([check]))[0]!
     // A run's length, when it said it started within its interval and grace.
     const duration = started && now - started <= (check.interval_seconds + (check.grace_seconds ?? 0)) * 1000 ? now - started : 0

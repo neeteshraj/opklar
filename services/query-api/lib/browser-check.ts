@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { blockedHost } from './egress.ts'
 import { statusAccepted } from './probe.ts'
 import { fill } from './template.ts'
 
@@ -65,6 +66,35 @@ export class Cdp {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text)
     return r.result?.value as T
   }
+}
+
+/**
+ * Keeps a page off addresses closed to checks (lib/egress.ts): every request it makes is paused, its host resolved
+ * and checked (once per host), then let through or failed. Chrome resolves names itself, so this is the place.
+ * Returns why requests were stopped, for the check's error.
+ * ponytail: a name that changes its answer between this lookup and Chrome's could slip by; Chrome with
+ * --host-resolver-rules mapping 169.254.0.0/16 away closes that too, if it matters.
+ */
+export async function guardRequests(cdp: Cdp) {
+  const stopped: string[] = []
+  const verdicts = new Map<string, Promise<string | null>>()
+  cdp.on('Fetch.requestPaused', (p) => {
+    const requestId = String(p.requestId)
+    let host = ''
+    try {
+      const u = new URL(String((p.request as { url: string }).url))
+      host = u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'ws:' || u.protocol === 'wss:' ? u.hostname : ''
+    } catch {}
+    if (!host) return void cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})
+    if (!verdicts.has(host)) verdicts.set(host, blockedHost(host))
+    void verdicts.get(host)!.then((why) => {
+      if (!why) return cdp.send('Fetch.continueRequest', { requestId })
+      if (!stopped.includes(why)) stopped.push(why)
+      return cdp.send('Fetch.failRequest', { requestId, errorReason: 'AccessDenied' })
+    }).catch(() => {})
+  })
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
+  return stopped
 }
 
 /** The browser's DevTools WebSocket, from its HTTP endpoint; the host is the one we reached, not what it says. */
@@ -156,11 +186,12 @@ export async function browserCheck(browserUrl: string | undefined, spec: Browser
     const nextLoad = () => new Promise<void>((ok) => waiting.push(ok))
     const loaded = nextLoad()
     await Promise.all([cdp.send('Page.enable'), cdp.send('Network.enable'), cdp.send('Runtime.enable')])
+    const stopped = await guardRequests(cdp)
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     // Largest paint, buffered: read after load.
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__lcp=null;window.__cls=0;try{new PerformanceObserver(l=>{const e=l.getEntries();if(e.length)window.__lcp=e[e.length-1].startTime}).observe({type:"largest-contentful-paint",buffered:true});new PerformanceObserver(l=>{for(const e of l.getEntries())if(!e.hadRecentInput)window.__cls+=e.value}).observe({type:"layout-shift",buffered:true})}catch(e){}' })
     const nav = (await cdp.send('Page.navigate', { url: spec.url })) as { errorText?: string }
-    if (nav.errorText) return result(false, 0, `could not load the page: ${nav.errorText}`)
+    if (nav.errorText) return result(false, 0, stopped[0] ?? `could not load the page: ${nav.errorText}`)
     const remaining = () => deadline - Date.now()
     const timedOut = await Promise.race([loaded.then(() => false), sleep(Math.max(0, remaining())).then(() => true)])
     const timings = async (): Promise<BrowserTimings> => {

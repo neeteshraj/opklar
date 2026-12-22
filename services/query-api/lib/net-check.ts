@@ -2,6 +2,7 @@
 // resolve (dns://name), to the answer expected when one is given.
 import { Socket } from 'node:net'
 import { Resolver } from 'node:dns/promises'
+import { assertTarget, safeLookup } from './egress.ts'
 import type { ProbeResult } from './probe.ts'
 
 export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const
@@ -25,7 +26,13 @@ export function tcpProbe(url: string, timeoutMs: number): Promise<ProbeResult> {
     socket.once('error', (e: NodeJS.ErrnoException) =>
       done(false, e.code === 'ECONNREFUSED' ? `connection refused by ${host}:${port}` : e.code === 'ENOTFOUND' ? `no such host: ${host}` : e.message),
     )
-    socket.connect(Number(port), host)
+    try {
+      assertTarget(host)
+    } catch (err) {
+      return done(false, (err as Error).message)
+    }
+    // Every address the name gives is checked before connecting (lib/egress.ts).
+    socket.connect({ port: Number(port), host, lookup: safeLookup as never })
   })
 }
 

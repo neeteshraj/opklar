@@ -3,6 +3,7 @@
 import { Agent as HttpAgent, request as http } from 'node:http'
 import { Agent as HttpsAgent, request as https } from 'node:https'
 import type { TLSSocket } from 'node:tls'
+import { assertTarget, safeLookup } from './egress.ts'
 
 export type ProbeSpec = {
   url: string
@@ -39,9 +40,15 @@ function hop(url: URL, spec: ProbeSpec, deadline: number): Promise<Hop> {
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now()
     if (remaining <= 0) return reject(new Error(`timed out after ${spec.timeout_ms} ms`))
+    try {
+      assertTarget(url.hostname)
+    } catch (err) {
+      return reject(err)
+    }
     const req = (url.protocol === 'https:' ? https : http)(
       url,
-      { method: spec.method, headers: { 'user-agent': 'oriel-uptime/1', accept: '*/*' }, timeout: remaining, agent: url.protocol === 'https:' ? agents.https : agents.http },
+      // Every address the name gives is checked before connecting (lib/egress.ts).
+      { method: spec.method, headers: { 'user-agent': 'oriel-uptime/1', accept: '*/*' }, timeout: remaining, agent: url.protocol === 'https:' ? agents.https : agents.http, lookup: safeLookup as never },
       (res) => {
         const socket = res.socket as TLSSocket
         const peer = typeof socket.getPeerCertificate === 'function' ? socket.getPeerCertificate() : null

@@ -532,7 +532,7 @@ done
       <>
         <H2 id="checks">Checks</H2>
         <p>
-          Monitor, Uptime checks an address every 30 seconds to every hour: the status (<code>2xx</code>, <code>200-204</code>, lists), text the answer must contain, redirects and a timeout. A check is down after the failures in a row you choose, up again on its first pass, and warns once before its TLS certificate expires. It notifies through the same channels as alerts.
+          Monitor, Uptime checks an address every 30 seconds to every hour: the status (<code>2xx</code>, <code>200-204</code>, lists), text the answer must contain, redirects and a timeout. A check is down after the failures in a row you choose, up again on its first pass, and warns once before its TLS certificate expires. It notifies through the same channels as alerts. Checks of every kind never reach the cloud metadata service or other link-local addresses (169.254.0.0/16, fe80::/10): on a cloud machine, a check there could read its credentials. Private and loopback addresses stay open, for internal services.
         </p>
         <p>
           Give checks tags (a team, an environment, a customer) to find them together: the list filters by tag and by name or address, and the filter is in the address, to share. With a tag chosen, <strong>Pause all</strong> and <strong>Resume all</strong> change every check with it at once, as before a planned move or while a whole environment is down on purpose.

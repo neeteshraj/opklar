@@ -205,6 +205,10 @@ export class UptimeRepository extends BaseRepository {
     const rows = await Promise.all(checks.map((c) => this.redis.hmget(`uptime:beat:${c.project}:${c.id}`, 'at', 'started')))
     return rows.map(([at, started]) => ({ at: Number(at ?? 0), started: Number(started ?? 0) }))
   }
+  /** True for the first call in each `ms` per check: pings faster than that are answered but not recorded. */
+  async beatAllowed(c: Pick<Check, 'project' | 'id'>, ms: number) {
+    return (await this.redis.set(`uptime:beat-gate:${c.project}:${c.id}`, '1', 'PX', ms, 'NX')) === 'OK'
+  }
   setBeat(c: Pick<Check, 'project' | 'id'>, fields: { at?: number; started?: number }) {
     return this.redis.hset(`uptime:beat:${c.project}:${c.id}`, Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])))
   }

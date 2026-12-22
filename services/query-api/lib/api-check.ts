@@ -4,6 +4,7 @@ import { browserCheck, type BrowserResult } from './browser-check.ts'
 import { fill } from './template.ts'
 
 export { fill }
+import { httpRequest } from './http-request.ts'
 import { probe, type ProbeResult, type ProbeSpec, statusAccepted } from './probe.ts'
 import { type DnsOptions, dnsProbe, tcpProbe } from './net-check.ts'
 
@@ -105,14 +106,15 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
       const url = new URL(fill(step.url, vars))
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`not an http(s) URL: ${url.protocol}`)
       const headers = Object.fromEntries(Object.entries(step.headers).map(([k, v]) => [k, fill(v, vars)]))
-      const res = await fetch(url, {
+      const res = await httpRequest(url, {
         method: step.method,
         headers: { 'user-agent': 'oriel-uptime/1', ...headers },
         body: step.method === 'GET' || step.method === 'HEAD' || !step.body ? undefined : fill(step.body, vars),
-        redirect: followRedirects ? 'follow' : 'manual',
-        signal: AbortSignal.timeout(remaining),
+        followRedirects,
+        deadline: Date.now() + remaining,
+        maxBody: MAX_BODY,
       })
-      const raw = step.method === 'HEAD' ? '' : (await res.text()).slice(0, MAX_BODY)
+      const raw = step.method === 'HEAD' ? '' : res.text
       r.status = res.status
       r.duration_ms = Math.round((performance.now() - t0) * 10) / 10
       let json: unknown
@@ -144,15 +146,14 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
       }
       r.ok = true
     } catch (err) {
-      const e = err as Error & { cause?: { code?: string; message?: string } }
+      const e = err as Error & { code?: string }
       r.duration_ms ||= Math.round((performance.now() - t0) * 10) / 10
-      // fetch says only "fetch failed": the cause says why.
       r.error =
         e.name === 'TimeoutError' ? `timed out after ${timeoutMs} ms` :
-        e.cause?.code === 'ENOTFOUND' ? 'no such host' :
-        e.cause?.code === 'ECONNREFUSED' ? 'connection refused' :
-        e.cause?.code?.includes('CERT') ? `TLS: ${e.cause.message}` :
-        e.cause?.message ?? e.message
+        e.code === 'ENOTFOUND' ? 'no such host' :
+        e.code === 'ECONNREFUSED' ? 'connection refused' :
+        e.code?.includes('CERT') || e.code?.startsWith('ERR_TLS') ? `TLS: ${e.message}` :
+        e.message
       r.error = masked(r.error)
       return done(false, `${label}: ${r.error}`)
     }
