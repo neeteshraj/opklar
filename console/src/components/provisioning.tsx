@@ -36,8 +36,10 @@ export function ProvisioningSettings() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [saving, setSaving] = useState(false)
   const list = useId()
+  // Names are kept in lower case: shown as the provider pushed them, where it has.
+  const named = (rows: Row[]) => rows.map((r) => ({ ...r, group: data?.groups.find((g) => g.name.toLowerCase() === r.group)?.name ?? r.group }))
   useEffect(() => {
-    if (data) setRows(rowsOf(data.mappings))
+    if (data) setRows(named(rowsOf(data.mappings)))
   }, [data])
   if (isLoading || !data || !rows) return <Loading rows={5} />
   const edit = data.can_edit
@@ -49,7 +51,7 @@ export function ProvisioningSettings() {
     setSaving(true)
     try {
       const next = await api<View>('/v1/server/provisioning/mappings', {}, { method: 'PUT', body: { mappings: mappingsOf(rows) } })
-      setRows(rowsOf(next.mappings))
+      setRows(named(rowsOf(next.mappings)))
       await queryClient.invalidateQueries({ queryKey: ['/v1/server/provisioning'] })
       toast.success('Group roles saved and applied to everyone in those groups')
     } catch (e) {
@@ -159,8 +161,8 @@ export function ProvisioningSettings() {
         {Object.keys(data.settings_mappings).length > 0 && (
           <div className="grid gap-1 rounded-md border bg-card px-3 py-2 text-[12px] text-muted-foreground">
             <span>From SCIM_GROUPS on the server:</span>
-            {rowsOf(data.settings_mappings).map((r) => (
-              <span key={`${r.group}/${r.project}`} className={r.group in data.mappings ? 'line-through' : undefined}>
+            {named(rowsOf(data.settings_mappings)).map((r) => (
+              <span key={`${r.group}/${r.project}`} className={r.group.toLowerCase() in data.mappings ? 'line-through' : undefined}>
                 {r.group} gets {r.role} in {projectName(r.project)}
               </span>
             ))}
