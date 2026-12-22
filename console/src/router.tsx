@@ -81,7 +81,7 @@ export const alertsRoute = createRoute({
 })
 const slos = createRoute({ getParentRoute: () => root, path: '/slos', component: page(() => import('@/pages/slos'), 'SlosPage') })
 const slo = createRoute({ getParentRoute: () => root, path: '/slos/$id', component: page(() => import('@/pages/slos'), 'SloPage') })
-const incidents = createRoute({ getParentRoute: () => root, path: '/incidents', component: page(() => import('@/pages/incidents'), 'IncidentsPage'), validateSearch: timeSearch })
+const incidents = createRoute({ getParentRoute: () => root, path: '/incidents', component: page(() => import('@/pages/incidents'), 'IncidentsPage'), validateSearch: timeSearch.extend({ view: z.enum(['actions']).optional().catch(undefined), status: z.enum(['open', 'done', 'all']).optional().catch(undefined) }) })
 const incident = createRoute({ getParentRoute: () => root, path: '/incidents/$id', component: page(() => import('@/pages/incidents'), 'IncidentPage') })
 const alert = createRoute({ getParentRoute: () => root, path: '/alerts/$id', component: page(() => import('@/pages/alerts'), 'AlertPage'), validateSearch: timeSearch })
 export const exceptionsRoute = createRoute({

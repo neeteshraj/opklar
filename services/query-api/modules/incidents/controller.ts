@@ -8,6 +8,9 @@ import { IncidentService } from './service.ts'
 const window = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days at a time: alert history is kept 90 days')
 const noteBody = z.strictObject({ text: z.string().trim().min(1).max(4000) })
 const params = z.object({ id: z.string().min(1).max(200) })
+const actionsQuery = z.object({ status: z.enum(['open', 'done', 'all']).default('open') })
+const actionParams = params.extend({ index: z.coerce.number().int().min(0).max(99) })
+const doneBody = z.strictObject({ done: z.boolean() })
 const text = z.string().max(20_000).default('')
 const reviewBody = z.strictObject({
   summary: text,
@@ -23,6 +26,18 @@ export class IncidentController extends BaseController<IncidentService> {
   @Get()
   async list(req: FastifyRequest) {
     return { incidents: await this.service.list(req.project, this.parse(window, req.query)) }
+  }
+
+  /** Action items from every review; registered before /:id so it is not read as an incident id. */
+  @Get('/actions')
+  async actions(req: FastifyRequest) {
+    return { actions: await this.service.actions(req.project, this.parse(actionsQuery, req.query).status) }
+  }
+
+  @Put('/:id/review/actions/:index', { scope: 'alerts:write' })
+  setDone(req: FastifyRequest) {
+    const p = this.parse(actionParams, req.params)
+    return this.service.setActionDone(req.project, p.id, p.index, this.parse(doneBody, req.body).done, req.userEmail || 'an API key')
   }
 
   @Get('/:id')

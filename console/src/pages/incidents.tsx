@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
-import { type Column, DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'
+import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { MetricView } from '@/components/metric-chart'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
@@ -40,6 +40,24 @@ function Status({ i }: { i: Incident }) {
 }
 
 export function IncidentsPage() {
+  const search = useSearch({ from: '/incidents' })
+  const navigate = useNavigate({ from: '/incidents' })
+  const openActions = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status: 'open' }).data?.actions.length ?? 0
+  const views = (
+    <Segmented
+      label="View"
+      value={search.view ?? 'incidents'}
+      onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'actions' ? 'actions' : undefined }) })}
+      options={[
+        { value: 'incidents', label: 'Incidents' },
+        { value: 'actions', label: `Action items${openActions ? ` · ${openActions} open` : ''}` },
+      ]}
+    />
+  )
+  return search.view === 'actions' ? <ActionItems views={views} /> : <IncidentList views={views} />
+}
+
+function IncidentList({ views }: { views: React.ReactNode }) {
   const range = useTimeRange('7d', '90d')
   const navigate = useNavigate()
   const { data, error, isLoading } = useApi<{ incidents: Incident[] }>('/v1/incidents', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
@@ -69,7 +87,8 @@ export function IncidentsPage() {
         <TimeRangePicker fallback="7d" max="90d" />
       </PageBar>
       <div className="grid gap-4 p-4">
-        <div className="flex items-center gap-3 text-[12px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+          {views}
           {open > 0 && <span className="rounded-full bg-error/12 px-2.5 py-0.5 font-medium text-error">{open} still firing</span>}
           <span>Each time an alert rule starts firing until it resolves, with everything that happened around it.</span>
         </div>
@@ -301,6 +320,81 @@ export function IncidentPage() {
           )}
         </Panel>
         <ReviewPanel id={id} editable={canWrite} />
+      </div>
+    </>
+  )
+}
+
+type ActionItem = { text: string; owner: string; done: boolean; index: number; incident: string; started: string; rule: { name: string; severity: string } | null }
+
+/** Action items from every review, open ones first: what the team said it would do, and whether it has. */
+function ActionItems({ views }: { views: React.ReactNode }) {
+  const search = useSearch({ from: '/incidents' })
+  const navigate = useNavigate({ from: '/incidents' })
+  const status = search.status ?? 'open'
+  const { data, error, isLoading } = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status })
+  const canWrite = useCan('alerts:write')
+  const queryClient = useQueryClient()
+  const toggle = async (a: ActionItem, done: boolean) => {
+    try {
+      await api(`/v1/incidents/${encodeURIComponent(a.incident)}/review/actions/${a.index}`, {}, { method: 'PUT', body: { done } })
+      await queryClient.invalidateQueries({ queryKey: ['/v1/incidents/actions'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+  const columns: Column<ActionItem>[] = [
+    { key: 'done', header: '', cell: (a) => <Checkbox checked={a.done} disabled={!canWrite} onCheckedChange={(v) => toggle(a, v === true)} aria-label={a.done ? 'Open it again' : 'Mark done'} />, width: '44px' },
+    { key: 'text', header: 'Action', cell: (a) => <span className={cn(a.done && 'text-muted-foreground line-through')}>{a.text}</span> },
+    { key: 'owner', header: 'Owner', cell: (a) => (a.owner ? a.owner : <span className="text-faint">Nobody yet</span>), sort: (a) => a.owner, width: '200px' },
+    {
+      key: 'incident',
+      header: 'From',
+      cell: (a) => (
+        <Link to="/incidents/$id" params={{ id: a.incident }} className="grid hover:underline">
+          <span>{a.rule?.name ?? 'A deleted rule'}</span>
+          <span className="text-[11.5px] text-faint">{clock(a.started)}</span>
+        </Link>
+      ),
+      sort: (a) => a.started,
+      width: '260px',
+    },
+  ]
+  return (
+    <>
+      <PageBar title="Incidents" />
+      <div className="grid gap-4 p-4">
+        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+          {views}
+          <Segmented
+            label="Status"
+            value={status}
+            onChange={(v) => navigate({ search: (s) => ({ ...s, status: v === 'open' ? undefined : v }) })}
+            options={[
+              { value: 'open', label: 'Open' },
+              { value: 'done', label: 'Done' },
+              { value: 'all', label: 'All' },
+            ]}
+          />
+          <span>From the reviews of every incident.</span>
+        </div>
+        <ErrorBox error={error} />
+        <Panel bodyClassName="p-0">
+          {isLoading ? (
+            <Loading rows={5} />
+          ) : (
+            <DataTable
+              rows={data?.actions ?? []}
+              columns={columns}
+              rowKey={(a) => `${a.incident}/${a.index}`}
+              empty={
+                <Empty icon={<AlertTriangle className="size-5" />} title={status === 'open' ? 'Nothing left to do' : 'No action items'}>
+                  Action items come from incident reviews: open an incident and write its review.
+                </Empty>
+              }
+            />
+          )}
+        </Panel>
       </div>
     </>
   )

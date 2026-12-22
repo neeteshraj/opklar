@@ -113,4 +113,35 @@ export class IncidentService extends BaseService<IncidentRepository> {
     await this.repo.saveReview(project, id, author, JSON.stringify(review))
     return this.review(project, id)
   }
+
+  /**
+   * Action items from every review: what is still to do (or all), each with its incident. Open ones first, then
+   * by the incident, newest first.
+   */
+  async actions(project: string, status: 'open' | 'done' | 'all') {
+    const [reviews, rules] = await Promise.all([this.repo.allReviews(project), this.alerts.list(project)])
+    const names = new Map(rules.map((r) => [r.id, { name: r.name, severity: r.severity ?? 'warning' }]))
+    const items = reviews.flatMap((r) => {
+      const [rule, started] = [r.incident.slice(0, r.incident.lastIndexOf('~')), Number(r.incident.slice(r.incident.lastIndexOf('~') + 1))]
+      const review = JSON.parse(r.body) as Review
+      return review.actions.map((a, index) => ({ ...a, index, incident: r.incident, rule: names.get(rule) ?? null, started: new Date(started).toISOString() }))
+    })
+    return items
+      .filter((a) => status === 'all' || (status === 'done') === a.done)
+      .sort((a, b) => Number(a.done) - Number(b.done) || Date.parse(b.started) - Date.parse(a.started) || a.index - b.index)
+  }
+
+  /** Ticks an action item done, or opens it again, from the list: a new save of its review. */
+  async setActionDone(project: string, id: string, index: number, done: boolean, author: string) {
+    const saved = await this.repo.review(project, id)
+    if (!saved) throw fail(404, 'this incident has no saved review')
+    const review = JSON.parse(saved.body) as Review
+    const item = review.actions[index]
+    if (!item) throw fail(404, 'no such action item')
+    if (item.done !== done) {
+      item.done = done
+      await this.repo.saveReview(project, id, author, JSON.stringify(review))
+    }
+    return { ...item, index }
+  }
 }

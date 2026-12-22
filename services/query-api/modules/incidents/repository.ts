@@ -51,6 +51,15 @@ export class IncidentRepository extends BaseRepository {
     return row ?? null
   }
 
+  /** Every review in the project, its latest save: for action items across incidents. */
+  allReviews(project: string) {
+    return this.rows<{ incident: string; updated_at: string; author: string; body: string }>(
+      `SELECT incident, formatDateTime(updated_at, '%FT%T.%fZ', 'UTC') AS updated_at, author_email AS author, body FROM incident_reviews FINAL
+       WHERE project_id = {project:String} ORDER BY updated_at DESC LIMIT 2000`,
+      { project },
+    )
+  }
+
   saveReview(project: string, incident: string, author: string, body: string) {
     return this.insert('incident_reviews', [{ project_id: project, incident, updated_at: chTime(Date.now()), author_email: author, body }])
   }
