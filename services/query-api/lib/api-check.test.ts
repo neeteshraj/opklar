@@ -78,3 +78,11 @@ test('failures name the step and the reason; later steps do not run', async () =
   const ftp = await runSteps([step({ name: 'Odd', url: 'ftp://example.com/' })], 2000)
   assert.equal(ftp.error, 'step 1 (Odd): not an http(s) URL: ftp:')
 })
+
+test('secrets: used as {{secret.name}}, and their values masked in what is reported', async () => {
+  const ok = await runSteps([step({ name: 'Read', url: `${base}/orders/9`, headers: { authorization: 'Bearer {{secret.api_token}}' } })], 5000, true, { 'secret.api_token': 'tok-42' })
+  assert.equal(ok.ok, true)
+  // The token lands in the failure reason (a body that echoes it): reported masked.
+  const leak = await runSteps([step({ name: 'Log in', method: 'POST', url: `${base}/login`, assertions: [{ source: 'json', path: 'data.token', op: 'equals', value: 'other' }] })], 5000, true, { 'secret.t': 'tok-42' })
+  assert.equal(leak.error, 'step 1 (Log in): json data.token is ••••••, expected other')
+})

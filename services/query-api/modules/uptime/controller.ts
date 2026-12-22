@@ -50,7 +50,7 @@ export class UptimeController extends BaseController<UptimeService> {
   // Probing an address the person chose is a change-level power: it reaches whatever this server can.
   @Post('/try', { scope: 'alerts:write' })
   tryOut(req: FastifyRequest) {
-    return this.service.tryOut(this.parse(checkSchema, req.body))
+    return this.service.tryOut(req.project, this.parse(checkSchema, req.body))
   }
 
   @Put('/:id', { scope: 'alerts:write' })

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export type Assertion = { source: 'status' | 'body' | 'json' | 'header' | 'duration_ms'; path?: string; op: 'equals' | 'not_equals' | 'contains' | 'exists' | 'less_than' | 'greater_than' | 'matches'; value?: string }
@@ -139,6 +140,7 @@ function StepEditor({ step, index, count, taken, onChange, onRemove, onMove }: {
 
 /** Every step, in order; each sees the values the steps before it take. */
 export function StepsEditor({ steps, onChange }: { steps: Step[]; onChange: (steps: Step[]) => void }) {
+  const secrets = useApi<{ secrets: { name: string }[] }>('/v1/secrets').data?.secrets ?? []
   return (
     <div className="grid gap-2">
       {steps.map((s, i) => (
@@ -162,7 +164,10 @@ export function StepsEditor({ steps, onChange }: { steps: Step[]; onChange: (ste
       <Button variant="outline" size="sm" className="h-7 w-fit gap-1.5 text-[12px]" disabled={steps.length >= 10} onClick={() => onChange([...steps, newStep(steps.length + 1)])}>
         <Plus className="size-3.5" /> Add a step
       </Button>
-      <p className="text-[11.5px] text-faint">{'{{name}}'} puts in a value an earlier step took; {'{{$uuid}}'} and {'{{$timestamp}}'} are made fresh each run. Every step must pass for the check to be up.</p>
+      <p className="text-[11.5px] text-faint">
+        {'{{name}}'} puts in a value an earlier step took; {'{{$uuid}}'} and {'{{$timestamp}}'} are made fresh each run; {'{{secret.name}}'} puts in a secret
+        {secrets.length ? ` (${secrets.map((s) => s.name).join(', ')})` : ''}, set under Settings, Secrets. Every step must pass for the check to be up.
+      </p>
     </div>
   )
 }

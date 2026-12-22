@@ -3,6 +3,7 @@ import { fail } from '../../lib/http.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
+import { secretNames, SecretService } from '../secrets/service.ts'
 import { log } from '../../../shared/runtime.ts'
 import { Service } from '../../../shared/di.ts'
 import { Notifier } from '../alerts/notifier.ts'
@@ -24,15 +25,22 @@ export type ReportedResult = { check_id: string; at: string; ok: boolean; status
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
-@Service(UptimeRepository, Notifier, StatusRepository)
+@Service(UptimeRepository, Notifier, StatusRepository, SecretService)
 export class UptimeService extends BaseService<UptimeRepository> {
   private readonly notifier: Notifier
   private readonly status: StatusRepository
+  private readonly secrets: SecretService
 
-  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository) {
+  constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService) {
     super(repo)
     this.notifier = notifier
     this.status = status
+    this.secrets = secrets
+  }
+
+  /** The secrets a check's steps use ({{secret.name}}), opened: only those, for its project. */
+  private secretsFor(project: string, spec: { steps?: unknown[] }) {
+    return spec.steps?.length ? this.secrets.values(project, secretNames(JSON.stringify(spec.steps))) : Promise.resolve({})
   }
 
   // ---------- running ----------
@@ -64,7 +72,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
   /** Probes checks from this server, then settles the results like any location's. */
   private async runAll(checks: Check[]) {
     const at = Date.now()
-    const results = await Promise.all(checks.map((c) => runCheck(c)))
+    const results = await Promise.all(checks.map(async (c) => runCheck(c, await this.secretsFor(c.project, c))))
     await this.settle(checks.map((check, i) => ({ check, result: results[i]!, at, location: SERVER })))
     return results
   }
@@ -118,11 +126,25 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /** What an agent at a location should probe: only what a probe needs, never channels or names. */
   async agentChecks(project: string, location: string, version = '') {
-    // Agents before version 2 would probe a step check's URL alone, and report the wrong thing: they are not sent them.
-    const steps = (Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1) >= 2
-    return (await this.repo.list(project))
-      .filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && (steps || !c.steps?.length))
-      .map((c) => ({ id: c.id, url: c.url, method: c.method, interval_seconds: c.interval_seconds, timeout_ms: c.timeout_ms, expect_status: c.expect_status, body_contains: c.body_contains, follow_redirects: c.follow_redirects, steps: c.steps ?? [] }))
+    // Agents before version 2 would probe a step check's URL alone, and before 3 would send {{secret.name}} as it
+    // is: they are not sent the checks they cannot run. A version-3 agent gets the secrets its checks use, no others.
+    const v = Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
+    const usable = (c: Check) => !c.steps?.length || (v >= 2 && (v >= 3 || !secretNames(JSON.stringify(c.steps)).length))
+    const checks = (await this.repo.list(project)).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(location) && usable(c))
+    return Promise.all(
+      checks.map(async (c) => ({
+        id: c.id,
+        url: c.url,
+        method: c.method,
+        interval_seconds: c.interval_seconds,
+        timeout_ms: c.timeout_ms,
+        expect_status: c.expect_status,
+        body_contains: c.body_contains,
+        follow_redirects: c.follow_redirects,
+        steps: c.steps ?? [],
+        ...(v >= 3 ? { secrets: await this.secretsFor(project, c) } : {}),
+      })),
+    )
   }
 
   /** An agent's results: kept only for checks of its project that list its location. */
@@ -253,7 +275,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
   }
 
   /** Tries a check that is not saved yet: nothing is recorded or sent. */
-  tryOut(spec: CheckSpec) {
-    return runCheck(spec)
+  async tryOut(project: string, spec: CheckSpec) {
+    return runCheck(spec, await this.secretsFor(project, spec))
   }
 }

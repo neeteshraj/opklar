@@ -6,8 +6,8 @@ import { log } from '../shared/logger.ts'
 import type { ProbeSpec } from '../query-api/lib/probe.ts'
 import { runCheck, type Step } from '../query-api/lib/api-check.ts'
 
-// 2: runs multi-step API checks; Oriel sends those only to agents that say so.
-const VERSION = 'oriel-probe/2'
+// 2: runs multi-step API checks; 3: with the secrets they use. Oriel sends each only to agents that say so.
+const VERSION = 'oriel-probe/3'
 const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
 const token = process.env.ORIEL_PROBE_TOKEN ?? ''
 if (!base || !token) {
@@ -15,7 +15,7 @@ if (!base || !token) {
   process.exit(1)
 }
 
-type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[] }
+type Check = ProbeSpec & { id: string; interval_seconds: number; steps?: Step[]; secrets?: Record<string, string> }
 type Result = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 
 const headers = { 'x-probe-token': token, 'x-probe-version': VERSION, 'content-type': 'application/json' }
@@ -52,7 +52,7 @@ function tick() {
     next.set(c.id, now + c.interval_seconds * 1000)
     inFlight++
     const at = new Date().toISOString()
-    void runCheck(c)
+    void runCheck(c, c.secrets)
       .then((r) => pending.push({ check_id: c.id, at, ...r }))
       .finally(() => inFlight--)
   }

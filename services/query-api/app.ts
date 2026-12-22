@@ -26,6 +26,8 @@ import { ScimController } from './modules/scim/controller.ts'
 import { ProvisioningController } from './modules/scim/admin-controller.ts'
 import { IncidentController } from './modules/incidents/controller.ts'
 import { ReportController } from './modules/reports/controller.ts'
+import { SecretController } from './modules/secrets/controller.ts'
+import { SECRETS_KEY } from './modules/secrets/service.ts'
 import { ReportService } from './modules/reports/service.ts'
 import { ERROR_SCHEMA, ScimError, ScimService } from './modules/scim/service.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
@@ -89,6 +91,7 @@ const CONTROLLERS = [
   ProvisioningController,
   IncidentController,
   ReportController,
+  SecretController,
 ]
 
 declare module 'fastify' {
@@ -117,6 +120,8 @@ export type AppConfig = {
   corsOrigin?: string
   /** How often alert rules are evaluated. */
   alertEvalSeconds: number
+  /** SECRETS_KEY: what check secrets are sealed with; null turns secrets off. */
+  secretsKey: Buffer | null
   notifier: NotifierConfig
   auth: AuthConfig
 }
@@ -206,7 +211,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   })
   app.addHook('onClose', async () => auditor.close())
 
-  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth)
+  const container = new Container().provide(DB, clickhouse).provide(REDIS, redis).provide(NOTIFIER_CONFIG, config.notifier).provide(AUTH_CONFIG, config.auth).provide(SECRETS_KEY, config.secretsKey)
   const auth = container.get(AuthService)
   // Sign-up and sign-in come before any key or session; their changes must still come from the console.
   await app.register(async (open) => {

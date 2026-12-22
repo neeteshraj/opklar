@@ -82,10 +82,13 @@ export function check(actual: unknown, a: Assertion): string | null {
 }
 
 /** Runs the steps in order within one deadline. Never throws: a failure is a result with the step and reason. */
-export async function runSteps(steps: Step[], timeoutMs: number, followRedirects = true): Promise<ApiCheckResult> {
+export async function runSteps(steps: Step[], timeoutMs: number, followRedirects = true, secrets: Record<string, string> = {}): Promise<ApiCheckResult> {
   const start = performance.now()
   const deadline = Date.now() + timeoutMs
-  const vars: Record<string, string> = {}
+  // Secrets are there from the start, as secret.<name>; their values never appear in what is reported.
+  const vars: Record<string, string> = { ...secrets }
+  const hidden = Object.values(secrets).filter((v) => v.length >= 4)
+  const masked = (text: string) => hidden.reduce((t, v) => t.split(v).join('••••••'), text)
   const results: StepResult[] = []
   const done = (ok: boolean, error: string): ApiCheckResult => ({
     ok,
@@ -154,6 +157,7 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
         e.cause?.code === 'ECONNREFUSED' ? 'connection refused' :
         e.cause?.code?.includes('CERT') ? `TLS: ${e.cause.message}` :
         e.cause?.message ?? e.message
+      r.error = masked(r.error)
       return done(false, `${label}: ${r.error}`)
     }
   }
@@ -161,6 +165,6 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
 }
 
 /** A check as uptime runs it: its steps when it has some, else the single request to its URL. */
-export function runCheck(spec: ProbeSpec & { steps?: Step[] }): Promise<ProbeResult & { steps?: StepResult[] }> {
-  return spec.steps?.length ? runSteps(spec.steps, spec.timeout_ms, spec.follow_redirects) : probe(spec)
+export function runCheck(spec: ProbeSpec & { steps?: Step[] }, secrets: Record<string, string> = {}): Promise<ProbeResult & { steps?: StepResult[] }> {
+  return spec.steps?.length ? runSteps(spec.steps, spec.timeout_ms, spec.follow_redirects, secrets) : probe(spec)
 }

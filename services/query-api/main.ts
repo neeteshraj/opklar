@@ -1,4 +1,5 @@
 import { env, log, onShutdown } from '../shared/runtime.ts'
+import { secretsKey } from './lib/seal.ts'
 import { parseScimGroups } from './modules/scim/groups.ts'
 import { createClient } from '@clickhouse/client'
 import { Redis } from 'ioredis'
@@ -21,6 +22,7 @@ const app = await createApp({
     trustProxy: process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY || false,
     corsOrigin: process.env.CORS_ORIGIN || undefined,
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
+    secretsKey: secretsKey(process.env.SECRETS_KEY),
     notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },
     auth: {
       signup: (['open', 'first', 'closed'] as const).find((m) => m === process.env.SIGNUP) ?? 'first',

@@ -124,3 +124,10 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 - name: SCIM_GROUPS
   value: {{ .Values.scim.groups | quote }}
 {{- end -}}
+
+
+{{/* Check secrets, for the query API only: the key stays in the Secret. */}}
+{{- define "oriel.secretsEnv" -}}
+- name: SECRETS_KEY
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: SECRETS_KEY, optional: true } }
+{{- end -}}

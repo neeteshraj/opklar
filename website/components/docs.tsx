@@ -538,6 +538,9 @@ done
         <p>
           A check can be a sequence of requests instead (<strong>API steps</strong> in its editor): any method, headers and body, each step with the statuses it accepts and assertions on what comes back (a JSON value at a path such as <code>data.items[0].id</code>, a header, the body, how long it took). A step can take values for later ones, from its JSON or a header, used as <code>{'{{name}}'}</code> in URLs, headers and bodies; <code>{'{{$uuid}}'}</code> and <code>{'{{$timestamp}}'}</code> are fresh each run. Every step must pass for the check to be up, and a failure names the step and why. People who cannot change checks see that headers and bodies are sent, not what is in them. Probe agents run API steps from version 2.
         </p>
+        <p>
+          Keep API keys and passwords as <strong>secrets</strong> (Settings, Secrets) and use them as <code>{'{{secret.name}}'}</code>. A secret is sealed (AES-256-GCM) with the server&apos;s <code>SECRETS_KEY</code>, bound to its project and name, and never shown again; a check gets only the secrets it uses, and their values are masked out of anything it reports. Probe agents get them from version 3. Set <code>SECRETS_KEY</code> to 32 random bytes (<code>openssl rand -base64 32</code>) and keep it unchanged: secrets sealed with one key cannot be opened with another.
+        </p>
         <H2 id="locations">From more than one place</H2>
         <p>
           Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:

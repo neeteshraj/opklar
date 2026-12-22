@@ -57,6 +57,11 @@ saml:
   trustMfa: false
   only: false
 
+# The key uptime check secrets are sealed with: 32 bytes, e.g. from openssl rand -base64 32. Kept in the Secret
+# (key SECRETS_KEY). Empty: secrets are off. Keep it safe and unchanged: secrets sealed with it cannot be opened
+# with another.
+secretsKey: ""
+
 # SCIM 2.0 provisioning: the identity provider creates, deactivates and removes accounts. Its base URL is
 # https://<your host>/v1/scim/v2, authenticated with this bearer token (a long random string, e.g. openssl rand -hex 32).
 scim:

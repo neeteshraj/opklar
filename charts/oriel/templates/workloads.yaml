@@ -70,6 +70,7 @@ spec:
             {{- if and (eq $name "query-api") $root.Values.oidc.issuer }}{{ include "oriel.oidcEnv" $root | nindent 12 }}{{ end }}
             {{- if and (eq $name "query-api") $root.Values.saml.entryPoint }}{{ include "oriel.samlEnv" $root | nindent 12 }}{{ end }}
             {{- if and (eq $name "query-api") $root.Values.scim.enabled }}{{ include "oriel.scimEnv" $root | nindent 12 }}{{ end }}
+            {{- if eq $name "query-api" }}{{ include "oriel.secretsEnv" $root | nindent 12 }}{{ end }}
           {{- with $c.ports }}
           ports:
             {{- range . }}

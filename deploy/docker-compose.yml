@@ -137,6 +137,7 @@ services:
       SAML_DEFAULT_ROLE: ${SAML_DEFAULT_ROLE:-viewer}
       SAML_TRUST_MFA: ${SAML_TRUST_MFA:-false}
       SAML_ONLY: ${SAML_ONLY:-false}
+      SECRETS_KEY: ${SECRETS_KEY:-}
       # SCIM provisioning: see .env.example.
       SCIM_TOKEN: ${SCIM_TOKEN:-}
       SCIM_DEFAULT_PROJECT: ${SCIM_DEFAULT_PROJECT:-}
