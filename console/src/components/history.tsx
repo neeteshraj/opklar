@@ -25,8 +25,9 @@ export function ChangeList({ kind, id, limit = 20, showName = true }: { kind?: s
   if (!changes.length) return <p className="text-[12.5px] text-muted-foreground">No changes recorded yet. Every save is, from now on.</p>
   return (
     <div className="grid gap-0 text-[12.5px]">
-      {changes.map((c) => (
-        <ChangeRow key={`${c.at}-${c.item_id}`} c={c} showName={showName} />
+      {changes.map((c, i) => (
+        // Each item's newest change (the list starts at the newest) is what it is now: nothing to restore.
+        <ChangeRow key={`${c.at}-${c.item_id}`} c={c} showName={showName} current={c.action !== 'deleted' && changes.findIndex((x) => x.item_id === c.item_id) === i} />
       ))}
       {next && (
         <div className="pt-2">
@@ -39,7 +40,7 @@ export function ChangeList({ kind, id, limit = 20, showName = true }: { kind?: s
   )
 }
 
-function ChangeRow({ c, showName }: { c: Change; showName: boolean }) {
+function ChangeRow({ c, showName, current }: { c: Change; showName: boolean; current: boolean }) {
   const fields = c.action === 'changed' ? fieldChanges(c.before, c.after) : []
   return (
     <div className="grid gap-1 border-b py-2.5 last:border-b-0">
@@ -49,7 +50,7 @@ function ChangeRow({ c, showName }: { c: Change; showName: boolean }) {
           {c.action} {showName ? <>the {KIND_LABEL[c.kind] ?? c.kind} <span className="text-foreground">{c.name}</span></> : 'it'}
         </span>
         <span className="num ml-auto text-faint" title={clock(c.at)}>{ago(c.at)}</span>
-        <Restore c={c} />
+        {current ? <span className="px-2 text-[11.5px] text-faint">current version</span> : <Restore c={c} />}
       </div>
       {fields.length > 0 && (
         <ul className="grid gap-0.5 pl-3">
