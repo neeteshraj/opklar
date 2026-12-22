@@ -281,7 +281,7 @@ export const SOURCES: Source[] = [
     steps: (t) => [
       {
         title: 'Add the script to your pages',
-        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, add data-mask-text="true" to mask all text as well. The key is an ingest key: it can only send.',
+        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, add data-mask-text="true" to mask all text as well. To hide parts of a page without changing its markup, give CSS selectors: data-mask=".address, .phone" masks their text, data-block=".chat" leaves them out. Console warnings and errors are recorded too, unless all text is masked; data-console="false" turns that off, "all" records every line. The key is an ingest key: it can only send.',
         code: `<script src="${t.consoleUrl}/oriel-replay.js"
         data-key="${t.key}"
         data-endpoint="${t.url}" defer></script>`,

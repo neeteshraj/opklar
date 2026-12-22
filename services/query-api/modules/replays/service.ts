@@ -35,7 +35,9 @@ export class ReplayService extends BaseService<ReplayRepository> {
       if (total > MAX_SESSION_BYTES) break
       chunks.push({ chunk: Number(r.chunk), started_at: r.started_at, payload: r.payload })
     }
-    return { session_id: id, chunks, truncated: chunks.length < rows.length }
+    // Named by the latest sign-in, as in the list.
+    const user = rows.findLast((r) => r.user_id)?.user_id ?? ''
+    return { session_id: id, user_id: user, anonymous_id: rows[0]!.anonymous_id, user_agent: rows[0]!.user_agent, started_at: rows[0]!.started_at, ended_at: rows.at(-1)!.ended_at, chunks, truncated: chunks.length < rows.length }
   }
 
   async frustration(project: string, w: Window) {

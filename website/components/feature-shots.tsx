@@ -378,11 +378,12 @@ export function StreamShot() {
 }
 
 export function ReplayShot() {
-  const requests: [string, string, string, string][] = [['0:12', '200', 'GET', '/api/cart'], ['0:19', '500', 'POST', '/api/pay'], ['0:21', '200', 'GET', '/api/cart']]
+  const crumbs: [string, string, string, string][] = [['0:00', 'Opened', '/checkout', ''], ['0:12', 'Clicked', '“Refresh cart”', ''], ['0:18', 'Clicked', '“Pay”', ''], ['0:19', 'POST 500', '/api/pay', 'bad'], ['0:19', 'Error', 'payment failed', 'bad']]
   return (
     <Frame crumb={['Product', 'Replays', 's_e9f1…']} right={<Pill tone="err">1 error</Pill>}>
       <div className="fs-replay">
         <div className="rp-stage">
+          <div className="rp-bar"><span className="num">shop.example.com/checkout</span><span className="good">Form fields masked</span></div>
           <div className="rp-page">
             <b>Checkout</b>
             <span>Card number <em>••••••••••••••••</em></span>
@@ -393,12 +394,12 @@ export function ReplayShot() {
           <div className="rp-cursor" />
         </div>
         <div className="rp-side">
-          {requests.map(([t, s, m, u]) => (
-            <div key={t}>
+          <div className="rp-tabs"><b>Breadcrumbs</b><span>Console</span><span>Network</span><span>Errors</span></div>
+          {crumbs.map(([t, what, detail, tone]) => (
+            <div key={t + what}>
               <span className="num dim">{t}</span>
-              <span className={`num ${s === '500' ? 'bad' : 'good'}`}>{s}</span>
-              <span className="num">{m} {u}</span>
-              <span className="rp-trace">Trace</span>
+              <span><span className={tone}>{what}</span> <span className="dim">{detail}</span></span>
+              {what === 'POST 500' && <span className="rp-trace">Trace</span>}
             </div>
           ))}
         </div>

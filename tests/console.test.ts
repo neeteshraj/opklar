@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
 import { INGEST_URL, QUERY_URL } from './env.ts'
 
 const BASE = `${QUERY_URL}/console`
@@ -40,6 +41,36 @@ async function seed(run: string) {
     await sleep(200)
   }
   throw new Error('seed events were not stored')
+}
+
+/** A short recorded visit: one page, a click, a console line and a failed request. Returns its session id. */
+async function sendReplay(run: string) {
+  const id = `s_${run}`.replace(/[^a-zA-Z0-9_-]/g, '')
+  const at = Date.now() - 60_000
+  const text = (n: number, textContent: string) => ({ type: 3, id: n, textContent })
+  const element = (n: number, tagName: string, childNodes: object[]) => ({ type: 2, id: n, tagName, attributes: {}, childNodes })
+  const page = { type: 0, id: 1, childNodes: [element(2, 'html', [element(3, 'head', []), element(4, 'body', [element(5, 'h1', [text(6, 'Checkout')])])])] }
+  const note = (dt: number, tag: string, payload: object) => ({ type: 5, timestamp: at + dt, data: { tag, payload } })
+  const body = {
+    session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [],
+    errors: [{ at: at + 3000, message: 'payment failed' }],
+    requests: [{ at: at + 2000, method: 'POST', url: 'https://shop.test/api/pay', status: 502, duration_ms: 120 }],
+    events: [
+      { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
+      { type: 2, timestamp: at + 1, data: { node: page, initialOffset: { top: 0, left: 0 } } },
+      note(2, 'oriel.privacy', { text: 'all', mask: '', block: '', console: 'errors' }),
+      note(1500, 'oriel.click', { target: 'button#pay', text: '' }),
+      note(2500, 'oriel.console', { level: 'warn', message: 'retrying' }),
+      note(5000, 'oriel.page', { href: 'https://shop.test/cart' }),
+    ],
+  }
+  const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': keys.ingest }, body: gzipSync(JSON.stringify(body)) })
+  assert.ok(res.ok, `the recording was refused: ${res.status}`)
+  for (let i = 0; i < 50; i++) {
+    if ((await fetch(`${QUERY_URL}/v1/replays/${id}`, { headers: { 'x-api-key': keys.query } })).ok) return id
+    await sleep(200)
+  }
+  throw new Error('the recording was not stored')
 }
 
 /** A two-span trace across two services, sent as OTLP/JSON. Returns its id. */
@@ -171,6 +202,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     // Real data for this account: sent with its own ingest key.
     await seed(run)
     const traceId = await sendTrace(run)
+    const replayId = await sendReplay(run)
 
     // TanStack Router writes arrays in the URL as JSON.
     const list = (...items: string[]) => encodeURIComponent(JSON.stringify(items))
@@ -238,6 +270,8 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h`, 'ol[aria-label="Funnel steps"]'],
       [`/retention?start=view_${run}&unit=day`, 'table tbody tr'],
       [`/live?event=view_${run}`, 'button[aria-expanded]'],
+      ['/replays', 'table tbody tr'],
+      [`/replays/${replayId}?at=${encodeURIComponent(new Date(Date.now() - 57_000).toISOString())}`, '.replayer-wrapper iframe'],
       ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {
@@ -254,6 +288,10 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
         writeFileSync(`${process.env.SHOTS}/${path.replace(/[^a-z0-9]+/gi, '_').slice(0, 60)}.png`, Buffer.from(data, 'base64'))
       }
     }
+
+    // The recording says what it hides, and lists what happened in it.
+    await send('Page.navigate', { url: `${BASE}/replays/${replayId}` })
+    await until(`document.body.textContent.includes('All text masked') && document.body.textContent.includes('/api/pay')`, 'the replay, its masking and its requests')
 
     // Numbers on screen match the data: 40 viewed, 10 bought; the trace has two spans, one failed.
     await send('Page.navigate', { url: `${BASE}/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h` })

@@ -49,8 +49,8 @@ export class ReplayRepository extends BaseRepository {
 
   /** One session's chunks in order, as stored (base64 gzipped JSON), up to a total size. */
   chunks(project: string, session: string) {
-    return this.rows<{ chunk: number; started_at: string; bytes: number; payload: string }>(
-      `SELECT chunk, ${ISO('started_at')} AS started_at, bytes, payload FROM replay_chunks FINAL
+    return this.rows<{ chunk: number; started_at: string; ended_at: string; user_id: string; anonymous_id: string; user_agent: string; bytes: number; payload: string }>(
+      `SELECT chunk, ${ISO('started_at')} AS started_at, ${ISO('ended_at')} AS ended_at, user_id, anonymous_id, user_agent, bytes, payload FROM replay_chunks FINAL
        WHERE project_id = {project:String} AND session_id = {session:String} ORDER BY chunk LIMIT 2000`,
       { project, session },
     )

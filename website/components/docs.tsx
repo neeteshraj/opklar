@@ -266,9 +266,18 @@ service:
             Nothing inside an element with <code>class=&quot;oriel-block&quot;</code> is recorded, and text inside <code>oriel-mask</code> is masked.
           </li>
           <li>
-            <code>data-mask-text=&quot;true&quot;</code> masks all text on the page, for pages that show health or other personal data.
+            <code>data-mask</code> and <code>data-block</code> on the script tag do the same by CSS selector, with no change to your markup: <code>data-mask=&quot;.address, .phone&quot;</code>. If a selector is not valid, nothing is recorded.
+          </li>
+          <li>
+            <code>data-mask-text=&quot;true&quot;</code> masks all text on the page, for pages that show health or other personal data. Tooltips, image descriptions and labels are masked with it.
+          </li>
+          <li>
+            Console warnings and errors are recorded, unless all text is masked. <code>data-console</code> changes that: <code>all</code>, <code>errors</code> or <code>false</code>.
           </li>
         </ul>
+        <p>
+          Not masked: page and request addresses, the messages of uncaught errors, images, and custom <code>data-</code> attributes. Keep personal data out of addresses and error messages, and block images that show it.
+        </p>
         <p>Name the person once they sign in, so their replays show on their page:</p>
         <Code lang="ts">{`window.oriel.replay.identify(user.id)`}</Code>
         <H2 id="traces">Linking requests to traces</H2>
@@ -655,7 +664,29 @@ curl -X POST ${CONSOLE}/v1/deployments \
     body: (
       <>
         <p>
-          Product, Replays lists recorded sessions: who, the page they entered on, how long, and their clicks, requests, errors, rage clicks and dead clicks. The player shows the page as they saw it (inputs masked), at 1×, 2× or 4×, with errors, failed requests and frustration marked on the timeline. Each request links to its trace.
+          Product, Replays lists recorded sessions: who, the page they entered on, their browser, how long, errors, rage clicks and dead clicks, and how busy each session was. Above the list are the elements people clicked most in vain or in anger, each opening a replay just before it happened.
+        </p>
+        <H2 id="player">The player</H2>
+        <p>
+          The page plays back as the person saw it, from half speed to 8×, skipping idle time if you like. Navigation, clicks, failed requests and errors are marked on the timeline. Space plays and pauses, the arrow keys move, and a link can be copied to the exact moment.
+        </p>
+        <ul>
+          <li>
+            <strong>Breadcrumbs</strong>: every page, click, failed request and error in order, following the playback. Choose one to go there.
+          </li>
+          <li>
+            <strong>Console</strong> and <strong>Network</strong>: what the page logged, and each request with its status and time. A request links to its backend trace.
+          </li>
+          <li>
+            <strong>Errors</strong>: uncaught errors, at the moment they happened.
+          </li>
+          <li>
+            <strong>Details</strong>: the person, browser and duration, and what this recording hides.
+          </li>
+        </ul>
+        <H2 id="masking">What is masked</H2>
+        <p>
+          Masking happens in the visitor&apos;s browser, before anything is sent, so hidden text never reaches your server and cannot be shown later. The player says above the page whether form fields or all text were masked. Choose what to hide on the script tag: see <Link href="/docs/browser#replay">Web apps</Link>.
         </p>
         <H2 id="frustration">Rage clicks and dead clicks</H2>
         <ul>
