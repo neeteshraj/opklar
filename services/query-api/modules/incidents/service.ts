@@ -170,7 +170,10 @@ export class IncidentService extends BaseService<IncidentRepository> {
       const eps = all.filter((e) => e.rule_id === r.id)
       // The measure's spread, only where a threshold could be suggested: a rule that fired, by a threshold.
       const values = eps.length && r.condition.type === 'threshold' ? await this.alerts.percentiles(project, r, period.from, to).catch(() => null) : null
-      out.push({ ...analyse(r.id, eps, acted, period, r.condition, values, changes.get(r.id)), rule: { id: r.id, name: r.name, severity: r.severity ?? 'warning', enabled: r.enabled }, values })
+      const a = analyse(r.id, eps, acted, period, r.condition, values, changes.get(r.id))
+      // A rule already off is not offered "turn it off".
+      if (!r.enabled && a.change?.enabled === false) a.change = null
+      out.push({ ...a, rule: { id: r.id, name: r.name, severity: r.severity ?? 'warning', enabled: r.enabled }, values })
     }
     return out.sort(byNoise)
   }

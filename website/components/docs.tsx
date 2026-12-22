@@ -513,6 +513,9 @@ done
         <p>
           <strong>Noise</strong>, beside the list of incidents, looks at each rule over the last 7, 30 or 90 days: how often it fired, how many firings were over within ten minutes, how many anyone acknowledged, noted or reviewed, and how much of the time it was firing. Rules that fire most of the time, flap, or go ignored come first, each with what to change: a longer window, its average rather than its maximum, a lower severity or a channel instead of paging, and for threshold rules a threshold from how the measure actually ran (one it crossed about 1% of the time).
         </p>
+        <p>
+          <strong>Apply this</strong> makes the change in one step, after showing it and, for a threshold rule, how often the rule would have fired over the last 14 days before and after (replayed on its data). A rule changed after its last incident is marked <em>changed since</em> rather than judged again on what its old settings did. Replays of any threshold rule are also open to the API: <code>POST /v1/alerts/backtest</code> with the rule and a number of days.
+        </p>
         <H2 id="weekly-report">Weekly report</H2>
         <p>
           Under Settings, Weekly report, choose who gets an email each week, on the day and hour you pick (UTC): the week&apos;s incidents by severity and those still firing, the median time to acknowledge and to resolve, the rules that fired most, deploys that made things worse, and the action items still open, with links into the console. Preview it there, or send it now. It needs email set up on the server (<code>SMTP_URL</code>) and <code>ORIEL_PUBLIC_URL</code> for its links.
