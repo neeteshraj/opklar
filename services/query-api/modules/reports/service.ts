@@ -74,16 +74,16 @@ export class ReportService {
     }
   }
 
-  async preview(project: string) {
-    return render(await this.gather(project))
+  async preview(project: string, to = Date.now()) {
+    return render(await this.gather(project, to))
   }
 
   /** Sends this project's report to its recipients now. */
-  async send(project: string) {
+  async send(project: string, to = Date.now()) {
     const s = await this.repo.settings(project)
     if (!this.notifier.email) throw fail(400, 'email is not set up on this server (set SMTP_URL)')
     if (!s.recipients.length) throw fail(400, 'add someone to send the report to first')
-    const mail = await this.preview(project)
+    const mail = await this.preview(project, to)
     const failed: string[] = []
     for (const to of s.recipients) await this.notifier.mail(to, mail.subject, { text: mail.text, html: mail.html }).catch(() => failed.push(to))
     if (failed.length === s.recipients.length) throw fail(502, 'the mail server refused the report')

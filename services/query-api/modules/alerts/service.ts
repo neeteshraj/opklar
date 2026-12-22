@@ -9,6 +9,7 @@ import { LogService } from '../logs/service.ts'
 import { MetricService } from '../metrics/service.ts'
 import { TraceService } from '../traces/service.ts'
 import { VitalsService } from '../vitals/service.ts'
+import { UptimeService } from '../uptime/service.ts'
 import { DeploymentService } from '../deployments/service.ts'
 import { SETTLE_MS } from '../deployments/verdict.ts'
 import { backtest } from './backtest.ts'
@@ -41,6 +42,10 @@ function describe(q: PanelQuery, agg: string) {
   if (q.source === 'metrics') return `${q.agg ?? agg} of ${q.metric}`
   if (q.source === 'traces') return `${TRACE_WHAT[q.measure]}${of(q.service)}${q.operation ? ` ${q.operation}` : ''}`
   if (q.source === 'exceptions') return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${describeScope(q)}`
+  if (q.source === 'uptime') {
+    const what = { duration_ms: 'time taken', failed_share: 'share of failed checks', lcp_ms: 'LCP', ttfb_ms: 'TTFB', load_ms: 'load time', cls: 'CLS' }[q.measure]
+    return `${q.measure === 'failed_share' ? what : `${q.stat} ${what}`} of ${q.check?.length ? `${q.check.length} uptime ${q.check.length === 1 ? 'check' : 'checks'}` : q.tag ? `uptime checks tagged ${q.tag}` : 'every uptime check'}`
+  }
   if (q.source === 'vitals') return `${q.stat === 'poor_share' ? `share of visits with poor ${q.metric}` : `${q.stat} ${q.metric}`}${q.page ? ` of ${q.page}` : ''}${q.device ? ` on ${q.device}` : ''}${q.host ? ` at ${q.host}` : ''}`
   if (q.source === 'profiles')
     return !q.function
@@ -53,7 +58,7 @@ function describe(q: PanelQuery, agg: string) {
 }
 const RANK = { firing: 0, nodata: 1, ok: 2 } as const
 
-@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier, VitalsService, DeploymentService, ProfileService)
+@Service(AlertRepository, MetricService, TraceService, LogService, ExceptionService, Notifier, VitalsService, DeploymentService, ProfileService, UptimeService)
 export class AlertService extends BaseService<AlertRepository> {
   private readonly metrics: MetricService
   private readonly traces: TraceService
@@ -61,11 +66,13 @@ export class AlertService extends BaseService<AlertRepository> {
   private readonly exceptions: ExceptionService
   private readonly notifier: Notifier
   private readonly vitals: VitalsService
+  private readonly uptime: UptimeService
   private readonly deployments: DeploymentService
   private readonly profiles: ProfileService
 
-  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier, vitals: VitalsService, deployments: DeploymentService, profiles: ProfileService) {
+  constructor(repo: AlertRepository, metrics: MetricService, traces: TraceService, logs: LogService, exceptions: ExceptionService, notifier: Notifier, vitals: VitalsService, deployments: DeploymentService, profiles: ProfileService, uptime: UptimeService) {
     super(repo)
+    this.uptime = uptime
     this.metrics = metrics
     this.traces = traces
     this.logs = logs
@@ -84,6 +91,7 @@ export class AlertService extends BaseService<AlertRepository> {
     if (q.source === 'traces') return this.traces.series(project, { ...q, kind: q.kind ?? 'entry', step: Math.max(60, step) }, window)
     if (q.source === 'logs') return this.logs.series(project, { ...q, from, to, step })
     if (q.source === 'vitals') return this.vitals.series(project, q, window, Math.max(60, step))
+    if (q.source === 'uptime') return this.uptime.series(project, q, window, Math.max(60, step))
     if (q.source === 'profiles') return this.profiles.series(project, q, window, Math.max(60, step))
     return this.exceptions.series(project, { ...q, step }, window)
   }

@@ -257,7 +257,16 @@ export type ProfilesPanelQuery = {
   /** One series only. */
   group_by?: undefined
 }
-export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery
+/** Uptime results: time taken, share failed, or a browser check's vitals; of chosen checks, a tag's, or all. */
+export type UptimePanelQuery = {
+  source: 'uptime'
+  measure: 'duration_ms' | 'failed_share' | 'lcp_ms' | 'ttfb_ms' | 'load_ms' | 'cls'
+  stat?: 'avg' | 'p50' | 'p95' | 'max'
+  check?: string[]
+  tag?: string
+  group_by?: 'check' | 'location'
+}
+export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery | UptimePanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12
 export type DashboardPanel = { id: string; title: string; view: PanelView; width: PanelWidth; query: PanelQuery }

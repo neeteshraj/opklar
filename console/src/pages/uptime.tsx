@@ -716,6 +716,14 @@ export function CheckPage() {
             >
               <Play className="size-3.5" /> {running ? 'Checking…' : 'Check now'}
             </Button>}
+            <Link
+              to="/alerts"
+              search={{ create: true, name: `${c.name} is slow`, query: { source: 'uptime', measure: 'duration_ms', stat: 'p95', check: [id] } }}
+              title="An alert rule on how long this check takes, beside its own up and down"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:bg-secondary"
+            >
+              <BellRing className="size-3.5" /> Alert on time taken
+            </Link>
             <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setEditing(true)}>
               <Pencil className="size-3.5" /> Edit
             </Button>

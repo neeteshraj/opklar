@@ -440,7 +440,7 @@ remote_write:
           The metrics explorer keeps each metric&apos;s type (gauge, counter, histogram) and offers the aggregations that fit it. Group by any attribute; save what you find to a dashboard or turn it into an alert.
         </p>
         <p>
-          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions or web vitals. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
+          Dashboard panels draw lines, stacked bars, single figures, pies, top lists and tables, from any source: metrics, traces, logs, exceptions, web vitals, profiles or uptime checks. Variables (a service, an environment) narrow every panel at once; panels are moved and resized by dragging. A dashboard exports to JSON and imports back.
         </p>
       </>
     ),
@@ -472,7 +472,7 @@ done
     slug: 'alerts',
     group: 'Using Oriel',
     title: 'Alerts and on-call',
-    lead: 'Rules on metrics, traces, logs, exceptions, web vitals and profiles, sent where your team is, to whoever is on call.',
+    lead: 'Rules on metrics, traces, logs, exceptions, web vitals, profiles and uptime results, sent where your team is, to whoever is on call.',
     body: (
       <>
         <H2 id="rules">Rules</H2>
@@ -593,6 +593,10 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
   -e BROWSER_URL=http://oriel-chrome:9222 \\
   ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
 `}</Code>
+        <H2 id="uptime-rules">Rules and panels on results</H2>
+        <p>
+          Uptime is also a source for alert rules and dashboard panels: how long checks take (a page, an API&apos;s steps, a heartbeat&apos;s run), the share of checks that failed, or a browser check&apos;s LCP, TTFB, load and CLS, as an average, p50, p95 or maximum; of every check, one, or those with a tag, together, by check or by place. For example, alert when the p95 of the checkout journey passes 3 s, before it times out. A check&apos;s page has <strong>Alert on time taken</strong> to start one.
+        </p>
         <H2 id="uptime-slos">Error budgets</H2>
         <p>
           An SLO can be about an uptime check rather than a service (<strong>New SLO</strong>, measured on <strong>An uptime check</strong>): the share of its checks that pass over 1 to 30 days, outside planned maintenance. A check run from several places counts as failing when it is down by its own rule (any, most or all locations). The budget is shown as downtime too: 99.9% over 30 days at one check a minute allows about 43 minutes down.

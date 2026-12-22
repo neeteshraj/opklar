@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
 import type { BrowserTimings } from '../../lib/browser-check.ts'
+import type { UptimeQuery } from '../dashboards/schema.ts'
 import { Recording, VIEWPORT } from '../../lib/recorder.ts'
 import { randomUUID } from 'node:crypto'
 import { secretNames, SecretService } from '../secrets/service.ts'
@@ -420,6 +421,35 @@ export class UptimeService extends BaseService<UptimeRepository> {
   async tryOut(project: string, spec: CheckSpec) {
     if (spec.url.startsWith('heartbeat:')) throw fail(400, 'a heartbeat is not probed: it waits for its job to call')
     return runCheck(spec, await this.secretsFor(project, spec), this.browserUrl)
+  }
+
+  /**
+   * Uptime results as a series, for dashboard panels and alert rules: the same shape every source answers in.
+   * Checks chosen by id, or by a tag, or every check; labelled by the check's name when grouped by check.
+   */
+  async series(project: string, q: UptimeQuery, w: { from: number; to: number }, step?: number) {
+    const s = step ?? [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400].find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
+    const checks = await this.repo.list(project)
+    const chosen = q.check?.length || q.tag ? checks.filter((c) => (!q.check?.length || q.check.includes(c.id)) && (!q.tag || (c.tags ?? []).includes(q.tag))) : null
+    const rows = chosen && !chosen.length ? [] : await this.repo.series(project, chosen?.map((c) => c.id) ?? null, q, w, s)
+    const names = new Map(checks.map((c) => [c.id, c.name]))
+    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
+    for (const r of rows) {
+      const name = q.group_by === 'check' ? (names.get(r.label) ?? 'a deleted check') : r.label
+      const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: name } : {}, points: [], total: 0 }
+      one.points.push([Number(r.bucket), r.v == null || !Number.isFinite(Number(r.v)) ? null : Math.round(Number(r.v) * 1000) / 1000])
+      one.total += Number(r.n)
+      series.set(r.label, one)
+    }
+    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
+    return {
+      source: 'uptime',
+      unit: q.measure === 'failed_share' || q.measure === 'cls' ? '1' : 'ms',
+      agg: q.measure === 'failed_share' ? 'share' : q.stat,
+      interval_seconds: s,
+      truncated: sorted.length > 20,
+      series: sorted.slice(0, 20).map(({ labels, points }) => ({ labels, points })),
+    }
   }
 
   /** A browser check's web vitals over a period, p75 per bucket (about 100 buckets). */

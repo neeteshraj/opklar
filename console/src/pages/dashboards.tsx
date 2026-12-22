@@ -413,6 +413,8 @@ const ALL = '__all'
 function narrow(q: PanelQuery, service: string | undefined, filters: { key: string; value: string }[]): PanelQuery {
   // Web vitals come from browsers, not services: a dashboard's service and attribute filters do not apply.
   if (q.source === 'vitals') return q
+  // Uptime checks are chosen by check or tag, not by service.
+  if (q.source === 'uptime') return q
   // A profile query is of one service: the dashboard's service, when it has one, takes its place.
   if (q.source === 'profiles') return service ? { ...q, service } : q
   let out = q

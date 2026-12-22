@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   type ExceptionPanelQuery,
   type VitalsPanelQuery,
+  type UptimePanelQuery,
   type ProfilesPanelQuery,
   type LogFacets,
   type LogPanelQuery,
@@ -33,6 +34,7 @@ export const SOURCES: { value: PanelQuery['source']; label: string }[] = [
   { value: 'exceptions', label: 'Exceptions' },
   { value: 'vitals', label: 'Web vitals' },
   { value: 'profiles', label: 'Profiles' },
+  { value: 'uptime', label: 'Uptime' },
 ]
 /** What a panel starts with when its source is picked. */
 export const START: Record<PanelQuery['source'], PanelQuery> = {
@@ -42,6 +44,7 @@ export const START: Record<PanelQuery['source'], PanelQuery> = {
   exceptions: { source: 'exceptions', measure: 'count', group_by: 'type' },
   vitals: { source: 'vitals', metric: 'LCP', stat: 'p75' },
   profiles: { source: 'profiles', service: '', type: 'cpu', measure: 'total_share' },
+  uptime: { source: 'uptime', measure: 'duration_ms', stat: 'p95', group_by: 'check' },
 }
 
 /** Whether a query is complete enough to run: a metric needs its name and aggregation. */
@@ -65,6 +68,7 @@ export function QueryEditor({
       {query.source === 'exceptions' && <ExceptionFields query={query} range={range} onChange={onChange} />}
       {query.source === 'vitals' && <VitalsFields query={query} range={range} onChange={onChange} />}
       {query.source === 'profiles' && <ProfileFields query={query} range={range} onChange={onChange} />}
+      {query.source === 'uptime' && <UptimeFields query={query} range={range} onChange={onChange} />}
     </>
   )
 }
@@ -411,6 +415,71 @@ function ProfileFields({ query: q, range, onChange }: FieldsProps<ProfilesPanelQ
           ]}
         />
       </div>
+    </>
+  )
+}
+
+/** Which uptime checks, how long they took or how often they failed, or a browser check's vitals. */
+function UptimeFields({ query: q, onChange }: FieldsProps<UptimePanelQuery>) {
+  const checks = useApi<{ checks: { id: string; name: string; tags?: string[] }[] }>('/v1/uptime').data?.checks ?? []
+  const tags = [...new Set(checks.flatMap((c) => c.tags ?? []))].sort()
+  // One choice for whose results: every check, one check, or a tag's.
+  const scope = q.tag ? `tag:${q.tag}` : q.check?.length === 1 ? `check:${q.check[0]}` : 'all'
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented
+          label="Measure"
+          value={q.measure}
+          onChange={(measure) => onChange({ ...q, measure })}
+          options={[
+            { value: 'duration_ms', label: 'Time taken' },
+            { value: 'failed_share', label: 'Failed' },
+            { value: 'lcp_ms', label: 'LCP' },
+            { value: 'ttfb_ms', label: 'TTFB' },
+            { value: 'load_ms', label: 'Load' },
+            { value: 'cls', label: 'CLS' },
+          ]}
+        />
+        {q.measure !== 'failed_share' && (
+          <Segmented
+            label="Statistic"
+            value={q.stat ?? 'avg'}
+            onChange={(stat) => onChange({ ...q, stat })}
+            options={(['avg', 'p50', 'p95', 'max'] as const).map((s) => ({ value: s, label: s }))}
+          />
+        )}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          value={scope}
+          onValueChange={(v) => onChange({ ...q, check: v.startsWith('check:') ? [v.slice(6)] : undefined, tag: v.startsWith('tag:') ? v.slice(4) : undefined })}
+        >
+          <SelectTrigger size="sm" className="h-8 w-64 text-[12.5px]" aria-label="Checks">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" className="text-[12.5px]">Every check</SelectItem>
+            {tags.map((t) => (
+              <SelectItem key={`tag:${t}`} value={`tag:${t}`} className="text-[12.5px]">Tagged {t}</SelectItem>
+            ))}
+            {checks.map((c) => (
+              <SelectItem key={c.id} value={`check:${c.id}`} className="text-[12.5px]">{c.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Segmented
+          label="Group by"
+          value={q.group_by ?? ''}
+          onChange={(g) => onChange({ ...q, group_by: orNone(g) })}
+          options={[
+            { value: '', label: 'Together' },
+            { value: 'check', label: 'By check' },
+            { value: 'location', label: 'By place' },
+          ]}
+        />
+      </div>
+      {['lcp_ms', 'ttfb_ms', 'load_ms', 'cls'].includes(q.measure) && <p className="text-[11.5px] text-faint">Measured by browser checks only.</p>}
     </>
   )
 }

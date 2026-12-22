@@ -3,7 +3,8 @@ import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
 import { z } from 'zod'
-import { DAY, windowSchema } from '../../lib/http.ts'
+import { DAY, repeated, windowSchema } from '../../lib/http.ts'
+import { uptimeQuerySchema } from '../dashboards/schema.ts'
 import { checkSchema } from './schema.ts'
 import { UptimeService } from './service.ts'
 
@@ -25,6 +26,7 @@ const inputBody = z.discriminatedUnion('type', [
 ])
 
 const vitalsWindow = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days: uptime results are kept 90 days')
+const seriesQuery = uptimeQuerySchema.omit({ source: true, check: true }).extend({ check: repeated(z.string().max(64)).optional(), step: z.coerce.number().int().min(60).max(86_400).optional() })
 
 @Controller('/v1/uptime', UptimeService)
 export class UptimeController extends BaseController<UptimeService> {
@@ -73,6 +75,13 @@ export class UptimeController extends BaseController<UptimeService> {
   @Delete('/recordings/:id', { scope: 'alerts:write', status: 200 })
   stopRecording(req: ById) {
     return this.service.stopRecording(req.project, req.user, req.params.id)
+  }
+
+  /** Uptime results as a series, for dashboard panels: the same query alert rules use. */
+  @Get('/series')
+  series(req: FastifyRequest) {
+    const { step, check, ...q } = this.parse(seriesQuery, req.query)
+    return this.service.series(req.project, { source: 'uptime', ...q, check }, this.parse(vitalsWindow, req.query), step)
   }
 
   /** Web vitals from every browser check, over the last week. */

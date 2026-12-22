@@ -19,16 +19,20 @@ function requestOf(q: AnyQuery): { path: string; params: Params } {
   if (q.source === 'traces') return { path: '/v1/traces/series', params: { measure: q.measure, service: q.service, operation: q.operation, group_by: q.group_by, kind: q.kind, where: q.where, step: q.step } }
   if (q.source === 'logs') return { path: '/v1/logs/series', params: { measure: q.measure, service: q.service, level: q.level, q: q.q, group_by: q.group_by, where: q.where } }
   if (q.source === 'profiles') return { path: '/v1/profiles/series', params: { service: q.service, type: q.type, function: q.function, measure: q.measure } }
+  if (q.source === 'uptime') return { path: '/v1/uptime/series', params: { measure: q.measure, stat: q.stat, check: q.check, tag: q.tag, group_by: q.group_by } }
   if (q.source === 'vitals') return { path: '/v1/web-vitals/series', params: { metric: q.metric, stat: q.stat, page: q.page, device: q.device, host: q.host, group_by: q.group_by } }
   return { path: '/v1/exceptions/series', params: { measure: q.measure, service: q.service, type: q.type, fingerprint: q.fingerprint, origin: q.origin, group_by: q.group_by } }
 }
 
+/** What an uptime query measures, in words. */
+export const UPTIME_LABEL: Record<string, string> = { duration_ms: 'time taken', failed_share: 'failed checks', lcp_ms: 'LCP', ttfb_ms: 'TTFB', load_ms: 'load time', cls: 'CLS' }
 const MEASURE_LABEL: Record<string, string> = { rate: 'requests/s', errors: 'errors/s', error_rate: 'error rate', count: 'logs' }
 /** A name for what a query shows, for legends and empty states. */
 export function queryLabel(q: AnyQuery) {
   if (isMetric(q)) return q.metric
   if (q.source === 'traces') return `${MEASURE_LABEL[q.measure] ?? `${q.measure} latency`}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.operation ? ` · ${q.operation}` : ''}`
   if (q.source === 'profiles') return q.function ? `${q.measure === 'value' ? q.type ?? 'cpu' : `${q.measure === 'self_share' ? 'own ' : ''}share of ${q.type ?? 'cpu'}`} · ${q.function}` : `${q.type ?? 'cpu'} · ${q.service}`
+  if (q.source === 'uptime') return `${UPTIME_LABEL[q.measure]}${q.measure === 'failed_share' ? '' : ` ${q.stat ?? 'avg'}`}${q.tag ? ` · ${q.tag}` : q.check?.length ? ` · ${q.check.length} ${q.check.length === 1 ? 'check' : 'checks'}` : ''}`
   if (q.source === 'vitals') return `${q.stat === 'poor_share' ? `poor ${q.metric} visits` : `${q.stat ?? 'p75'} ${q.metric}`}${q.page ? ` · ${q.page}` : ''}${q.device ? ` · ${q.device}` : ''}`
   if (q.source === 'exceptions')
     return `${q.measure === 'rate' ? 'exceptions/s' : 'exceptions'}${q.type ? ` · ${q.type}` : ''}${q.service?.length ? ` · ${q.service.join(', ')}` : ''}${q.origin ? ' · where they started' : ''}`

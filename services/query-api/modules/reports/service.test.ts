@@ -49,7 +49,8 @@ test('settings and sending: email needed; turning it on waits for the next due t
   await assert.rejects(service.send('p1'), /add someone/)
   await service.save('p1', { enabled: true, recipients: ['ann@acme.example', 'bounce@acme.example'], weekday: 1, hour: 9 })
   assert.ok((store.get('p1:sent') as number) > 0)
-  const result = await service.send('p1')
+  // As of the test's own date: a week back from the real clock would leave out incidents as days pass.
+  const result = await service.send('p1', NOW)
   assert.deepEqual(result, { sent: 1, failed: ['bounce@acme.example'] })
   assert.match(sent[0]!.subject, /^Shop: 2 incidents this week, 1 action item open$/)
   await assert.rejects(setup({ email: false }).service.save('p1', { enabled: true, recipients: ['a@b.example'], weekday: 1, hour: 9 }), /SMTP_URL/)

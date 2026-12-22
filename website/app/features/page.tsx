@@ -98,13 +98,13 @@ const AREAS: Area[] = [
       {
         title: 'Dashboards',
         text: 'Line, bar, stat, pie, top-list and table panels over metrics, traces, logs and exceptions, with variables that filter every panel at once.',
-        points: ['Eight presets to start from', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
+        points: ['Panels on any source, uptime checks included', 'Eight presets to start from', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
         shot: <Shot.DashboardShot />,
       },
       {
         title: 'Alerts',
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
+        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Rules on uptime results too: slow checks, failure rates, browser vitals', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
         shot: <Shot.AlertsShot />,
       },
       {

@@ -55,6 +55,19 @@ export const vitalsQuerySchema = z.object({
   group_by: z.enum(['page', 'device']).optional(),
 })
 /**
+ * Uptime results: how long checks took (a heartbeat's run, a page's load), the share of probes that failed, or a
+ * browser check's web vitals. Of chosen checks, or those with a tag, or every check.
+ */
+export const uptimeQuerySchema = z.object({
+  source: z.literal('uptime'),
+  measure: z.enum(['duration_ms', 'failed_share', 'lcp_ms', 'ttfb_ms', 'load_ms', 'cls']),
+  /** Over the probes in each bucket; the failed share is a share whatever this says. */
+  stat: z.enum(['avg', 'p50', 'p95', 'max']).default('avg'),
+  check: z.array(z.string().max(64)).max(20).optional(),
+  tag: z.string().max(40).optional(),
+  group_by: z.enum(['check', 'location']).optional(),
+})
+/**
  * Continuous profiles: one function's share of a service's profile (CPU, allocations...), with what it calls
  * (total_share) or on its own (self_share); or the amount itself (value), of the function or the whole service.
  */
@@ -65,7 +78,7 @@ export const profilesQuerySchema = z.object({
   function: z.string().min(1).max(1024).optional(),
   measure: z.enum(['total_share', 'self_share', 'value']).default('total_share'),
 })
-export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema, vitalsQuerySchema, profilesQuerySchema])
+export const panelQuerySchema = z.discriminatedUnion('source', [metricQuerySchema, traceQuerySchema, logQuerySchema, exceptionQuerySchema, vitalsQuerySchema, profilesQuerySchema, uptimeQuerySchema])
 export const panelSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   title: z.string().max(200),
@@ -99,4 +112,5 @@ export type DashboardSpec = z.infer<typeof dashboardSchema>
 export type Panel = z.infer<typeof panelSchema>
 export type PanelQuery = z.infer<typeof panelQuerySchema>
 export type VitalsQuery = z.infer<typeof vitalsQuerySchema>
+export type UptimeQuery = z.infer<typeof uptimeQuerySchema>
 export type ProfilesQuery = z.infer<typeof profilesQuerySchema>

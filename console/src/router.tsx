@@ -69,7 +69,7 @@ export const alertsRoute = createRoute({
   validateSearch: z.object({
     create: z.boolean().optional().catch(undefined),
     // A whole query, from a dashboard panel; the metric fields below come from the Metrics explorer.
-    query: z.custom<PanelQuery>((v) => typeof v === 'object' && v !== null && ['metrics', 'traces', 'logs', 'exceptions', 'vitals', 'profiles'].includes((v as { source?: string }).source ?? '')).optional().catch(undefined),
+    query: z.custom<PanelQuery>((v) => typeof v === 'object' && v !== null && ['metrics', 'traces', 'logs', 'exceptions', 'vitals', 'profiles', 'uptime'].includes((v as { source?: string }).source ?? '')).optional().catch(undefined),
     name: str,
     // From the Deployments page: alert when a deploy makes things worse.
     deploy: z.boolean().optional().catch(undefined),
