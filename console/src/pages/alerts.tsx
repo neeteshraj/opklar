@@ -486,7 +486,7 @@ function RuleEditor({ initial, id, onClose, onSaved }: { initial: Draft; id?: st
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{id ? 'Edit alert rule' : 'New alert rule'}</DialogTitle>
-          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals or profiles. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
+          <DialogDescription>On a metric, requests and latency from traces, a count of logs, exceptions, web vitals, profiles or uptime results. Checked every minute; notifies when it starts firing and when it resolves.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name">
