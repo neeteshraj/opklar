@@ -12,8 +12,6 @@ import { fail } from '../../../shared/validation.ts'
 
 export const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User'
 export const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group'
-/** Built-in roles, weakest first: a person in several mapped groups gets the strongest. */
-const RANK: Record<string, number> = { viewer: 1, editor: 2, admin: 3 }
 const LIST_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:ListResponse'
 export const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error'
 const MAX_COUNT = 200
@@ -359,11 +357,25 @@ export class ScimService {
     const projects = [...new Set(Object.values(map).flatMap((grants) => grants.map((g) => g.project)))]
     if (!projects.length) return
     const owner = await this.repo.owner()
+    // Each mapped project's roles, read once: a grant of a role the project no longer has grants nothing.
+    const roles = new Map(await Promise.all(projects.map(async (p) => [p, new Map((await this.auth.roleDefs(p)).map((r) => [r.id, r]))] as const)))
+    const valid = (g: Grant) => {
+      const ok = roles.get(g.project)?.has(g.role)
+      if (!ok) log.warn({ project: g.project, role: g.role }, 'a group mapping names a role the project does not have')
+      return ok
+    }
+    // The stronger of two roles: admin, then whichever allows more, then by id so the choice never flips.
+    const stronger = (p: string, a: string | undefined, b: string) => {
+      if (!a) return b
+      const [ra, rb] = [roles.get(p)!.get(a)!, roles.get(p)!.get(b)!]
+      const score = (r: typeof ra) => (r.id === 'admin' ? Number.POSITIVE_INFINITY : r.scopes.length)
+      return score(rb) > score(ra) || (score(rb) === score(ra) && b < a) ? b : a
+    }
     for (const uid of new Set(userIds)) {
       if (!(await this.repo.user(uid))) continue
       const names = (await Promise.all((await this.groups.groupsOf(uid)).map((g) => this.groups.group(g)))).flatMap((g) => (g ? [g.displayName.toLowerCase()] : []))
       const want = new Map<string, string>()
-      for (const n of names) for (const grant of map[n] ?? []) if ((RANK[grant.role] ?? 0) > (RANK[want.get(grant.project) ?? ''] ?? 0)) want.set(grant.project, grant.role)
+      for (const n of names) for (const grant of map[n] ?? []) if (valid(grant)) want.set(grant.project, stronger(grant.project, want.get(grant.project), grant.role))
       for (const p of projects) {
         const role = want.get(p)
         const member = await this.repo.isMember(p, uid)
@@ -418,7 +430,10 @@ export class ScimService {
       groups: groups.filter((g) => g.name),
       mappings: saved,
       settings_mappings: settings,
-      projects: [...mine, ...others.filter((p): p is NonNullable<typeof p> => !!p)].map((p) => ({ id: p.id, name: p.name })),
+      // Each with its roles, built-in and its own, to choose from.
+      projects: await Promise.all(
+        [...mine, ...others.filter((p): p is NonNullable<typeof p> => !!p)].map(async (p) => ({ id: p.id, name: p.name, roles: (await this.auth.roleDefs(p.id)).map((r) => ({ id: r.id, name: r.name })) })),
+      ),
     }
   }
 
@@ -429,7 +444,10 @@ export class ScimService {
     for (const [name, grants] of Object.entries(mappings)) {
       const key = name.trim().toLowerCase()
       if (!key) continue
-      for (const g of grants) if (!(await this.repo.project(g.project))) throw fail(400, `mappings: no project ${g.project}`)
+      for (const g of grants) {
+        if (!(await this.repo.project(g.project))) throw fail(400, `mappings: no project ${g.project}`)
+        if (!(await this.auth.roleDefs(g.project)).some((r) => r.id === g.role)) throw fail(400, `mappings: project ${g.project} has no role ${g.role}`)
+      }
       clean[key] = grants
     }
     await this.groups.saveMappings(clean)

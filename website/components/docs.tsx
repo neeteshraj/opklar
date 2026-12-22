@@ -831,14 +831,14 @@ service:
           rows={[
             ['SCIM_TOKEN', '', 'The bearer token the provider sends, e.g. from openssl rand -hex 32. Unset: no SCIM.'],
             ['SCIM_DEFAULT_PROJECT / SCIM_DEFAULT_ROLE', 'viewer', 'Where provisioned accounts join, and as what. Empty: the single sign-on project, or one of their own.'],
-            ['SCIM_GROUPS', '', 'Groups pushed by the provider, as project roles: Oriel Admins=<project id>:admin;Engineers=<project id>:editor,<other id>:viewer. Names match whatever the case. Or set them in the console (below).'],
+            ['SCIM_GROUPS', '', 'Groups pushed by the provider, as project roles: Oriel Admins=<project id>:admin;Engineers=<project id>:editor,<other id>:viewer. Names match whatever the case; a role is viewer, editor, admin or a role the project made (its id, r_...). Or set them in the console (below).'],
           ]}
         />
         <p>
           The server&apos;s owner can also map groups to roles under Settings, Provisioning, which lists the groups the provider pushed, how many people each holds and what each grants. A mapping saved there replaces the <code>SCIM_GROUPS</code> one for the same group and applies to everyone in it at once.
         </p>
         <p>
-          With groups pushed, a person&apos;s role in each project <code>SCIM_GROUPS</code> names is the strongest that any of their groups grants, kept current as they join and leave groups, and as groups are renamed or deleted. Group sync takes people out of a project only if it put them there: someone an admin added by hand follows their groups&apos; role but stays when no group names them. The server&apos;s owner cannot be deactivated, removed or taken out of a project through SCIM, so there is always a way in. Every SCIM change is in the audit trail.
+          With groups pushed, a person&apos;s role in each project <code>SCIM_GROUPS</code> names is the strongest that any of their groups grants (admin, then whichever role allows more), kept current as they join and leave groups, and as groups are renamed or deleted. Group sync takes people out of a project only if it put them there: someone an admin added by hand follows their groups&apos; role but stays when no group names them. The server&apos;s owner cannot be deactivated, removed or taken out of a project through SCIM, so there is always a way in. Every SCIM change is in the audit trail.
         </p>
         <H2 id="sign-out">Automatic sign-out</H2>
         <p>Under Settings, Security: sign out a browser left unused (from 15 minutes) and end every sign-in after a lifetime (up to 7 days).</p>

@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api, useApi } from '@/lib/api'
 
-type Role = 'viewer' | 'editor' | 'admin'
+/** A built-in role or one the project made: its id. */
+type Role = string
 type Grant = { project: string; role: Role }
 type View = {
   enabled: boolean
@@ -17,11 +18,10 @@ type View = {
   groups: { id: string; name: string; members: number; grants: Grant[]; from: 'console' | 'settings' | null }[]
   mappings: Record<string, Grant[]>
   settings_mappings: Record<string, Grant[]>
-  projects: { id: string; name: string }[]
+  projects: { id: string; name: string; roles: { id: string; name: string }[] }[]
 }
 type Row = { group: string; project: string; role: Role }
 
-const ROLES: Role[] = ['viewer', 'editor', 'admin']
 const rowsOf = (m: Record<string, Grant[]>) => Object.entries(m).flatMap(([group, grants]) => grants.map((g) => ({ group, ...g })))
 const mappingsOf = (rows: Row[]) => {
   const out: Record<string, Grant[]> = {}
@@ -44,6 +44,8 @@ export function ProvisioningSettings() {
   if (isLoading || !data || !rows) return <Loading rows={5} />
   const edit = data.can_edit
   const projectName = (id: string) => data.projects.find((p) => p.id === id)?.name ?? id
+  const rolesOf = (id: string) => data.projects.find((p) => p.id === id)?.roles ?? []
+  const roleName = (project: string, role: string) => rolesOf(project).find((r) => r.id === role)?.name ?? role
   const changed = JSON.stringify(mappingsOf(rows)) !== JSON.stringify(data.mappings)
   const incomplete = rows.some((r) => !r.group.trim() || !r.project)
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)))
@@ -98,7 +100,7 @@ export function ProvisioningSettings() {
                       <span className="flex flex-wrap items-center gap-1.5">
                         {g.grants.map((x) => (
                           <span key={x.project} className="rounded-[3px] bg-secondary px-1.5 py-0.5 text-[11.5px]">
-                            {projectName(x.project)} · {x.role}
+                            {projectName(x.project)} · {roleName(x.project, x.role)}
                           </span>
                         ))}
                         <span className="text-[11px] text-faint">{g.from === 'console' ? 'set here' : 'from SCIM_GROUPS'}</span>
@@ -130,18 +132,18 @@ export function ProvisioningSettings() {
           <div key={i} className="flex flex-wrap items-center gap-2">
             <Input value={r.group} list={list} disabled={!edit} onChange={(e) => set(i, { group: e.target.value })} placeholder="Group name" aria-label="Group" className="h-8 w-60 text-[12.5px]" />
             <span className="text-[12px] text-faint">gets</span>
-            <Select value={r.role} disabled={!edit} onValueChange={(role) => set(i, { role: role as Role })}>
-              <SelectTrigger size="sm" className="h-8 w-28 text-[12.5px]" aria-label="Role">
+            <Select value={r.role} disabled={!edit} onValueChange={(role) => set(i, { role })}>
+              <SelectTrigger size="sm" className="h-8 w-36 text-[12.5px]" aria-label="Role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ROLES.map((x) => (
-                  <SelectItem key={x} value={x} className="text-[12.5px]">{x}</SelectItem>
+                {rolesOf(r.project).map((x) => (
+                  <SelectItem key={x.id} value={x.id} className="text-[12.5px]">{x.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <span className="text-[12px] text-faint">in</span>
-            <Select value={r.project || undefined} disabled={!edit} onValueChange={(project) => set(i, { project })}>
+            <Select value={r.project || undefined} disabled={!edit} onValueChange={(project) => set(i, { project, role: rolesOf(project).some((x) => x.id === r.role) ? r.role : 'viewer' })}>
               <SelectTrigger size="sm" className="h-8 w-56 text-[12.5px]" aria-label="Project">
                 <SelectValue placeholder="Choose a project" />
               </SelectTrigger>
@@ -163,7 +165,7 @@ export function ProvisioningSettings() {
             <span>From SCIM_GROUPS on the server:</span>
             {named(rowsOf(data.settings_mappings)).map((r) => (
               <span key={`${r.group}/${r.project}`} className={r.group.toLowerCase() in data.mappings ? 'line-through' : undefined}>
-                {r.group} gets {r.role} in {projectName(r.project)}
+                {r.group} gets {roleName(r.project, r.role)} in {projectName(r.project)}
               </span>
             ))}
           </div>

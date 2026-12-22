@@ -4,7 +4,7 @@ import { BaseController } from '../../lib/core.ts'
 import { Controller, Get, Put } from '../../../shared/di.ts'
 import { ScimService } from './service.ts'
 
-const grant = z.strictObject({ project: z.string().min(1).max(64), role: z.enum(['viewer', 'editor', 'admin']) })
+const grant = z.strictObject({ project: z.string().min(1).max(64), role: z.string().regex(/^[a-z0-9_]{1,40}$/, 'not a role') })
 const mappingsBody = z.strictObject({ mappings: z.record(z.string().trim().min(1).max(256), z.array(grant).max(20)).refine((m) => Object.keys(m).length <= 200, 'at most 200 groups') })
 
 /** Provisioning in Settings: SCIM's state, the groups the provider pushed, and which project roles they grant. */

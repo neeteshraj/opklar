@@ -5,7 +5,8 @@ import type { Redis } from 'ioredis'
 import { Repository } from '../../../shared/di.ts'
 import { REDIS } from '../../../shared/tokens.ts'
 
-export type Grant = { project: string; role: 'viewer' | 'editor' | 'admin' }
+/** role: a built-in role or one the project made (its id). */
+export type Grant = { project: string; role: string }
 export type StoredGroup = { id: string; displayName: string; externalId?: string; created_at: string }
 
 @Repository(REDIS)

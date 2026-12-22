@@ -19,7 +19,7 @@ export type AuthConfig = {
   /** Single sign-on with an OpenID Connect provider (OIDC_* settings) or a SAML one (SAML_* settings), when configured. */
   sso?: SsoConfig
   /** SCIM 2.0 provisioning from the identity provider, when SCIM_TOKEN is set: its bearer token, and where new accounts join. */
-  scim?: { token: string; project?: string; role: 'viewer' | 'editor' | 'admin'; groups?: Record<string, { project: string; role: 'viewer' | 'editor' | 'admin' }[]> }
+  scim?: { token: string; project?: string; role: 'viewer' | 'editor' | 'admin'; groups?: Record<string, { project: string; role: string }[]> }
 }
 
 export type SsoConfig = {

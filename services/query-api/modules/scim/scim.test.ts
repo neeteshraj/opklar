@@ -52,7 +52,10 @@ function memoryRepo() {
   const external = new Map<string, string>()
   const sessions = new Map<string, Record<string, string>>()
   const projects = new Map<string, { project: Record<string, string>; members: Map<string, string> }>()
+  const roleDefs = new Map<string, Record<string, { id: string; name: string; description: string; scopes: string[] }>>()
   const repo = {
+    roleDefs: async (p: string) => roleDefs.get(p) ?? {},
+    customRoles: roleDefs,
     users,
     sessions,
     projects,
@@ -267,7 +270,8 @@ test('SCIM_GROUPS: names to project roles', () => {
     lab: [{ project: 'p2', role: 'viewer' }],
   })
   assert.deepEqual(parseScimGroups(''), {})
-  assert.throws(() => parseScimGroups('X=p1:owner'), /not project:viewer\|editor\|admin/)
+  assert.deepEqual(parseScimGroups('X=p1:r_oncall'), { x: [{ project: 'p1', role: 'r_oncall' }] })
+  assert.throws(() => parseScimGroups('X=p1:Bad Role'), /is not project:role/)
 })
 
 test('mappings from the console: owner only, checked, in place of the setting for that group, applied at once', async () => {
@@ -293,5 +297,32 @@ test('mappings from the console: owner only, checked, in place of the setting fo
 
   // Cleared: back to the setting's grant.
   await scim.saveMappings('owner', {})
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'viewer')
+})
+
+test('custom roles: mapped like built-in ones, the strongest by what it allows, refused if the project lacks it', async () => {
+  const { scim, repo } = setup()
+  repo.users.set('owner', { id: 'owner', email: 'own@acme.example', name: 'Owner', created_at: '' })
+  repo.customRoles.set('p2', { r_oncall: { id: 'r_oncall', name: 'On call', description: '', scopes: ['alerts:write', 'exceptions:triage'] } })
+  const bo = (await scim.create({ userName: 'bo@acme.example' }, BASE)).id
+  const night = await scim.createGroup({ displayName: 'Night shift', members: [{ value: bo }] }, BASE)
+  await scim.createGroup({ displayName: 'Lab Staff', members: [{ value: bo }] }, BASE)
+
+  await assert.rejects(scim.saveMappings('owner', { 'night shift': [{ project: 'p2', role: 'r_missing' }] }), /has no role r_missing/)
+  // On call (two permissions) beats Lab Staff's viewer (none).
+  const view = await scim.saveMappings('owner', { 'night shift': [{ project: 'p2', role: 'r_oncall' }] })
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'r_oncall')
+  assert.deepEqual(
+    view.projects.find((p) => p.id === 'p2')?.roles.map((r) => r.id),
+    ['viewer', 'editor', 'admin', 'r_oncall'],
+  )
+  // Editor (seven) beats On call.
+  await scim.saveMappings('owner', { 'night shift': [{ project: 'p2', role: 'r_oncall' }], 'lab staff': [{ project: 'p2', role: 'editor' }] })
+  assert.equal(repo.projects.get('p2')!.members.get(bo), 'editor')
+  // A role the project deleted since grants nothing: Bo keeps what Lab Staff gives.
+  await scim.saveMappings('owner', { 'night shift': [{ project: 'p2', role: 'r_oncall' }] })
+  repo.customRoles.set('p2', {})
+  await scim.patchGroup(night.id, [{ op: 'replace', value: { displayName: 'Night shift' } }], BASE)
+  await scim.patchGroup(night.id, [{ op: 'add', path: 'members', value: [{ value: bo }] }], BASE)
   assert.equal(repo.projects.get('p2')!.members.get(bo), 'viewer')
 })
