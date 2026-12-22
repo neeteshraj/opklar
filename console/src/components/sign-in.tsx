@@ -65,7 +65,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
         return
       }
       if (signup) {
-        const account = await api<{ project: { id: string }; keys: FreshKey[]; joined?: { id: string } }>('/v1/auth/signup', {}, { method: 'POST', body: { ...form, invite: invite ?? undefined } })
+        const account = await api<{ project: { id: string }; keys: FreshKey[]; joined?: { id: string } }>('/v1/auth/signup', {}, { method: 'POST', body: { name: form.name, email: form.email, password: form.password, invite: invite ?? undefined } })
         setProject(account.joined?.id ?? account.project.id)
         rememberFreshKeys(account.keys)
         if (invite) clearInvite()

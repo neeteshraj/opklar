@@ -118,11 +118,12 @@ export function Shell() {
     return (
       <SignIn
         onDone={async (welcome) => {
-          const next = safeNext((location.search as { next?: unknown }).next)
+          const next = welcome ? '/welcome' : safeNext((location.search as { next?: unknown }).next)
+          // In the address before the account loads: /sign-in's own redirect reads it there, and may run last.
+          if (welcome) await navigate({ to: '/sign-in', search: { next: '/welcome' }, replace: true })
           queryClient.clear()
           await account.refetch()
-          if (welcome) navigate({ to: '/welcome' })
-          else if (next) navigate({ href: next, replace: true })
+          if (next) navigate({ href: next, replace: true })
           else navigate({ to: '/', replace: true })
         }}
       />

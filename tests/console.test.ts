@@ -142,11 +142,21 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await type('#email', email)
     await type('#password', password)
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`document.querySelectorAll('[data-secret]').length === 2`, 'the new keys, shown once')
-    const shown = (await evaluate(`[...document.querySelectorAll('[data-secret]')].map((e) => e.textContent)`)) as string[]
-    keys.ingest = shown.find((k) => k.startsWith('oriel_ingest_'))!
-    keys.query = shown.find((k) => k.startsWith('oriel_query_'))!
-    assert.ok(keys.ingest && keys.query)
+    // The welcome guide: past the first step it shows the ingest key, once.
+    const press = (text: string) => evaluate(`[...document.querySelectorAll('button')].find((b) => !b.disabled && b.textContent.includes(${JSON.stringify(text)}))?.click()`)
+    await until(`location.pathname.endsWith('/welcome') && [...document.querySelectorAll('button')].some((b) => !b.disabled && b.textContent.includes('Continue'))`, 'the welcome guide')
+    await press('Continue')
+    await until(`document.querySelectorAll('[data-secret]').length === 1`, 'the new ingest key, shown once')
+    keys.ingest = await evaluate(`document.querySelector('[data-secret]').textContent`)
+    assert.match(keys.ingest, /^oriel_ingest_/)
+    await press('Skip setup')
+    await until(`!!document.querySelector('nav[aria-label=Areas]')`, 'the console after the guide')
+    keys.query = await evaluate(`(async () => {
+      const { projects } = await (await fetch('/v1/auth/me')).json()
+      const res = await fetch('/v1/projects/' + projects[0].id + '/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Console test', scope: 'query' }) })
+      return (await res.json()).key
+    })()`)
+    assert.match(keys.query, /^oriel_query_/)
     // Signed out and back in, with a wrong password first.
     await evaluate(`fetch('/v1/auth/signout', { method: 'POST', headers: { origin: location.origin } })`)
     await send('Page.navigate', { url: `${BASE}/` })
@@ -157,7 +167,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`!!document.querySelector('#auth-error')`, 'the rejected sign-in')
     await type('#password', password)
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`document.querySelector('nav[aria-label=Main]')?.textContent.includes("Console Test's project")`, 'the signed-in shell')
+    await until(`!!document.querySelector('nav[aria-label=Areas]') && document.body.textContent.includes("Console Test's project")`, 'the signed-in shell')
     // Real data for this account: sent with its own ingest key.
     await seed(run)
     const traceId = await sendTrace(run)
@@ -195,7 +205,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     assert.ok(fingerprint, 'the exception was not grouped')
     const pages: [string, string][] = [
       ['/overview', 'table tbody tr'],
-      ['/settings', 'table tbody tr'], // the account's keys
+      ['/settings?section=keys', 'table tbody tr'], // the account's keys
       ['/services', 'table tbody tr'],
       [`/services/api_${run}?tab=versions`, 'table tbody tr'],
       [`/services/api_${run}?tab=logs`, '.uplot'],
@@ -207,7 +217,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/traces/${traceId}`, 'a[href*="/exceptions?"]'],
       [`/services/api_${run}?tab=runtime`, '.uplot'],
       [`/metrics?metric=process.memory.usage&where=${list(`service:api_${run}`)}&group_by=${list('service')}`, '.uplot'],
-      ['/dashboards', 'table tbody tr'],
+      ['/dashboards', 'section[aria-label=Dashboards] a'],
       [`/dashboards/${dashboardId}`, 'section .uplot'],
       [`/dashboards/${dashboardId}?service=api_${run}`, 'section .uplot'],
       ['/dashboards', 'section[aria-label=Templates] button'],

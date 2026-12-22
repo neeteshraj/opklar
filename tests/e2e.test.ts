@@ -772,7 +772,7 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
   assert.equal(detail.state.state, 'firing')
   assert.deepEqual(detail.events.map((e: any) => e.state), ['firing'])
   assert.equal((await call('GET', '/v1/alerts')).body.rules.find((r: any) => r.id === id).state.state, 'firing')
-  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing] Queue backlog ${run}`]))
+  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing · warning] Queue backlog ${run}`]))
   const email = (await (await fetch(`${MAIL_URL}/api/v1/message/${(await mail())[0]!.id}`)).json()) as any
   assert.match(email.Text, /orders 50/)
   assert.match(email.HTML, /queue=orders/)
@@ -781,7 +781,7 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
   // The value drops: the rule resolves and says so, once.
   await sendPoints([[Date.now(), 3]])
   await eventually(async () => assert.deepEqual(mine().map((r) => r.state), ['firing', 'ok']), 40_000)
-  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing] Queue backlog ${run}`, `[Resolved] Queue backlog ${run}`]))
+  await eventually(async () => assert.deepEqual((await mail()).map((m) => m.subject), [`[Firing · warning] Queue backlog ${run}`, `[Resolved] Queue backlog ${run}`]))
   assert.deepEqual((await call('GET', `/v1/alerts/${id}`)).body.events.map((e: any) => e.state), ['ok', 'firing'])
   assert.ok((await call('GET', '/v1/alerts/events')).body.events.some((e: any) => e.rule_id === id && e.state === 'ok'))
 
