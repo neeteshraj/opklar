@@ -103,7 +103,7 @@ export function SetupFile({ editable }: { editable: boolean }) {
                 </div>
               ))}
               {pending.preview.left_alone.length > 0 && (
-                <p className="text-faint">Not in the file, so left as they are: {pending.preview.left_alone.map((k) => KINDS.find(([x]) => x === k)?.[1].toLowerCase() ?? k).join(', ')}.</p>
+                <p className="text-faint">Not in the file, so left as they are: {pending.preview.left_alone.map((k) => KINDS.find(([x]) => x === k)?.[1] ?? k).map((l) => (/^[A-Z]{2}/.test(l) ? l : l.toLowerCase())).join(', ')}.</p>
               )}
               {pending.preview.missing_secrets.length > 0 && (
                 <p className="text-warn">Uptime checks use secrets this project does not have yet: {pending.preview.missing_secrets.join(', ')}. Add them under Secrets; until then the checks send {'{{secret.…}}'} as it is written.</p>
