@@ -1221,7 +1221,7 @@ function Transfer({ onImported }: { onImported: () => void }) {
       const body = JSON.parse(await file.text())
       const r = await api<{ created: number; updated: number; missing_secrets: string[] }>('/v1/uptime/import', {}, { method: 'POST', body })
       toast.success(`${r.created} created, ${r.updated} updated`)
-      if (r.missing_secrets.length) toast.warning(`Add ${r.missing_secrets.length === 1 ? 'this secret' : 'these secrets'} under Settings, Secrets, or the checks that use them fail: ${r.missing_secrets.join(', ')}`)
+      if (r.missing_secrets.length) toast.warning(`Add ${r.missing_secrets.length === 1 ? 'this secret' : 'these secrets'} under Settings, Secrets: until then the checks send {{secret.…}} as it is written. ${r.missing_secrets.join(', ')}`)
       onImported()
     } catch (e) {
       toast.error(e instanceof SyntaxError ? `Not valid JSON: ${e.message}` : (e as Error).message, { duration: 12_000 })

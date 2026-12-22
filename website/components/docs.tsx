@@ -539,7 +539,7 @@ done
         </p>
         <H2 id="as-json">As JSON</H2>
         <p>
-          <strong>Export</strong> on the Uptime page downloads every check&apos;s settings as JSON, to review a change or keep checks in a repository; <strong>Import</strong> reads such a file back, into this project or another. A check with the same name is updated, others are created, and nothing is saved if any check is wrong (each problem is named). Probe locations must exist where you import; secrets are never in the file, and an import names any the checks use that the project lacks. Both need permission to change checks, since checks carry their channels.
+          <strong>Export</strong> on the Uptime page downloads every check&apos;s settings as JSON, to review a change or keep checks in a repository; <strong>Import</strong> reads such a file back, into this project or another. A check with the same name is updated, others are created, and nothing is saved if any check is wrong (each problem is named). Probe locations must exist where you import; secrets are never in the file, and an import names any the checks use that the project lacks (until they are added, a check sends <code>{'{{secret.name}}'}</code> as it is written). Both need permission to change checks, since checks carry their channels.
         </p>
         <H2 id="tcp-dns">TCP ports and DNS</H2>
         <p>
