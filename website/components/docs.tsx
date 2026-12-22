@@ -527,7 +527,7 @@ done
     slug: 'uptime',
     group: 'Using Oriel',
     title: 'Uptime and status pages',
-    lead: 'HTTP, TCP and DNS checks from this server and from places you choose, with TLS certificate warnings, and public status pages with incidents and maintenance.',
+    lead: 'HTTP, TCP and DNS checks and heartbeats from this server and from places you choose, with TLS certificate warnings, and public status pages with incidents and maintenance.',
     body: (
       <>
         <H2 id="checks">Checks</H2>
@@ -538,6 +538,15 @@ done
         <p>
           Not everything worth watching is a web address. A <strong>TCP port</strong> check (<code>tcp://db.example.com:5432</code>) passes when the port accepts a connection in time, and sends nothing: for databases, mail servers, queues and brokers. A <strong>DNS</strong> check (<code>dns://example.com</code>) looks up a record (A, AAAA, CNAME, MX, TXT or NS) and passes when there is an answer, or one containing the text you give, such as the address a name must point to or <code>v=spf1</code> in its TXT. It asks the system resolver, or one you name (<code>1.1.1.1</code>), so a check from several places sees what each place sees. Probe agents run both from version 5.
         </p>
+        <H2 id="heartbeats">Heartbeats</H2>
+        <p>
+          For scheduled jobs (backups, imports, cron), Oriel probes nothing: the job calls its check. Choose <strong>Heartbeat</strong>, say how often the job runs (every 5 minutes to weekly) and how late a call may be, and the check&apos;s page shows its own address. A GET or POST to it says a run finished; <code>/start</code> as a run begins lets the check show how long runs take; <code>/fail</code>, with the error as the body, says it failed. The check is down when a call is late past its grace, or reports a failure, after the failures in a row you choose, and alerts as any check does. It waits for its first call before it can be late. The address is the only secret: only people who can change checks see it.
+        </p>
+        <Code lang="sh">{`
+curl -fsS -m 10 ${CONSOLE}/v1/heartbeat/<token>/start
+if ./backup.sh 2> err.txt; then curl -fsS -m 10 --retry 3 ${CONSOLE}/v1/heartbeat/<token>
+else curl -fsS -m 10 --data-binary @err.txt ${CONSOLE}/v1/heartbeat/<token>/fail; fi
+`}</Code>
         <H2 id="api-steps">API steps</H2>
         <p>
           A check can be a sequence of requests instead (<strong>API steps</strong> in its editor): any method, headers and body, each step with the statuses it accepts and assertions on what comes back (a JSON value at a path such as <code>data.items[0].id</code>, a header, the body, how long it took). A step can take values for later ones, from its JSON or a header, used as <code>{'{{name}}'}</code> in URLs, headers and bodies; <code>{'{{$uuid}}'}</code> and <code>{'{{$timestamp}}'}</code> are fresh each run. Every step must pass for the check to be up, and a failure names the step and why. People who cannot change checks see that headers and bodies are sent, not what is in them. Probe agents run API steps from version 2.

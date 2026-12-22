@@ -1,5 +1,6 @@
 // Uptime checks and their results in ClickHouse; each check's state, when it last ran, and the runner's
 // lock in Redis.
+import { randomBytes } from 'node:crypto'
 import type { Redis } from 'ioredis'
 import { chTime, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
@@ -148,7 +149,34 @@ export class UptimeRepository extends BaseRepository {
   }
 
   async forget(project: string, id: string) {
-    await this.redis.multi().hdel(STATE, `${project}:${id}`).hdel(LAST, `${project}:${id}`).del(`uptime:shot:${project}:${id}`).exec()
+    const token = await this.redis.get(`uptime:hb-of:${project}:${id}`)
+    const m = this.redis.multi().hdel(STATE, `${project}:${id}`).hdel(LAST, `${project}:${id}`).del(`uptime:shot:${project}:${id}`, `uptime:hb-of:${project}:${id}`, `uptime:beat:${project}:${id}`)
+    if (token) m.del(`uptime:hb:${token}`)
+    await m.exec()
+  }
+  // ---------- heartbeats: a token per check, pointing at it, and the last ping (and run start) ----------
+
+  async heartbeatToken(c: Pick<Check, 'project' | 'id'>) {
+    const existing = await this.redis.get(`uptime:hb-of:${c.project}:${c.id}`)
+    if (existing) return existing
+    const token = randomBytes(18).toString('base64url')
+    await this.redis.multi().set(`uptime:hb:${token}`, `${c.project}:${c.id}`).set(`uptime:hb-of:${c.project}:${c.id}`, token).exec()
+    return token
+  }
+  async heartbeatOf(token: string): Promise<{ project: string; id: string } | null> {
+    const v = await this.redis.get(`uptime:hb:${token}`)
+    if (!v) return null
+    const [project, id] = v.split(':')
+    return { project: project!, id: id! }
+  }
+  /** The last ping's time and the open run's start, in ms; 0 when there is none. */
+  async beats(checks: Pick<Check, 'project' | 'id'>[]): Promise<{ at: number; started: number }[]> {
+    if (!checks.length) return []
+    const rows = await Promise.all(checks.map((c) => this.redis.hmget(`uptime:beat:${c.project}:${c.id}`, 'at', 'started')))
+    return rows.map(([at, started]) => ({ at: Number(at ?? 0), started: Number(started ?? 0) }))
+  }
+  setBeat(c: Pick<Check, 'project' | 'id'>, fields: { at?: number; started?: number }) {
+    return this.redis.hset(`uptime:beat:${c.project}:${c.id}`, Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])))
   }
   async lastRuns(checks: Check[]): Promise<number[]> {
     if (!checks.length) return []

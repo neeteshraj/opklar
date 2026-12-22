@@ -33,6 +33,8 @@ type Spec = {
   steps?: Step[]
   /** A browser check: a real browser loads the page. */
   browser?: { wait_for: string; text_contains: string; max_load_ms: number; actions?: BrowserAction[] } | null
+  /** A heartbeat's leeway before a late ping counts as missed. */
+  grace_seconds?: number
   /** A DNS check's lookup (dns://name). */
   dns?: { type: DnsType; expect: string; resolver: string } | null
   failures: number
@@ -57,6 +59,8 @@ type Check = Spec & {
 type Timings = { ttfb_ms: number | null; dom_ms: number | null; load_ms: number | null; lcp_ms: number | null; console_errors: number; failed_requests: number }
 type Probe = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at?: string | null; steps?: StepResult[]; timings?: Timings | null; screenshot?: string | null; actions?: ActionResult[] }
 type Detail = Check & {
+  /** A heartbeat's ping token (null for people who cannot edit checks) and last ping, in ms. */
+  heartbeat?: { token: string | null; last_ping: number | null }
   recent: (Probe & { at: string; location: string })[]
   by_location: { location: string; at: string; ok: boolean; status: number; duration_ms: number | null; error: string; avg_ms: number | null; n: number; failed: number; fails: number }[]
 }
@@ -64,8 +68,10 @@ type Detail = Check & {
 const BLANK: Spec = { name: '', url: 'https://', method: 'GET', interval_seconds: 60, timeout_ms: 10_000, expect_status: '2xx', body_contains: '', follow_redirects: true, failures: 2, cert_warn_days: 14, severity: 'critical', channels: [], enabled: true, locations: ['server'], quorum: 'majority' }
 const INTERVALS = [30, 60, 300, 600, 3600]
 /** What a check probes, as it reads: "GET https://…", "MX dns://…", "tcp://…". */
-const target = (c: Spec) => (c.url.startsWith('tcp:') ? c.url : c.url.startsWith('dns:') ? `${c.dns?.type ?? 'A'} ${c.url}` : `${c.method} ${c.url}`)
-const every = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${s / 60}m` : `${s / 3600}h`)
+const target = (c: Spec) => (c.url.startsWith('heartbeat:') ? 'heartbeat' : c.url.startsWith('tcp:') ? c.url : c.url.startsWith('dns:') ? `${c.dns?.type ?? 'A'} ${c.url}` : `${c.method} ${c.url}`)
+const every = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${s / 60}m` : s < 86_400 ? `${s / 3600}h` : s % 604_800 === 0 ? `${s / 604_800}w` : `${s / 86_400}d`)
+/** How often a heartbeat's job runs: from every 5 minutes to weekly. */
+const BEAT_INTERVALS = [300, 900, 3600, 6 * 3600, 86_400, 604_800]
 const specOf = ({ id: _, state: _s, uptime: _u, response: _r, cert_expires_at: _c, bars: _b, ...spec }: Check): Spec => spec
 /** How long since a time, as a duration whatever the times preference: "4m", "3h 12m", "2d 5h". */
 function lasted(iso: string) {
@@ -606,6 +612,7 @@ export function CheckPage() {
   if (isLoading) return <Loading rows={8} />
   if (!data) return <div className="p-4"><ErrorBox error={error} /></div>
   const c = data
+  const beat = c.url.startsWith('heartbeat:')
   const refresh = () => queryClient.invalidateQueries({ queryKey: [`/v1/uptime/${id}`] })
   // Every half hour of the week, so the axis spans the week however few probes there are yet.
   const STEP = 1800
@@ -630,7 +637,7 @@ export function CheckPage() {
       >
         {canEdit && (
           <>
-            <Button
+            {!beat && <Button
               size="sm"
               variant="outline"
               className="h-7 gap-1.5"
@@ -650,7 +657,7 @@ export function CheckPage() {
               }}
             >
               <Play className="size-3.5" /> {running ? 'Checking…' : 'Check now'}
-            </Button>
+            </Button>}
             <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setEditing(true)}>
               <Pencil className="size-3.5" /> Edit
             </Button>
@@ -685,8 +692,8 @@ export function CheckPage() {
           <Stat label="Up, 24 hours" value={<span className={uptimeTone(c.uptime.day)}>{percent(c.uptime.day)}</span>} />
           <Stat label="Up, 7 days" value={<span className={uptimeTone(c.uptime.week)}>{percent(c.uptime.week)}</span>} />
           <Stat label="Up, 30 days" value={<span className={uptimeTone(c.uptime.month)}>{percent(c.uptime.month)}</span>} />
-          <Stat label="Response, average" value={duration(c.response.avg_ms)} hint={`p95 ${duration(c.response.p95_ms)}`} />
-          <Stat label="Certificate" value={<CertTag iso={c.cert_expires_at} warn={c.cert_warn_days} />} hint={c.cert_expires_at ? `expires ${c.cert_expires_at.slice(0, 10)}` : 'not HTTPS, or not checked yet'} />
+          <Stat label={beat ? 'Run time, average' : 'Response, average'} value={duration(c.response.avg_ms)} hint={beat ? 'when the job calls /start first' : `p95 ${duration(c.response.p95_ms)}`} />
+          {beat ? <Stat label="Last ping" value={c.heartbeat?.last_ping ? ago(new Date(c.heartbeat.last_ping).toISOString()) : 'never'} hint={`expected every ${every(c.interval_seconds)}${c.grace_seconds ? `, ${every(c.grace_seconds)} grace` : ''}`} /> : <Stat label="Certificate" value={<CertTag iso={c.cert_expires_at} warn={c.cert_warn_days} />} hint={c.cert_expires_at ? `expires ${c.cert_expires_at.slice(0, 10)}` : 'not HTTPS, or not checked yet'} />}
         </StatStrip>
         <Panel title="Availability, last 7 days" bodyClassName="grid gap-2 p-4">
           <Availability bars={c.bars} hours={24 * 7} segments={168} className="h-8" />
@@ -714,6 +721,7 @@ export function CheckPage() {
             />
           </Panel>
         )}
+        {beat && <PingAddress token={c.heartbeat?.token ?? null} />}
         {c.browser && <CheckVitals id={id} />}
         {c.browser && <LastFailure id={id} />}
         <Panel title="Recent checks" bodyClassName="p-0">
@@ -768,9 +776,10 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
   const inBrowser = !!s.browser
   const tcp = s.url.startsWith('tcp:')
   const dns = s.url.startsWith('dns:')
-  const web = !tcp && !dns
+  const beat = s.url.startsWith('heartbeat:')
+  const web = !tcp && !dns && !beat
   const hasBrowser = useApi<{ browser: boolean }>('/v1/uptime').data?.browser ?? false
-  const address = tcp ? /^tcp:\/\/[^/\s:]+:\d+\/?$/ : dns ? /^dns:\/\/[^/\s:]+\/?$/ : /^https?:\/\/[^/\s]+/
+  const address = beat ? /^heartbeat:\/\/[^/\s]+/ : tcp ? /^tcp:\/\/[^/\s:]+:\d+\/?$/ : dns ? /^dns:\/\/[^/\s:]+\/?$/ : /^https?:\/\/[^/\s]+/
   const valid = s.name.trim() && address.test(s.url) && s.locations.length > 0 && (!multi || s.steps!.every((x) => x.name.trim() && x.url.trim()))
   // The host of whatever address is typed, to carry over when the kind changes.
   const host = /^[a-z]+:\/\/([^/:\s]+)/.exec(s.url)?.[1] ?? ''
@@ -801,14 +810,16 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             <div className="justify-self-start">
               <Segmented
                 label="Kind of check"
-                value={tcp ? 'tcp' : dns ? 'dns' : inBrowser ? 'browser' : multi ? 'steps' : 'one'}
+                value={beat ? 'beat' : tcp ? 'tcp' : dns ? 'dns' : inBrowser ? 'browser' : multi ? 'steps' : 'one'}
                 onChange={(v) => {
+                  if (v === 'beat') return set({ url: `heartbeat://${slugOf(s.name) || 'job'}`, steps: [], browser: null, dns: null, interval_seconds: 3600, grace_seconds: s.grace_seconds || 300, failures: 1 })
                   const url = v === 'tcp' ? (tcp ? s.url : `tcp://${host}:443`) : v === 'dns' ? (dns ? s.url : `dns://${host}`) : web ? s.url : `https://${host}`
                   set({
                     url,
                     steps: v === 'steps' ? [newStep(1, /^https?:\/\/[^/\s]+/.test(url) ? url : 'https://')] : [],
                     browser: v === 'browser' ? { wait_for: '', text_contains: '', max_load_ms: 0, actions: [] } : null,
                     dns: v === 'dns' ? (s.dns ?? { type: 'A', expect: '', resolver: '' }) : null,
+                    ...(beat ? { interval_seconds: 60, failures: 2 } : {}),
                     ...(v === 'browser' ? { timeout_ms: Math.max(s.timeout_ms, 20_000) } : {}),
                   })
                 }}
@@ -818,20 +829,25 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
                   { value: 'browser', label: 'Browser' },
                   { value: 'tcp', label: 'TCP port' },
                   { value: 'dns', label: 'DNS' },
+                  { value: 'beat', label: 'Heartbeat' },
                 ]}
               />
             </div>
           </Field>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <Field label="Name">
-              <Input value={s.name} onChange={(e) => set({ name: e.target.value })} placeholder="Checkout API" maxLength={200} className="h-8 text-[12.5px]" autoFocus />
+              <Input value={s.name} onChange={(e) => set({ name: e.target.value, ...(beat && !id ? { url: `heartbeat://${slugOf(e.target.value) || 'job'}` } : {}) })} placeholder={beat ? 'Nightly backup' : 'Checkout API'} maxLength={200} className="h-8 text-[12.5px]" autoFocus />
             </Field>
+            {beat ? (
+              <p className="self-end pb-1 text-[11.5px] text-faint">Oriel probes nothing: the job calls this check&apos;s own address when it finishes, shown once it is saved. It is down when a call is late or reports a failure.</p>
+            ) : (
             <Field label={multi ? 'Address it is known by' : 'Address'}>
               <div className="flex gap-2">
                 {web && !multi && !inBrowser && <Segmented label="Method" value={s.method} onChange={(method) => set({ method })} options={[{ value: 'GET', label: 'GET' }, { value: 'HEAD', label: 'HEAD' }]} />}
                 <Input value={s.url} onChange={(e) => set({ url: e.target.value.trim() })} placeholder={tcp ? 'tcp://db.example.com:5432' : dns ? 'dns://example.com' : 'https://api.example.com/health'} className="num h-8 flex-1 text-[12.5px]" />
               </div>
             </Field>
+            )}
           </div>
           {inBrowser && (
             <div className="grid gap-3 rounded-md border p-3">
@@ -893,13 +909,15 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               <StepsEditor steps={s.steps!} onChange={(steps) => set({ steps })} />
             </Field>
           )}
-          <Field label="Every">
+          <Field label={beat ? 'The job runs every' : 'Every'}>
             <div className="justify-self-start">
-              <Segmented label="Interval" value={String(s.interval_seconds)} onChange={(v) => set({ interval_seconds: Number(v) })} options={INTERVALS.map((i) => ({ value: String(i), label: every(i) }))} />
+              <Segmented label="Interval" value={String(s.interval_seconds)} onChange={(v) => set({ interval_seconds: Number(v) })} options={(beat ? BEAT_INTERVALS : INTERVALS).map((i) => ({ value: String(i), label: every(i) }))} />
             </div>
           </Field>
           <div className="grid items-end gap-3 sm:grid-cols-3">
-            {num('Timeout, ms', s.timeout_ms, (timeout_ms) => set({ timeout_ms }), 1000, 30_000)}
+            {beat
+              ? num('Grace, minutes', Math.round((s.grace_seconds ?? 0) / 60), (m) => set({ grace_seconds: m * 60 }), 0, 1440)
+              : num('Timeout, ms', s.timeout_ms, (timeout_ms) => set({ timeout_ms }), 1000, 30_000)}
             {num('Down after failures', s.failures, (failures) => set({ failures }), 1, 10)}
             {web && num('Cert warning, days', s.cert_warn_days, (cert_warn_days) => set({ cert_warn_days }), 0, 90)}
           </div>
@@ -918,7 +936,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
             </Field>
             )}
           </div>
-          {places.length > 1 && (
+          {places.length > 1 && !beat && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <Field label="Run from">
                 <div className="flex flex-wrap gap-1.5">
@@ -1063,6 +1081,25 @@ function CheckVitals({ id }: { id: string }) {
         </>
       ) : (
         <Empty title="No measurements yet" />
+      )}
+    </Panel>
+  )
+}
+
+/** Where a heartbeat's job calls, and how: at the end of a run, with /start and /fail around it if it can. */
+function PingAddress({ token }: { token: string | null }) {
+  const url = `${location.origin}/v1/heartbeat/${token}`
+  return (
+    <Panel title="Ping address" bodyClassName="grid gap-3 p-4">
+      {token ? (
+        <>
+          <p className="text-[12.5px] text-muted-foreground">
+            Call it when the job finishes; a GET or a POST will do. Call <code>/start</code> as it begins to see how long runs take, and <code>/fail</code> with the error in the body when it fails. Anyone with this address can report for the job: keep it with the job&apos;s secrets.
+          </p>
+          <CodeBlock code={`# at the end of the job\ncurl -fsS -m 10 --retry 3 ${url}\n\n# around it, with run time and failures\ncurl -fsS -m 10 ${url}/start\nif ./backup.sh 2> err.txt; then curl -fsS -m 10 ${url}\nelse curl -fsS -m 10 --data-binary @err.txt ${url}/fail; fi`} />
+        </>
+      ) : (
+        <p className="text-[12.5px] text-muted-foreground">The job calls a private address; people who can change checks see it here.</p>
       )}
     </Panel>
   )

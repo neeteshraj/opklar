@@ -27,11 +27,14 @@ const stepSchema = z.strictObject({
 })
 export const checkSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  // http(s):// a page or API; tcp://host:port a port that must accept connections; dns://name a name that must resolve.
-  url: z.url({ protocol: /^(https?|tcp|dns)$/ }).max(2048),
+  // http(s):// a page or API; tcp://host:port a port that must accept connections; dns://name a name that must resolve;
+  // heartbeat://name a job that calls Oriel (its ping address is made for it), not probed at all.
+  url: z.url({ protocol: /^(https?|tcp|dns|heartbeat)$/ }).max(2048),
   method: z.enum(['GET', 'HEAD']).default('GET'),
-  /** How often: every 30 seconds to every hour. */
-  interval_seconds: z.number().int().min(30).max(3600).default(60),
+  /** How often: every 30 seconds to every hour; for a heartbeat, how often its job runs, up to every 30 days. */
+  interval_seconds: z.number().int().min(30).max(30 * 86_400).default(60),
+  /** A heartbeat's leeway: how late a ping may be before the check counts it as missed. */
+  grace_seconds: z.number().int().min(0).max(86_400).default(0),
   timeout_ms: z.number().int().min(1000).max(30_000).default(10_000),
   expect_status: statusExpectation.default('2xx'),
   body_contains: z.string().max(200).default(''),
@@ -80,9 +83,12 @@ export const checkSchema = z.object({
   enabled: z.boolean().default(true),
 })
   .refine((c) => !(c.browser && c.steps.length), { path: ['browser'], message: 'a check runs API steps or a browser, not both' })
+  .refine((c) => c.url.startsWith('heartbeat:') || c.interval_seconds <= 3600, { path: ['interval_seconds'], message: 'checks run at least every hour; only heartbeats wait longer' })
   .refine((c) => /^https?:/.test(c.url) || (!c.browser && !c.steps.length), { path: ['url'], message: 'API steps and browser checks need an http(s) address' })
   .refine((c) => !c.url.startsWith('tcp:') || /^tcp:\/\/[^/:]+(:\d+)$|^tcp:\/\/\[[^\]]+\]:\d+$/.test(c.url.replace(/\/$/, '')), { path: ['url'], message: 'a TCP check is tcp://host:port' })
   .transform((c) => (c.url.startsWith('dns:') ? { ...c, dns: c.dns ?? { type: 'A' as const, expect: '', resolver: '' } } : { ...c, dns: null }))
+  // A heartbeat is called on this server: it has no other place to be heard from.
+  .transform((c) => (c.url.startsWith('heartbeat:') ? { ...c, locations: ['server'], quorum: 'any' as const } : c))
 export type CheckSpec = z.infer<typeof checkSchema>
 export type Check = CheckSpec & { id: string; project: string }
 /** Where a check stands between probes, kept in Redis. */

@@ -28,4 +28,5 @@ test('agents are sent only the checks they can run', () => {
   // TCP and DNS checks from version 5.
   assert.equal(agentCanRun({ url: 'tcp://db:5432' } as never, 'oriel-probe/4 +browser'), false)
   assert.equal(agentCanRun({ url: 'dns://example.com' } as never, 'oriel-probe/5'), true)
+  assert.equal(agentCanRun({ url: 'heartbeat://backup' } as never, 'oriel-probe/5 +browser'), false)
 })

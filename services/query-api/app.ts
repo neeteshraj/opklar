@@ -14,7 +14,7 @@ import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
-import { ProbeController, UptimeController } from './modules/uptime/controller.ts'
+import { HeartbeatController, ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
@@ -261,6 +261,12 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   await app.register(async (pages) => {
     pages.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))))
     mount(pages, container, [PublicStatusController])
+  })
+
+  // Heartbeats: scheduled jobs calling with their check's token, whatever they send (curl -d, text, JSON).
+  await app.register(async (beats) => {
+    beats.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => done(null, body))
+    mount(beats, container, [HeartbeatController])
   })
 
   // Probe agents elsewhere: their location's token opens their checks and their results, and nothing else.

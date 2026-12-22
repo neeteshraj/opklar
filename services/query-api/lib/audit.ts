@@ -64,7 +64,7 @@ const QUIET = /^\/v1\/(auth\/(me|config|avatars)|server\/(retention|security)|on
 export function audited(method: string, url: string) {
   if (!url.startsWith('/v1/')) return false
   // Probe agents report every few seconds: machine traffic, not people acting.
-  if (url.startsWith('/v1/probe/')) return false
+  if (url.startsWith('/v1/probe/') || url.startsWith('/v1/heartbeat/')) return false
   // A recording's frames and keystrokes, many a second: its start and end are recorded, and the check it makes.
   if (url === '/v1/uptime/recordings/:id/frame' || url === '/v1/uptime/recordings/:id/input') return false
   if (method === 'OPTIONS' || method === 'HEAD') return false

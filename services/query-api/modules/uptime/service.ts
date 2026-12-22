@@ -30,6 +30,17 @@ const BARS = 48
 export const multiOf = (checks: Pick<Check, 'id' | 'locations'>[]) => checks.filter((c) => (c.locations ?? [SERVER]).length > 1).map((c) => c.id)
 export type ReportedResult = { check_id: string; at: string; ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null; timings?: Partial<BrowserTimings> | null; screenshot?: string | null }
 
+const isHeartbeat = (c: Pick<Check, 'url'>) => c.url.startsWith('heartbeat:')
+
+/**
+ * Why a heartbeat counts as missed now, or null: silent past its interval and grace, counted from the later of
+ * its last ping and its last miss, so a silent job fails once per interval. Never pinged: waiting, not missed.
+ */
+export function heartbeatMissed(c: Pick<Check, 'interval_seconds' | 'grace_seconds'>, lastPing: number, lastMiss: number, now: number) {
+  if (!lastPing || now - Math.max(lastPing, lastMiss) < (c.interval_seconds + (c.grace_seconds ?? 0)) * 1000) return null
+  return `no ping since ${new Date(lastPing).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
 /** The agent version a probe agent sent (x-probe-version), 1 when it sent none. */
 const agentVersion = (version: string) => Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
 
@@ -40,6 +51,8 @@ const agentVersion = (version: string) => Number(/oriel-probe\/(\d+)/.exec(versi
  */
 export function agentCanRun(c: Pick<Check, 'steps' | 'browser'> & { url?: string }, version = '') {
   const v = agentVersion(version)
+  // A heartbeat is called on this server, never probed.
+  if (c.url?.startsWith('heartbeat:')) return false
   // TCP and DNS checks: version 5. An older agent would request tcp:// as a web address.
   if (c.url && !/^https?:/.test(c.url)) return v >= 5
   if (c.browser) return v >= 4 && /\+browser\b/.test(version)
@@ -86,13 +99,53 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   async runDue(now: number) {
     // This server probes the checks that list it; agents elsewhere probe theirs and report.
-    const checks = (await this.repo.all()).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(SERVER))
+    const all = (await this.repo.all()).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(SERVER))
+    await this.missedBeats(all.filter(isHeartbeat), now)
+    const checks = all.filter((c) => !isHeartbeat(c))
     const last = await this.repo.lastRuns(checks)
     // Due when its interval has passed, give or take a tick: a 60s check runs every 60s, not every 75s.
     const due = checks.filter((c, i) => now - last[i]! >= c.interval_seconds * 1000 - (TICK_SECONDS * 1000) / 2)
     if (!due.length) return
     await this.repo.markRun(due, now)
     for (let i = 0; i < due.length; i += PARALLEL) await this.runAll(due.slice(i, i + PARALLEL))
+  }
+
+  /**
+   * Heartbeats whose job has not called within its interval and grace: a failure, once per interval while it
+   * stays silent. A heartbeat never called is waiting for its first ping, not failing.
+   */
+  private async missedBeats(checks: Check[], now: number) {
+    if (!checks.length) return
+    const [beats, last] = await Promise.all([this.repo.beats(checks), this.repo.lastRuns(checks)])
+    const items: { check: Check; result: ProbeResult; at: number; location: string }[] = []
+    checks.forEach((check, i) => {
+      const error = heartbeatMissed(check, beats[i]!.at, last[i]!, now)
+      if (error) items.push({ check, at: now, location: SERVER, result: { ok: false, status: 0, duration_ms: 0, error, cert_expires_at: null } })
+    })
+    if (!items.length) return
+    await this.repo.markRun(items.map((x) => x.check), now)
+    await this.settle(items)
+  }
+
+  /**
+   * A heartbeat's job calling: "start" notes when a run began, "ok" and "fail" end it. Unknown tokens are
+   * refused; a disabled check is answered but not recorded.
+   * ponytail: a job pinging many times a second writes a result each time; a per-check throttle if that happens.
+   */
+  async beat(token: string, kind: 'start' | 'ok' | 'fail', message = '') {
+    if (!/^[\w-]{10,64}$/.test(token)) throw fail(404, 'no such heartbeat')
+    const found = await this.repo.heartbeatOf(token)
+    const check = found && (await this.repo.get(found.project, found.id))
+    if (!check || !isHeartbeat(check)) throw fail(404, 'no such heartbeat')
+    if (!check.enabled) return
+    const now = Date.now()
+    if (kind === 'start') return void (await this.repo.setBeat(check, { started: now }))
+    const { started } = (await this.repo.beats([check]))[0]!
+    // A run's length, when it said it started within its interval and grace.
+    const duration = started && now - started <= (check.interval_seconds + (check.grace_seconds ?? 0)) * 1000 ? now - started : 0
+    await this.repo.setBeat(check, { at: now, started: 0 })
+    await this.repo.markRun([check], now)
+    await this.settle([{ check, at: now, location: SERVER, result: { ok: kind === 'ok', status: 0, duration_ms: Math.min(duration, 86_400_000), error: kind === 'ok' ? '' : message.trim().slice(0, 500) || 'the job reported a failure', cert_expires_at: null } }])
   }
 
   /** Probes checks from this server, then settles the results like any location's. */
@@ -251,6 +304,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
     const [[state], [summary], bars, recent, places] = await Promise.all([this.repo.states([check]), this.repo.summary(project, [id], multiOf([check])), this.repo.bars(project, [id], 24 * 7, 7 * 48, multiOf([check])), this.repo.recent(project, id, 200), this.repo.byLocation(project, id)])
     return {
       ...this.view(check, state ?? null, summary, bars),
+      // A heartbeat's ping token and last ping: the controller keeps the token from people who cannot edit checks.
+      ...(isHeartbeat(check) ? { heartbeat: { token: await this.repo.heartbeatToken(check), last_ping: ((await this.repo.beats([check]))[0]!.at || null) } } : {}),
       recent: recent.map((r) => ({ ...r, ok: !!r.ok, status: Number(r.status), duration_ms: Number(r.duration_ms) })),
       by_location: places.map((p) => ({ location: p.location, at: p.at, ok: !!p.ok, status: Number(p.status), duration_ms: ms(p.duration_ms), error: p.error, avg_ms: ms(p.avg_ms), n: Number(p.n), failed: Number(p.failed), fails: state?.locations?.[p.location]?.fails ?? 0 })),
     }
@@ -280,12 +335,14 @@ export class UptimeService extends BaseService<UptimeRepository> {
     if ((await this.repo.list(project)).length >= 200) throw fail(400, 'at most 200 uptime checks per project')
     const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
+    if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
     return { id, project, ...spec }
   }
 
   async update(project: string, id: string, spec: CheckSpec) {
     await this.find(project, id)
     await this.repo.save(project, id, spec)
+    if (spec.url.startsWith('heartbeat:')) await this.repo.heartbeatToken({ project, id })
     return { id, project, ...spec }
   }
 
@@ -298,6 +355,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
   /** Runs a check now, as the runner would, and answers with the result. */
   async runNow(project: string, id: string) {
     const check = await this.find(project, id)
+    if (isHeartbeat(check)) throw fail(400, 'a heartbeat is not probed: it waits for its job to call')
     await this.repo.markRun([check], Date.now())
     const [result] = await this.runAll([check])
     return result!
@@ -305,6 +363,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /** Tries a check that is not saved yet: nothing is recorded or sent. */
   async tryOut(project: string, spec: CheckSpec) {
+    if (spec.url.startsWith('heartbeat:')) throw fail(400, 'a heartbeat is not probed: it waits for its job to call')
     return runCheck(spec, await this.secretsFor(project, spec), this.browserUrl)
   }
 

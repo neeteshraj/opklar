@@ -96,7 +96,9 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get('/:id')
   async get(req: ById) {
     const check = await this.service.get(req.project, req.params.id)
-    return (await req.can('alerts:write')) ? check : hideSteps(hideChannels(check))
+    if (await req.can('alerts:write')) return check
+    // The ping address lets anyone report the job: only people who can change checks see it.
+    return { ...hideSteps(hideChannels(check)), ...('heartbeat' in check && check.heartbeat ? { heartbeat: { ...check.heartbeat, token: null } } : {}) }
   }
 
   @Post('', { scope: 'alerts:write', status: 201 })
@@ -158,6 +160,42 @@ export class ProbeController extends BaseController<UptimeService> {
   @Post('/results', { scope: false, bodyLimit: 16 * 1024 * 1024 })
   report(req: FastifyRequest) {
     return this.service.report(req.project, req.probeLocation, this.parse(resultsBody, req.body))
+  }
+}
+
+type ByToken = FastifyRequest<{ Params: { token: string }; Body: unknown }>
+/** What a job sends with /fail: its error, as text or as {"message": …}; at most 500 characters are kept. */
+const messageOf = (body: unknown) => (typeof body === 'string' ? body : typeof body === 'object' && body && 'message' in body ? String((body as { message: unknown }).message) : '')
+
+/**
+ * Heartbeats: a scheduled job calls its check's address when it finishes (GET or POST), /start when it begins,
+ * and /fail when it fails. Open to anyone with the address; the token in it is the only secret.
+ */
+@Controller('/v1/heartbeat', UptimeService)
+export class HeartbeatController extends BaseController<UptimeService> {
+  @Get('/:token')
+  ok(req: ByToken) {
+    return this.service.beat(req.params.token, 'ok').then(() => 'ok\n')
+  }
+  @Post('/:token', { scope: false })
+  okPost(req: ByToken) {
+    return this.ok(req)
+  }
+  @Get('/:token/start')
+  start(req: ByToken) {
+    return this.service.beat(req.params.token, 'start').then(() => 'ok\n')
+  }
+  @Post('/:token/start', { scope: false })
+  startPost(req: ByToken) {
+    return this.start(req)
+  }
+  @Get('/:token/fail')
+  fail(req: ByToken) {
+    return this.service.beat(req.params.token, 'fail').then(() => 'ok\n')
+  }
+  @Post('/:token/fail', { scope: false, bodyLimit: 16 * 1024 })
+  failPost(req: ByToken) {
+    return this.service.beat(req.params.token, 'fail', messageOf(req.body)).then(() => 'ok\n')
   }
 }
 
