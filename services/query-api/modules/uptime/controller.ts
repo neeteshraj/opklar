@@ -107,6 +107,13 @@ export class UptimeController extends BaseController<UptimeService> {
   }
 
   // Probing an address the person chose is a change-level power: it reaches whatever this server can.
+  /** Pauses or resumes all checks with a tag at once. */
+  @Post('/enabled', { scope: 'alerts:write' })
+  setEnabled(req: FastifyRequest) {
+    const { tag, enabled } = this.parse(z.strictObject({ tag: z.string().trim().min(1).max(40), enabled: z.boolean() }), req.body)
+    return this.service.setEnabled(req.project, tag, enabled)
+  }
+
   @Post('/try', { scope: 'alerts:write' })
   tryOut(req: FastifyRequest) {
     return this.service.tryOut(req.project, this.parse(checkSchema, req.body))

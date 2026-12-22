@@ -78,6 +78,12 @@ export const checkSchema = z.object({
   locations: z.array(z.string().min(1).max(64)).min(1).max(10).default(['server']),
   /** Down when any, most, or all of its active locations are failing. */
   quorum: z.enum(['any', 'majority', 'all']).default('majority'),
+  /** Labels to find, filter and pause checks by together: a team, an environment, a customer. */
+  tags: z
+    .array(z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N} _.:/-]+$/u, 'tags are letters, digits, spaces and _ . : / -'))
+    .max(10)
+    .default([])
+    .transform((t) => [...new Set(t)]),
   severity: z.enum(['critical', 'warning', 'info']).default('critical'),
   channels: z.array(channelSchema).max(10).default([]),
   enabled: z.boolean().default(true),

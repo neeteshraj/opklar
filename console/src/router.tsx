@@ -157,7 +157,7 @@ const replays = createRoute({ getParentRoute: () => root, path: '/replays', comp
 const replay = createRoute({ getParentRoute: () => root, path: '/replays/$id', component: page(() => import('@/pages/replays'), 'ReplayPage'), validateSearch: z.object({ at: str }) })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: page(() => import('@/pages/people'), 'PeoplePage'), validateSearch: timeSearch })
 const person = createRoute({ getParentRoute: () => root, path: '/people/$id', component: page(() => import('@/pages/people'), 'PersonPage'), validateSearch: timeSearch })
-const uptime = createRoute({ getParentRoute: () => root, path: '/uptime', component: page(() => import('@/pages/uptime'), 'UptimePage') })
+const uptime = createRoute({ getParentRoute: () => root, path: '/uptime', component: page(() => import('@/pages/uptime'), 'UptimePage'), validateSearch: z.object({ q: str, tag: str }) })
 const uptimeCheck = createRoute({ getParentRoute: () => root, path: '/uptime/$id', component: page(() => import('@/pages/uptime'), 'CheckPage') })
 const oncall = createRoute({ getParentRoute: () => root, path: '/oncall', component: page(() => import('@/pages/oncall'), 'OncallPage') })
 const pipelines = createRoute({ getParentRoute: () => root, path: '/pipelines', component: page(() => import('@/pages/pipelines'), 'PipelinesPage'), validateSearch: z.object({ edit: z.string().max(64).optional() }) })

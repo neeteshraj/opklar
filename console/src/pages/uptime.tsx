@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
@@ -44,6 +44,8 @@ type Spec = {
   enabled: boolean
   locations: string[]
   quorum: 'any' | 'majority' | 'all'
+  /** Labels to filter and pause checks by together. */
+  tags?: string[]
 }
 type DnsType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS'
 type ProbeLocation = { id: string; name: string; created_at: string; last_seen?: string; version?: string }
@@ -131,8 +133,24 @@ export function UptimePage() {
   const { data, error, isLoading } = useApi<{ checks: Check[] }>('/v1/uptime', {}, { refetchInterval: 15_000 })
   const canEdit = useCan('alerts:write')
   const navigate = useNavigate()
+  const search = useSearch({ from: '/uptime' })
   const [editing, setEditing] = useState<{ id?: string; spec: Spec } | null>(null)
-  const checks = data?.checks ?? []
+  const queryClient = useQueryClient()
+  const all = data?.checks ?? []
+  const tags = [...new Set(all.flatMap((c) => c.tags ?? []))].sort((a, b) => a.localeCompare(b))
+  const q = (search.q ?? '').trim().toLowerCase()
+  // The list as filtered: by a tag, and by name or address.
+  const checks = all.filter((c) => (!search.tag || (c.tags ?? []).includes(search.tag)) && (!q || c.name.toLowerCase().includes(q) || c.url.toLowerCase().includes(q)))
+  const filter = (change: { q?: string; tag?: string }) => navigate({ to: '/uptime', search: { ...search, ...change }, replace: true })
+  const setAll = async (enabled: boolean) => {
+    try {
+      const { changed } = await api<{ changed: number }>('/v1/uptime/enabled', {}, { method: 'POST', body: { tag: search.tag, enabled } })
+      toast.success(`${changed} ${changed === 1 ? 'check' : 'checks'} ${enabled ? 'resumed' : 'paused'}`)
+      await queryClient.invalidateQueries({ queryKey: ['/v1/uptime'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   const down = checks.filter((c) => c.state.status === 'down').length
   const known = checks.filter((c) => c.uptime.day !== null)
   const overall = known.length ? known.reduce((a, c) => a + c.uptime.day!, 0) / known.length : null
@@ -145,7 +163,13 @@ export function UptimePage() {
         <span className="flex min-w-0 items-center gap-3">
           <StatusDot status={c.enabled ? c.state.status : 'unknown'} />
           <span className="grid min-w-0">
-            <span className="truncate font-medium">{c.name}{!c.enabled && <span className="ml-2 text-[11px] font-normal text-faint">paused</span>}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium">{c.name}</span>
+              {!c.enabled && <span className="text-[11px] text-faint">paused</span>}
+              {(c.tags ?? []).map((t) => (
+                <span key={t} className="shrink-0 rounded-[4px] bg-secondary px-1.5 text-[11px] text-muted-foreground">{t}</span>
+              ))}
+            </span>
             <span className="num truncate text-[11.5px] text-faint">{target(c)}</span>
           </span>
         </span>
@@ -172,11 +196,34 @@ export function UptimePage() {
       <div className="grid gap-4 p-4">
         <ErrorBox error={error} />
         <StatStrip loading={isLoading}>
-          <Stat label="Checks" value={checks.length} />
+          <Stat label="Checks" value={checks.length} hint={checks.length !== all.length ? `of ${all.length}` : undefined} />
           <Stat label="Down now" value={down} tone={down ? 'error' : 'ok'} />
           <Stat label="Up, last 24 hours" value={percent(overall)} tone={overall === null ? undefined : overall >= 0.999 ? 'ok' : overall >= 0.99 ? undefined : 'warn'} />
           <Stat label="Certificates expiring" value={checks.filter((c) => (certDays(c.cert_expires_at) ?? 999) <= Math.max(c.cert_warn_days, 1)).length} />
         </StatStrip>
+        {all.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input value={search.q ?? ''} onChange={(e) => filter({ q: e.target.value || undefined })} placeholder="Find a check by name or address" aria-label="Find a check" className="h-7 w-64 text-[12.5px]" />
+            {tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tags">
+                {['', ...tags].map((t) => {
+                  const on = (search.tag ?? '') === t
+                  return (
+                    <button key={t || '*'} type="button" aria-pressed={on} onClick={() => filter({ tag: t || undefined })} className={cn('h-7 rounded-full border px-3 text-[12px] text-muted-foreground', on && 'border-primary/60 bg-accent/60 text-foreground')}>
+                      {t || 'All'} <span className="num text-faint">{t ? all.filter((c) => (c.tags ?? []).includes(t)).length : all.length}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            {canEdit && search.tag && checks.length > 0 && (
+              <span className="ml-auto flex items-center gap-2">
+                {checks.some((c) => c.enabled) && <Button size="sm" variant="outline" className="h-7" onClick={() => setAll(false)}>Pause all tagged {search.tag}</Button>}
+                {checks.some((c) => !c.enabled) && <Button size="sm" variant="outline" className="h-7" onClick={() => setAll(true)}>Resume all tagged {search.tag}</Button>}
+              </span>
+            )}
+          </div>
+        )}
         <Panel bodyClassName="p-0">
           {isLoading ? (
             <Loading rows={6} />
@@ -187,6 +234,7 @@ export function UptimePage() {
               rowKey={(c) => c.id}
               onRowClick={(c) => navigate({ to: '/uptime/$id', params: { id: c.id } })}
               empty={
+                all.length ? <Empty title="No checks match">Clear the search or choose another tag.</Empty> :
                 <Empty icon={<Globe className="size-5" />} title="No uptime checks yet">
                   Oriel probes an address on an interval from this server, records whether it answered and how fast, warns before its TLS certificate expires, and tells your channels when it goes down.
                 </Empty>
@@ -760,6 +808,8 @@ export function CheckPage() {
 
 function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onClose: () => void }) {
   const [s, setS] = useState<Spec>(initial)
+  // Typed as text, so a comma can start the next tag; the tags are what it splits into.
+  const [tagText, setTagText] = useState((initial.tags ?? []).join(', '))
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState<Probe | null>(null)
   const [recording, setRecording] = useState(false)
@@ -960,6 +1010,17 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               Some chosen locations have no browser: their agents skip this check until they run with <code>BROWSER_URL</code> set.
             </p>
           )}
+          <Field label="Tags (optional)">
+            <Input
+              value={tagText}
+              onChange={(e) => {
+                setTagText(e.target.value)
+                set({ tags: [...new Set(e.target.value.split(',').map((t) => t.trim()).filter(Boolean))].slice(0, 10) })
+              }}
+              placeholder="payments, env:prod"
+              className="h-8 text-[12.5px]"
+            />
+          </Field>
           <Field label="Severity">
             <div className="justify-self-start">
               <Segmented label="Severity" value={s.severity} onChange={(severity) => set({ severity })} options={[{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'info', label: 'Info' }]} />

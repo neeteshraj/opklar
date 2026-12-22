@@ -346,6 +346,13 @@ export class UptimeService extends BaseService<UptimeRepository> {
     return { id, project, ...spec }
   }
 
+  /** Pauses or resumes every check with a tag; returns how many changed. */
+  async setEnabled(project: string, tag: string, enabled: boolean) {
+    const checks = (await this.repo.list(project)).filter((c) => (c.tags ?? []).includes(tag) && c.enabled !== enabled)
+    await Promise.all(checks.map(({ id, project: _, ...spec }) => this.repo.save(project, id, { ...spec, enabled })))
+    return { changed: checks.length }
+  }
+
   async remove(project: string, id: string) {
     const check = await this.find(project, id)
     await this.repo.save(project, id, { ...check }, true)
