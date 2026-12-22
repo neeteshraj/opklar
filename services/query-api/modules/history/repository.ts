@@ -8,7 +8,8 @@ export type ChangeRow = { at: string; kind: string; item_id: string; name: strin
 @Repository(DB)
 export class HistoryRepository extends BaseRepository {
   constructor(db: Db) {
-    super(db, { max_execution_time: 20 })
+    // `at` is selected as text: the filter must see the column, not that alias.
+    super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1 })
   }
 
   /** A page of changes before `before` (ISO time), optionally of one kind or one item. */
