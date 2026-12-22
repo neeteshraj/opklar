@@ -65,6 +65,8 @@ export function audited(method: string, url: string) {
   if (!url.startsWith('/v1/')) return false
   // Probe agents report every few seconds: machine traffic, not people acting.
   if (url.startsWith('/v1/probe/')) return false
+  // A recording's frames and keystrokes, many a second: its start and end are recorded, and the check it makes.
+  if (url === '/v1/uptime/recordings/:id/frame' || url === '/v1/uptime/recordings/:id/input') return false
   if (method === 'OPTIONS' || method === 'HEAD') return false
   if (method !== 'GET') return true
   // Signing in through the identity provider ends on a GET, and is a sign-in like any other.

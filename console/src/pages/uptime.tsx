@@ -16,6 +16,7 @@ import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { ago, clock, duration, percent } from '@/lib/format'
 import { useCan, useProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
+import { JourneyRecorder } from '@/components/journey-recorder'
 import { type ActionResult, ActionResults, type BrowserAction, JourneyEditor, newStep, type Step, type StepResult, StepResults, StepsEditor } from '@/components/api-steps'
 import { ChannelRow } from './alerts'
 
@@ -744,6 +745,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
   const [s, setS] = useState<Spec>(initial)
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState<Probe | null>(null)
+  const [recording, setRecording] = useState(false)
   const queryClient = useQueryClient()
   const email = useApi<{ email: boolean }>('/v1/alerts').data?.email ?? false
   const places = [{ id: 'server', name: 'This server' }, ...(useApi<{ locations: ProbeLocation[] }>('/v1/uptime/locations').data?.locations ?? [])]
@@ -824,8 +826,27 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
                 {num('Slow past, ms (0: off)', s.browser!.max_load_ms, (max_load_ms) => set({ browser: { ...s.browser!, max_load_ms } }), 0, 60_000)}
               </div>
               <Field label="Then (optional): a journey through the site">
-                <JourneyEditor actions={s.browser!.actions ?? []} onChange={(actions) => set({ browser: { ...s.browser!, actions } })} />
+                <div className="grid gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" className="h-7 text-[12px]" disabled={!hasBrowser || !/^https?:\/\/[^/\s]+/.test(s.url)} onClick={() => setRecording(true)}>
+                      Record by clicking through it
+                    </Button>
+                    <span className="text-[11.5px] text-faint">{hasBrowser ? 'Opens the address in this server’s browser; what you do there is written down here.' : 'Needs BROWSER_URL.'}</span>
+                  </div>
+                  <JourneyEditor actions={s.browser!.actions ?? []} onChange={(actions) => set({ browser: { ...s.browser!, actions } })} />
+                </div>
               </Field>
+              {recording && (
+                <JourneyRecorder
+                  url={s.url}
+                  onClose={() => setRecording(false)}
+                  onDone={(recorded) => {
+                    set({ browser: { ...s.browser!, actions: [...(s.browser!.actions ?? []), ...recorded].slice(0, 20) } })
+                    setRecording(false)
+                    toast.success(`${recorded.length} actions recorded`)
+                  }}
+                />
+              )}
               <p className="text-[11.5px] text-faint">A real browser loads the page as a visitor would. It records how long it took, counts console errors and failed requests, and keeps a screenshot when it fails. Runs from this server only.</p>
             </div>
           )}

@@ -3,6 +3,8 @@ import { fail } from '../../lib/http.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
+import { Recording, VIEWPORT } from '../../lib/recorder.ts'
+import { randomUUID } from 'node:crypto'
 import { secretNames, SecretService } from '../secrets/service.ts'
 import { Token } from '../../../shared/di.ts'
 
@@ -300,4 +302,73 @@ export class UptimeService extends BaseService<UptimeRepository> {
   get browser() {
     return !!this.browserUrl
   }
+
+  // ---------- recording a browser journey ----------
+
+  /** Recordings in progress, on this replica: whose, for which project, and when last used. */
+  private readonly recordings = new Map<string, { recording: Recording; project: string; user: string }>()
+  private sweeper: ReturnType<typeof setInterval> | undefined
+
+  /** Starts a recording: the page opens in the browser, and its frames stream to whoever started it. */
+  async startRecording(project: string, user: string, url: string) {
+    if (!this.browserUrl) throw fail(400, 'recording needs a browser: set BROWSER_URL to a Chrome DevTools endpoint')
+    if (!/^https?:\/\//.test(url)) throw fail(400, 'url: an http(s) address')
+    // A few at a time: each is a browser tab.
+    if (this.recordings.size >= 3) throw fail(429, 'three recordings are already open on this server: finish one first')
+    const recording = await Recording.start(this.browserUrl, url).catch((e: Error) => {
+      throw fail(502, `could not open the page in the browser: ${e.message}`)
+    })
+    const id = randomUUID()
+    this.recordings.set(id, { recording, project, user })
+    // Ten idle minutes and a recording closes on its own.
+    this.sweeper ??= setInterval(() => {
+      for (const [k, r] of this.recordings) {
+        if (Date.now() - r.recording.lastUsed > 10 * 60_000) {
+          this.recordings.delete(k)
+          void r.recording.close()
+        }
+      }
+    }, 60_000)
+    this.sweeper.unref()
+    return { id, ...VIEWPORT }
+  }
+
+  private recordingOf(project: string, user: string, id: string) {
+    const r = this.recordings.get(id)
+    if (!r || r.project !== project || r.user !== user) throw fail(404, 'no such recording: it may have closed after ten idle minutes')
+    return r.recording
+  }
+
+  frame(project: string, user: string, id: string) {
+    const r = this.recordingOf(project, user, id)
+    r.lastUsed = Date.now()
+    return { frame: r.frame, url: r.url }
+  }
+
+  async input(project: string, user: string, id: string, i: RecordingInput) {
+    const r = this.recordingOf(project, user, id)
+    if (i.type === 'click') await r.click(i.x, i.y)
+    else if (i.type === 'text') await r.type(i.text)
+    else if (i.type === 'key') await r.key(i.key)
+    else if (i.type === 'scroll') await r.scroll(i.dy)
+    else if (i.type === 'expect') r.expect(i.text)
+    else await r.goto(i.url)
+    return { actions: r.actions, url: r.url }
+  }
+
+  /** Ends a recording: the tab closes, and the journey comes back. */
+  async stopRecording(project: string, user: string, id: string) {
+    const r = this.recordingOf(project, user, id)
+    this.recordings.delete(id)
+    await r.close()
+    return { actions: r.actions }
+  }
 }
+
+export type RecordingInput =
+  | { type: 'click'; x: number; y: number }
+  | { type: 'text'; text: string }
+  | { type: 'key'; key: 'Enter' | 'Tab' | 'Escape' | 'Backspace' }
+  | { type: 'scroll'; dy: number }
+  | { type: 'expect'; text: string }
+  | { type: 'goto'; url: string }

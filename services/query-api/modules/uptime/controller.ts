@@ -13,6 +13,16 @@ const locationBody = z.strictObject({ name: z.string().trim().min(1).max(60) })
  * Uptime checks: HTTP(S) probes this server runs on an interval, with availability, response time, TLS
  * certificate expiry, and notifications when a check goes down. Changing them is part of alerts:write.
  */
+const recordingBody = z.strictObject({ url: z.url({ protocol: /^https?$/ }).max(2048) })
+const inputBody = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('click'), x: z.number().min(0).max(1280), y: z.number().min(0).max(800) }),
+  z.strictObject({ type: z.literal('text'), text: z.string().min(1).max(2000) }),
+  z.strictObject({ type: z.literal('key'), key: z.enum(['Enter', 'Tab', 'Escape', 'Backspace']) }),
+  z.strictObject({ type: z.literal('scroll'), dy: z.number().min(-5000).max(5000) }),
+  z.strictObject({ type: z.literal('expect'), text: z.string().trim().min(1).max(500) }),
+  z.strictObject({ type: z.literal('goto'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
+])
+
 @Controller('/v1/uptime', UptimeService)
 export class UptimeController extends BaseController<UptimeService> {
   @Get()
@@ -35,6 +45,31 @@ export class UptimeController extends BaseController<UptimeService> {
   @Delete('/locations/:id', { scope: 'alerts:write' })
   async removeLocation(req: ById) {
     await this.service.removeLocation(req.project, req.params.id)
+  }
+
+  // ---------- recording a browser journey (in this server's browser) ----------
+
+  @Post('/recordings', { scope: 'alerts:write', status: 201 })
+  startRecording(req: FastifyRequest) {
+    return this.service.startRecording(req.project, req.user, this.parse(recordingBody, req.body).url)
+  }
+
+  /** The page as it is now, as a JPEG (204 until the first frame); its address in x-page-url. */
+  @Get('/recordings/:id/frame', { scope: 'alerts:write' })
+  frame(req: ById, reply: FastifyReply) {
+    const { frame, url } = this.service.frame(req.project, req.user, req.params.id)
+    reply.header('cache-control', 'no-store').header('x-page-url', encodeURI(url))
+    return frame ? reply.type('image/jpeg').send(frame) : reply.code(204).send()
+  }
+
+  @Post('/recordings/:id/input', { scope: 'alerts:write' })
+  input(req: ById) {
+    return this.service.input(req.project, req.user, req.params.id, this.parse(inputBody, req.body))
+  }
+
+  @Delete('/recordings/:id', { scope: 'alerts:write', status: 200 })
+  stopRecording(req: ById) {
+    return this.service.stopRecording(req.project, req.user, req.params.id)
   }
 
   /** The latest failure's screenshot of a browser check, as a JPEG. */

@@ -548,6 +548,9 @@ done
         <p>
           After the page loads, a browser check can go through a journey: click, type into a field, press Enter (or Tab, Escape), wait for an element, expect text, go to another address, or pause, in order. Clicks and typing are real mouse and keyboard events, as a person&apos;s would be. Typed values can be secrets (<code>{'{{secret.password}}'}</code>), masked in what is reported; a failing action is named, with a screenshot of the page.
         </p>
+        <p>
+          Rather than write a journey, record it: <strong>Record by clicking through it</strong> opens the address in the server&apos;s browser and shows it in the console. Click and type on it as a visitor would, add what must show with <strong>Expect</strong>, and the steps are written down with selectors that find the same elements next time (ids, test ids, form field names and labels before anything structural). Typing into a password field is recorded as <code>{'{{secret.password}}'}</code>, never as typed: save the password as a secret named <code>password</code>.
+        </p>
         <H2 id="locations">From more than one place</H2>
         <p>
           Add a location under Probe locations and run its agent there; it needs to reach Oriel and the addresses it checks, nothing else:

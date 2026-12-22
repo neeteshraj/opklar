@@ -29,7 +29,7 @@ export type BrowserResult = { ok: boolean; status: number; duration_ms: number; 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string }
 
 /** A DevTools connection: commands with replies, and events, for one page session. */
-class Cdp {
+export class Cdp {
   private id = 0
   private readonly pending = new Map<number, (m: Message) => void>()
   private readonly handlers = new Map<string, ((p: Record<string, unknown>) => void)[]>()
@@ -67,7 +67,7 @@ class Cdp {
 }
 
 /** The browser's DevTools WebSocket, from its HTTP endpoint; the host is the one we reached, not what it says. */
-async function connect(browserUrl: string, signal: AbortSignal) {
+export async function connect(browserUrl: string, signal: AbortSignal) {
   const base = new URL(browserUrl)
   // Chrome answers DevTools requests only for an IP address or localhost in Host (against DNS rebinding): a
   // name such as chrome:9222 (a container beside Oriel) is looked up and reached by its address.
