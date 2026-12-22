@@ -506,6 +506,9 @@ done
         <p>
           Below the timeline is the incident&apos;s review. Until someone saves one, it is a draft from the timeline: when it fired, how long it lasted, how fast it was acknowledged, the deploys and new exceptions just before, and the notes taken. Write the root cause, what went well and badly, and action items with owners; <strong>Copy as Markdown</strong> puts the whole review, timeline included, on the clipboard for Slack, a wiki or a ticket.
         </p>
+        <p>
+          <strong>Action items</strong>, beside the list of incidents, gathers every review&apos;s action items, open ones first, each with its owner and incident: tick them off there as they are done.
+        </p>
       </>
     ),
   },
