@@ -388,6 +388,8 @@ export class AuthService {
     // When it was last used, to the nearest five minutes: enough to tell devices apart, without a write per request.
     if (session && user && Date.now() - Date.parse(session.last_seen ?? session.created_at) > 5 * 60_000) void this.repo.touchSession(digest, new Date().toISOString()).catch(() => {})
     if (!user) return null
+    // Deactivated (by the identity provider, through SCIM): its sessions end with it.
+    if (user.disabled_at) return null
     // A provider sign-in the server trusts as two-factor counts as having it, for servers that require it.
     const pub = this.public(user)
     return { user: session?.mfa === '1' ? { ...pub, two_factor: true } : pub, digest }
@@ -755,6 +757,8 @@ export class AuthService {
   // ---------- helpers ----------
 
   private async startSession(userId: string, userAgent = '', how: { sso?: string; mfa?: string } = {}) {
+    // Every way in ends here: a deactivated account gets no session, however it signed in.
+    if ((await this.repo.user(userId))?.disabled_at) throw fail(403, 'this account has been deactivated; ask an admin')
     const token = randomBytes(32).toString('base64url')
     const now = new Date().toISOString()
     await this.repo.createSession(sha256(token), { user: userId, created_at: now, last_seen: now, user_agent: userAgent.slice(0, 300), ...how }, SESSION_TTL)

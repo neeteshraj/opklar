@@ -57,6 +57,14 @@ saml:
   trustMfa: false
   only: false
 
+# SCIM 2.0 provisioning: the identity provider creates, deactivates and removes accounts. Its base URL is
+# https://<your host>/v1/scim/v2, authenticated with this bearer token (a long random string, e.g. openssl rand -hex 32).
+scim:
+  enabled: false
+  token: "" # kept in the Secret (key SCIM_TOKEN)
+  defaultProject: "" # where provisioned accounts join; empty: the single sign-on project, or one of their own
+  defaultRole: viewer
+
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:
   endpoint: ""

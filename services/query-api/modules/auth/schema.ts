@@ -18,6 +18,8 @@ export type AuthConfig = {
   limits: { signupsPerHour: number; signinsPerMinute: number }
   /** Single sign-on with an OpenID Connect provider (OIDC_* settings) or a SAML one (SAML_* settings), when configured. */
   sso?: SsoConfig
+  /** SCIM 2.0 provisioning from the identity provider, when SCIM_TOKEN is set: its bearer token, and where new accounts join. */
+  scim?: { token: string; project?: string; role: 'viewer' | 'editor' | 'admin' }
 }
 
 export type SsoConfig = {
@@ -112,7 +114,8 @@ export const projectBody = z.strictObject({ name })
 
 /** verified: the address is confirmed, or this server cannot send email so nothing can be confirmed. */
 /** A person. `avatar` is the version of their picture, when they have one: it changes with each upload. */
-export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean }
+/** deactivated: by the identity provider, through SCIM; shown in member lists. */
+export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean; deactivated?: boolean }
 /** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 /** An invitation to join a project, for one email address. */

@@ -111,3 +111,14 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 - name: SAML_ONLY
   value: {{ .Values.saml.only | toString | quote }}
 {{- end -}}
+
+
+{{/* SCIM provisioning, for the query API only: the token stays in the Secret. */}}
+{{- define "oriel.scimEnv" -}}
+- name: SCIM_TOKEN
+  valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" . }}, key: SCIM_TOKEN } }
+- name: SCIM_DEFAULT_PROJECT
+  value: {{ .Values.scim.defaultProject | quote }}
+- name: SCIM_DEFAULT_ROLE
+  value: {{ .Values.scim.defaultRole | quote }}
+{{- end -}}

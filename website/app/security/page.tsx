@@ -249,7 +249,7 @@ export default function Security() {
             <li><b>Encryption at rest is your disks’ job.</b> Oriel writes to ClickHouse, Redis and Kafka and relies on their volumes, or ClickHouse’s encrypted disks, to encrypt what they store.</li>
             <li><b>The audit trail lives in ClickHouse.</b> Oriel cannot change it, but someone with write access to the database can. Copy it somewhere they cannot reach, and keep it as long as your policy says.</li>
             <li><b>Erasure follows identity, not content.</b> It finds a person by their ids. An email address written inside a log line needs a masking pipeline before it is stored.</li>
-            <li><b>Single sign-on is without SCIM provisioning.</b> Removing someone from your identity provider stops their next sign-in; a session already open runs until it ends, so keep sessions short and remove them in Oriel too.</li>
+            <li><b>Turn on SCIM provisioning.</b> Without it, removing someone from your identity provider stops their next sign-in but a session already open runs until it ends; with it, deactivating them there ends their Oriel sessions at once.</li>
           </ul>
         </div>
       </section>

@@ -73,7 +73,7 @@ export const Controller = (prefix: string, ...deps: Dependency[]) => Injectable(
  */
 /** `bodyLimit`: the largest body the route takes, in bytes, when it must take more than the server's default. */
 type RouteOptions = { status?: number; scope?: string | false; bodyLimit?: number }
-type Route = { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; handler: string | symbol } & RouteOptions
+type Route = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; handler: string | symbol } & RouteOptions
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -91,6 +91,7 @@ export const Get = route('GET')
 /** `status`: the code to answer with instead of 200, such as 201 for a create. */
 export const Post = route('POST')
 export const Put = route('PUT')
+export const Patch = route('PATCH')
 /** Answers 204 with no body unless `status` says otherwise. */
 export const Delete = (path = '', options: RouteOptions = {}) => route('DELETE')(path, { ...options, status: options.status ?? 204 })
 

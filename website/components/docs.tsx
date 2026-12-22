@@ -823,6 +823,17 @@ service:
         <p>
           Every assertion must be signed by the provider, answer a sign-in this server started, be meant for this server, and arrive once; the sign-in also has to finish in the browser that began it. The email comes from the provider&apos;s email attribute (as Okta, Entra ID and Google name it) or the name id.
         </p>
+        <H2 id="scim">Provisioning (SCIM)</H2>
+        <p>
+          With SCIM 2.0, the identity provider (Okta, Entra ID, OneLogin, JumpCloud...) creates accounts as people are assigned to Oriel, keeps their names and addresses current, and deactivates or removes them when they leave. A deactivated account cannot sign in, by password or provider, and every session it had ends at once. Set a long random token, then give the provider <code>{CONSOLE}/v1/scim/v2</code> as the SCIM base URL and the token as its bearer token, with <code>userName</code> mapped to the email address.
+        </p>
+        <Settings
+          rows={[
+            ['SCIM_TOKEN', '', 'The bearer token the provider sends, e.g. from openssl rand -hex 32. Unset: no SCIM.'],
+            ['SCIM_DEFAULT_PROJECT / SCIM_DEFAULT_ROLE', 'viewer', 'Where provisioned accounts join, and as what. Empty: the single sign-on project, or one of their own.'],
+          ]}
+        />
+        <p>Users are provisioned; groups are not (an empty list is served). The server&apos;s owner cannot be deactivated or removed through SCIM, so there is always a way in. Every SCIM change is in the audit trail.</p>
         <H2 id="sign-out">Automatic sign-out</H2>
         <p>Under Settings, Security: sign out a browser left unused (from 15 minutes) and end every sign-in after a lifetime (up to 7 days).</p>
         <H2 id="audit">Audit trail</H2>

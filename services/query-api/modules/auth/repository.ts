@@ -14,7 +14,8 @@ import type { Invite, KeyInfo, Project, Role, RoleDef, User } from './schema.ts'
 
 /** A signed-in browser: whose, since when, what it is, and when it was last used. */
 /** A user as kept: never returned as it is (see AuthService.public). */
-export type StoredUser = User & { password: string; verified_at?: string; totp?: string; totp_step?: string; totp_since?: string; totp_pending?: string }
+/** disabled_at: deactivated (by SCIM): no sign-in, no session. external_id: the identity provider's id for the person. */
+export type StoredUser = User & { password: string; verified_at?: string; totp?: string; totp_step?: string; totp_since?: string; totp_pending?: string; disabled_at?: string; external_id?: string }
 /** sso: '1' when signed in through the identity provider; mfa: '1' when that counts as two-factor. */
 export type Session = { user: string; created_at: string; user_agent?: string; last_seen?: string; sso?: string; mfa?: string }
 
@@ -61,6 +62,58 @@ export class AccountRepository {
   setPreferences(id: string, preferences: Record<string, unknown>) {
     return this.redis.set(`user:${id}:preferences`, JSON.stringify(preferences))
   }
+  // ---------- provisioning (SCIM): the identity provider's id, deactivation, renames and removal ----------
+
+  async setDisabled(id: string, at: string | null) {
+    if (at) await this.redis.hset(`user:${id}`, 'disabled_at', at)
+    else await this.redis.hdel(`user:${id}`, 'disabled_at')
+  }
+  setName(id: string, name: string) {
+    return this.redis.hset(`user:${id}`, 'name', name)
+  }
+  /** Links the provider's id to the user (scim:external:{id} -> user id), replacing an earlier one. */
+  async setExternalId(id: string, externalId: string | null, previous?: string) {
+    const m = this.redis.multi()
+    if (previous) m.del(`scim:external:${previous}`)
+    if (externalId) m.set(`scim:external:${externalId}`, id).hset(`user:${id}`, 'external_id', externalId)
+    else m.hdel(`user:${id}`, 'external_id')
+    await m.exec()
+  }
+  userIdByExternalId(externalId: string) {
+    return this.redis.get(`scim:external:${externalId}`)
+  }
+  /** Moves a user to a new address: false when it is taken. */
+  async changeEmail(id: string, from: string, to: string) {
+    if (!(await this.claimEmail(to, id))) return false
+    await this.redis.multi().hset(`user:${id}`, 'email', to).del(`email:${from}`).exec()
+    return true
+  }
+  /**
+   * Every user id, by address.
+   * ponytail: a SCAN over email:* keys per listing; keep a sorted set of users if servers grow to many thousands.
+   */
+  async allUserIds() {
+    const ids: string[] = []
+    let cursor = '0'
+    do {
+      const [next, keys] = await this.redis.scan(cursor, 'MATCH', 'email:*', 'COUNT', 1000)
+      cursor = next
+      if (keys.length) ids.push(...((await this.redis.mget(...keys)).filter(Boolean) as string[]))
+    } while (cursor !== '0')
+    return [...new Set(ids)]
+  }
+  /** Removes a user and everything that is only theirs: sessions, memberships, address, settings. */
+  async deleteUser(user: StoredUser) {
+    const [projects, sessions] = await Promise.all([this.redis.smembers(`user:${user.id}:projects`), this.redis.smembers(`user:${user.id}:sessions`)])
+    for (const p of projects) await this.leaveProject(p, user.id)
+    const m = this.redis.multi().del(`user:${user.id}`, `user:${user.id}:projects`, `user:${user.id}:sessions`, `user:${user.id}:preferences`, `user:${user.id}:recovery`, `user:${user.id}:avatar`).decr('users:count')
+    if (sessions.length) m.del(...sessions.map((d) => `session:${d}`))
+    if (user.external_id) m.del(`scim:external:${user.external_id}`)
+    // Only if the address still points at this user.
+    if ((await this.redis.get(`email:${user.email}`)) === user.id) m.del(`email:${user.email}`)
+    await m.exec()
+  }
+
   async userCount() {
     return Number((await this.redis.get('users:count')) ?? 0)
   }
@@ -172,10 +225,10 @@ export class AccountRepository {
   }
   async members(projectId: string): Promise<User[]> {
     const ids = await this.redis.smembers(`project:${projectId}:members`)
-    const users = await Promise.all(ids.map((id) => this.redis.hmget(`user:${id}`, 'id', 'email', 'name', 'created_at', 'title', 'avatar')))
+    const users = await Promise.all(ids.map((id) => this.redis.hmget(`user:${id}`, 'id', 'email', 'name', 'created_at', 'title', 'avatar', 'disabled_at')))
     return users
       .filter(([id]) => id)
-      .map(([id, email, name, created_at, title, avatar]) => ({ id: id!, email: email!, name: name!, created_at: created_at!, ...(title ? { title } : {}), ...(avatar ? { avatar } : {}) }))
+      .map(([id, email, name, created_at, title, avatar, disabled_at]) => ({ id: id!, email: email!, name: name!, created_at: created_at!, ...(title ? { title } : {}), ...(avatar ? { avatar } : {}), ...(disabled_at ? { deactivated: true } : {}) }))
   }
   async leaveProject(projectId: string, userId: string) {
     await this.redis.multi().srem(`project:${projectId}:members`, userId).srem(`user:${userId}:projects`, projectId).hdel(`project:${projectId}:roles`, userId).exec()

@@ -397,7 +397,7 @@ function Keys({ projectId, admin }: { projectId: string; admin: boolean }) {
   )
 }
 
-type Member = { id: string; email: string; name: string; role: Role }
+type Member = { id: string; email: string; name: string; role: Role; deactivated?: boolean }
 type Invite = { id: string; email: string; role: Role; created_at: string; expires_at: string }
 
 type RoleDef = { id: string; name: string; description: string; scopes: Scope[]; builtin?: boolean; members: number }
@@ -573,7 +573,10 @@ function Members({ projectId, projectName, admin }: { projectId: string; project
             <span className="min-w-0 flex-1">
               <span className="font-medium">{m.name}</span>
               {m.id === me?.id && <span className="ml-1.5 text-faint">(you)</span>}
-              <span className="block truncate text-muted-foreground">{m.email}</span>
+              <span className="block truncate text-muted-foreground">
+                {m.email}
+                {m.deactivated && <span className="ml-2 rounded-[3px] bg-secondary px-1.5 py-0.5 text-[11px] text-faint" title="Deactivated by your identity provider: cannot sign in">Deactivated</span>}
+              </span>
             </span>
             {admin ? <RoleSelect roles={roles} value={m.role} onChange={(r) => changeRole(m, r)} label={`Role of ${m.name}`} /> : <span className="text-[12px] text-muted-foreground">{roleName(m.role)}</span>}
             {(admin || m.id === me?.id) && (

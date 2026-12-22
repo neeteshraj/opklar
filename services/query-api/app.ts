@@ -22,6 +22,8 @@ import { VitalsController } from './modules/vitals/controller.ts'
 import { DeploymentController } from './modules/deployments/controller.ts'
 import { ProfileController } from './modules/profiles/controller.ts'
 import { AuthController, ProjectController, SamlAnswerController, sessionToken } from './modules/auth/controller.ts'
+import { ScimController } from './modules/scim/controller.ts'
+import { ERROR_SCHEMA, ScimError, ScimService } from './modules/scim/service.ts'
 import { AUTH_CONFIG, type AuthConfig, type Scope } from './modules/auth/schema.ts'
 import { AuthService } from './modules/auth/service.ts'
 import { NOTIFIER_CONFIG, type NotifierConfig } from './modules/alerts/notifier.ts'
@@ -211,6 +213,33 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   await app.register(async (saml) => {
     saml.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 1024 * 1024 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))))
     mount(saml, container, [SamlAnswerController])
+  })
+
+  // SCIM provisioning from the identity provider: its bearer token (SCIM_TOKEN) and nothing else opens it.
+  const scim = container.get(ScimService)
+  await app.register(async (prov) => {
+    prov.addContentTypeParser('application/scim+json', { parseAs: 'string', bodyLimit: 1024 * 1024 }, (_req, body, done) => {
+      try {
+        done(null, JSON.parse(body as string))
+      } catch {
+        done(Object.assign(new Error('body is not JSON'), { statusCode: 400 }), undefined)
+      }
+    })
+    prov.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+      const status = err instanceof ScimError ? err.status : (err.statusCode ?? 500)
+      if (status >= 500) log.error({ err }, 'SCIM request failed')
+      return reply
+        .code(status)
+        .type('application/scim+json')
+        .send({ schemas: [ERROR_SCHEMA], status: String(status), ...(err instanceof ScimError && err.scimType ? { scimType: err.scimType } : {}), detail: status >= 500 ? 'internal error' : err.message })
+    })
+    prov.addHook('onRequest', async (req) => {
+      // Who acted, for the audit trail: the identity provider.
+      req.keyId = 'scim'
+      if (!scim.enabled) throw new ScimError(404, 'SCIM provisioning is not set up on this server (set SCIM_TOKEN)')
+      if (!scim.authorized(req.headers.authorization)) throw new ScimError(401, 'a valid bearer token is required')
+    })
+    mount(prov, container, [ScimController])
   })
 
   // Public status pages: open to anyone, their forms included (see PublicStatusController), sent as plain HTML forms.

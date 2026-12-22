@@ -289,9 +289,10 @@ These are what an auditor should hear from you before finding them.
   - ClickHouse keeps the text of its last 100 finished mutations per table (`system.mutations`) and its query
     log, and both can contain the erased ids until they age out. Clear them, or shorten their retention, if
     that matters to you.
-- **Single sign-on is without SCIM provisioning.** Removing someone from your
-  identity provider stops new sign-ins at once, but a session already open runs until it ends: keep the
-  session lifetime short, and remove the account in Oriel too (Settings → Members, per project).
+- **Without SCIM, removing someone from your identity provider only stops new sign-ins;** a session already
+  open runs until it ends. Set `SCIM_TOKEN` and provisioning in your provider, so that deactivating someone
+  there deactivates the Oriel account and ends its sessions at once; otherwise keep the session lifetime
+  short and remove the account in Oriel too (Settings → Members, per project).
 - **Sign-up should be closed on a regulated server.** Leave it at `first`, so only the first account signs
   itself up and everyone else is invited.
 

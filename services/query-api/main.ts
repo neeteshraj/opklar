@@ -62,6 +62,13 @@ const app = await createApp({
             only: process.env.OIDC_ONLY === 'true',
           }
         : undefined,
+      scim: process.env.SCIM_TOKEN
+        ? {
+            token: process.env.SCIM_TOKEN,
+            project: process.env.SCIM_DEFAULT_PROJECT || undefined,
+            role: (['viewer', 'editor', 'admin'] as const).find((r) => r === process.env.SCIM_DEFAULT_ROLE) ?? 'viewer',
+          }
+        : undefined,
       limits: { signupsPerHour: Number(process.env.SIGNUPS_PER_HOUR ?? 10), signinsPerMinute: Number(process.env.SIGNINS_PER_MINUTE ?? 20) },
     },
   },
