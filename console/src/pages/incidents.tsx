@@ -157,7 +157,6 @@ export function IncidentPage() {
           <span className="text-muted-foreground">
             {i.ended ? 'Lasted' : 'Firing for'} <span className="num text-foreground">{duration(lasted(i))}</span>
           </span>
-          {i.acked_by && <span className="text-muted-foreground">Acknowledged by {i.acked_by}</span>}
         </div>
         <ErrorBox error={error} />
         {i.rule?.query && (
