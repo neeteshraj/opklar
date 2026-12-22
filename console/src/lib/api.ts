@@ -331,7 +331,7 @@ export type ExceptionDetail = {
   operation: string
   trace_id: string
   span_id: string
-  source: 'span' | 'log'
+  source: 'span' | 'log' | 'page'
   resource: Record<string, string>
   at: string
   first_seen: string
@@ -346,6 +346,6 @@ export type ExceptionDetail = {
   series: [number, number][]
   dimensions: Record<string, { value: string; n: number }[]>
   messages: { message: string; n: number }[]
-  recent: { at: string; service: string; operation: string; message: string; trace_id: string; span_id: string; source: string; user: string }[]
+  recent: { at: string; service: string; operation: string; message: string; trace_id: string; span_id: string; source: string; session_id: string; user: string }[]
   related: { fingerprint: string; type: string; service: string; culprit: string; traces: number; first: number }[]
 }

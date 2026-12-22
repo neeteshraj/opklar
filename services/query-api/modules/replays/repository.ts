@@ -167,6 +167,19 @@ export class ReplayRepository extends BaseRepository {
     )
   }
 
+  /** The latest sessions whose page threw one of these exceptions, each at its last. */
+  threw(project: string, c: Extract<Cause, { kind: 'exceptions' }>, w: Window) {
+    return this.rows<HitRow>(
+      `SELECT attributes['session.id'] AS session_id, argMax(attributes['enduser.id'], timestamp) AS user_id, any(attributes['anonymous.id']) AS anonymous_id,
+              argMax(attributes['url.path'], timestamp) AS url, ${ISO('max(timestamp)')} AS at, count() AS n
+       FROM exceptions FINAL
+       WHERE project_id = {project:String} AND source = 'page' AND timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp < fromUnixTimestamp64Milli({to:Int64})
+         AND (empty({services:Array(String)}) OR service IN {services:Array(String)}) AND ({type:String} = '' OR type = {type:String}) AND ({fp:String} = '' OR toString(fingerprint) = {fp:String})
+       GROUP BY session_id ORDER BY max(timestamp) DESC LIMIT 20`,
+      { project, from: w.from, to: w.to, services: c.service ?? [], type: c.type ?? '', fp: c.fingerprint ?? '' },
+    )
+  }
+
   /** The session (and the moment) where a trace began in the browser. */
   byTrace(project: string, trace: string) {
     return this.rows<{ session_id: string; at: string }>(

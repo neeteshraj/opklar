@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { exceptionsFromLogs, exceptionsFromSpans, fingerprint, frames, normalizeMessage } from './exception.ts'
+import { gzipSync } from 'node:zlib'
+import { exceptionsFromLogs, exceptionsFromReplay, exceptionsFromSpans, fingerprint, frames, normalizeMessage } from './exception.ts'
 import type { LogRow } from './log.ts'
+import { toReplayRow } from './replay.ts'
 import type { SpanRow } from './span.ts'
+import { MapCache } from './symbolicate.ts'
 
 const node = (dir: string, line: number) => `CardDeclinedError: card_declined: insufficient_funds
     at charge (file://${dir}/src/payment.ts:${line}:11)
@@ -58,4 +61,37 @@ test('exceptions come from span events and from logs outside any span', () => {
   })
   const fromLogs = exceptionsFromLogs([log('', { 'exception.type': 'JobError' }), log('d'.repeat(16), { 'exception.type': 'JobError' }), log('', {})])
   assert.deepEqual(fromLogs.map((e) => [e.type, e.message, e.source]), [['JobError', 'job 42 failed', 'log']])
+})
+
+test("errors thrown in the page: one group across builds when their maps are there, by message when not", async () => {
+  // One line of minified code, from src/cart.ts: column 1 names total(), column 14 is where it throws.
+  const map = JSON.stringify({ version: 3, sources: ['webpack://shop/./src/cart.ts?1a2b'], names: ['total'], mappings: 'AAAAA,aAEE' })
+  let reads = 0
+  const cache = new MapCache(async (_project, _release, files) => {
+    reads++
+    return files.filter((f) => f !== 'app-old.js.map').map((file) => ({ file, map }))
+  })
+  const thrown = async (build: string, error: object, more = {}) => {
+    const at = Date.now() - 5000
+    const stack = `    at a (https://shop.test/assets/app-${build}.js:1:14)\n    at b (https://shop.test/assets/app-${build}.js:1:1)`
+    const chunk = { session_id: 'session_1', chunk: 0, started_at: at, ended_at: at + 1000, url: 'https://shop.test/cart/9', user_id: 'ann', anonymous_id: 'dev', events: [], release: build, errors: [{ at: at + 10, message: 'Uncaught TypeError: no items in cart 7', type: 'TypeError', stack, page: 'https://shop.test/cart/:id', ...error }], ...more }
+    const row = toReplayRow('p', gzipSync(JSON.stringify(chunk)), 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36')
+    return (await exceptionsFromReplay(row, async (release, s) => (await cache.resolve('p', release, s)).frames))[0]
+  }
+  const one = (await thrown('aaa', {}))!
+  assert.deepEqual([one.type, one.message, one.culprit, one.operation, one.service, one.source], ['TypeError', 'no items in cart 7', 'at total (src/cart.ts)', '/cart/:id', 'shop.test', 'page'])
+  assert.deepEqual(one.attributes, { 'session.id': 'session_1', 'anonymous.id': 'dev', 'url.path': '/cart/:id', 'enduser.id': 'ann', 'browser.name': 'Chrome' })
+  assert.equal(one.resource['service.version'], 'aaa')
+  assert.equal((await thrown('bbb', { message: 'Uncaught TypeError: other words' }))!.fingerprint, one.fingerprint, 'another build, other words')
+  assert.equal((await thrown('aaa', {}))!.span_id, one.span_id, 'processed again, it is the same occurrence')
+  assert.equal(reads, 2, 'a map is read once')
+
+  const plain = (await thrown('old', {}))!
+  assert.equal(plain.culprit, 'at a (app-old.js)')
+  assert.equal(plain.fingerprint, (await thrown('', { message: 'Uncaught TypeError: no items in cart 8', stack: '' }))!.fingerprint)
+  assert.notEqual(plain.fingerprint, (await thrown('old', { message: 'Uncaught TypeError: x is null' }))!.fingerprint)
+  // From a script before this one, or with the message hidden by strict masking.
+  assert.deepEqual([(await thrown('', { type: undefined, stack: undefined, message: 'RangeError (message hidden)' }))!].map((e) => [e.type, e.message]), [['RangeError', '(message hidden)']])
+  assert.equal((await thrown('', {}, { service: 'shop-web' }))!.service, 'shop-web')
+  assert.equal(await thrown('', { stack: '    at x (chrome-extension://abc/inject.js:1:1)' }), undefined, "an extension's failure is not the page's")
 })

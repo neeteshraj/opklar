@@ -58,4 +58,75 @@ export function symbolicate(stack: string, maps: Map<string, TraceMap>): Resolve
   return frames.map((f, i) => ({ ...f, function: frames[i + 1]?.original?.name ?? null }))
 }
 
+
+type Loaded = { map: TraceMap | null; size: number; at: number }
+/** Kept parsed, by the length of their text: a large map costs more to parse than to read. */
+const MAX_KEPT = 64_000_000
+const FRESH_MS = 10 * 60_000
+/** A map not there yet is asked for again sooner: it may be uploaded at any moment. */
+const MISSING_MS = 30_000
+
+/** Source maps read from where they are stored and kept parsed, the last ones used. */
+export class MapCache {
+  private readonly kept = new Map<string, Loaded>()
+  private readonly load: (project: string, release: string, files: string[]) => Promise<{ file: string; map: string }[]>
+
+  constructor(load: MapCache['load']) {
+    this.load = load
+  }
+
+  private key = (project: string, release: string, file: string) => `${project}\0${release}\0${file}`
+
+  forget(project: string, release: string, file: string) {
+    this.kept.delete(this.key(project, release, file))
+  }
+
+  /** The release's maps for the scripts in a stack, those there are. */
+  private async mapsFor(project: string, release: string, stack: string) {
+    const maps = new Map<string, TraceMap>()
+    if (!release) return maps
+    const missing: string[] = []
+    for (const file of [...new Set(parseFrames(stack).map((f) => mapName(f.url)))].slice(0, 50)) {
+      const key = this.key(project, release, file)
+      const hit = this.kept.get(key)
+      if (!hit || Date.now() - hit.at > (hit.map ? FRESH_MS : MISSING_MS)) {
+        missing.push(file)
+        continue
+      }
+      // Used again: the last to go.
+      this.kept.delete(key)
+      this.kept.set(key, hit)
+      if (hit.map) maps.set(file, hit.map)
+    }
+    if (!missing.length) return maps
+    const rows = new Map((await this.load(project, release, missing)).map((r) => [r.file, r.map]))
+    for (const file of missing) {
+      const text = rows.get(file)
+      let map: TraceMap | null = null
+      try {
+        if (text) map = new TraceMap(text)
+      } catch {
+        // A map that no longer parses resolves nothing; the frame stays minified.
+      }
+      if (map) maps.set(file, map)
+      const key = this.key(project, release, file)
+      this.kept.delete(key)
+      this.kept.set(key, { map, size: 100 + (text?.length ?? 0), at: Date.now() })
+    }
+    let size = [...this.kept.values()].reduce((n, l) => n + l.size, 0)
+    for (const [key, l] of this.kept) {
+      if (size <= MAX_KEPT) break
+      this.kept.delete(key)
+      size -= l.size
+    }
+    return maps
+  }
+
+  async resolve(project: string, release: string, stack: string) {
+    const maps = await this.mapsFor(project, release, stack)
+    const frames = symbolicate(stack, maps)
+    return { frames, missing: [...new Set(frames.filter((f) => !maps.has(f.map)).map((f) => f.map))] }
+  }
+}
+
 export { TraceMap }

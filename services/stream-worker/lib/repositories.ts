@@ -60,6 +60,26 @@ export class MessageQueue {
   }
 }
 
+/** Source maps, for grouping errors thrown in minified pages by the code they came from. */
+@Repository(DB)
+export class SourceMapRepository {
+  private readonly db: ClickHouseClient
+
+  constructor(db: ClickHouseClient) {
+    this.db = db
+  }
+
+  /** A map over 20 MB is left out: reading it would hold up every recording behind it. */
+  async maps(project: string, release: string, files: string[]) {
+    const result = await this.db.query({
+      query: 'SELECT file, map FROM source_maps FINAL WHERE project_id = {project:String} AND release = {release:String} AND file IN {files:Array(String)} AND NOT deleted AND bytes <= 20000000',
+      query_params: { project, release, files },
+      format: 'JSONEachRow',
+    })
+    return result.json<{ file: string; map: string }>()
+  }
+}
+
 /** Every project's log pipelines, as the console saved them. */
 @Repository(DB)
 export class PipelineRepository {

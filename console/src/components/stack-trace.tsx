@@ -55,7 +55,7 @@ export function StackTrace({ text, type, message, release }: { text: string; typ
               {release ? (
                 <>No source maps for release <span className="num text-foreground">{release}</span>{r.missing_maps.length > 0 && <> (looked for <span className="num">{r.missing_maps.slice(0, 3).join(', ')}</span>)</>}. Upload them in your build to see the original code.</>
               ) : (
-                <>This service reports no <span className="num">service.version</span>, so no source maps can be matched. Set it to your release, and upload maps under the same name.</>
+                <>No release is known, so no source maps can be matched. Set <span className="num">service.version</span> (or <span className="num">data-release</span> on the replay script) to your release, and upload maps under the same name.</>
               )}
             </span>
           )}

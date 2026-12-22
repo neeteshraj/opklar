@@ -82,6 +82,7 @@ export class PeopleRepository extends BaseRepository {
                 toUInt16(0) AS status, toFloat64(0) AS duration_ms, toString(fingerprint) AS fingerprint, toUInt8(1) AS failed
          FROM exceptions WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)}
            AND coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}
+           AND source != 'page' -- those come from the replays below, with the moment to watch
          ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
         params,
       ),
@@ -154,7 +155,7 @@ export class PeopleRepository extends BaseRepository {
     { table: 'identities', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
     { table: 'spans', who: 'enduser_id IN {ids:Array(String)}' },
     { table: 'logs', who: 'enduser_id IN {ids:Array(String)}' },
-    { table: 'exceptions', who: "coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}" },
+    { table: 'exceptions', who: "coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)} OR attributes['anonymous.id'] IN {ids:Array(String)}" },
     { table: 'replay_chunks', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
   ]
 

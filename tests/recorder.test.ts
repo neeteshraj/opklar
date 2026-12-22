@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
 
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => p && existsSync(p))
-type Chunk = { session_id: string; chunk: number; user_id: string; anonymous_id: string; clicks: number; requests: { url: string }[]; events: { type: number; data: any }[] }
+type Chunk = { session_id: string; chunk: number; user_id: string; anonymous_id: string; clicks: number; requests: { url: string }[]; events: { type: number; data: any }[]; errors: { message: string; type: string; stack: string; page: string }[]; service: string; release: string }
 
 test('a recording is about one person: signing out, or someone else signing in, begins another', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const chunks: Chunk[] = []
@@ -23,12 +23,13 @@ test('a recording is about one person: signing out, or someone else signing in, 
     for await (const p of req) parts.push(p as Buffer)
     const body = Buffer.concat(parts)
     if (req.url === '/oriel-replay.js') return res.setHeader('content-type', 'text/javascript').end(script)
+    if (req.url?.startsWith('/app.js')) return res.setHeader('content-type', 'text/javascript').end(`function pay() { throw new RangeError('card of ann') }\ndocument.querySelector('#pay').onclick = () => pay()`)
     if (req.url === '/v1/replay') chunks.push(JSON.parse(gunzipSync(body).toString()))
     if (req.url === '/v1/events/batch') vitals.push(...JSON.parse(body.toString()).events)
     if (req.url === '/slow') await sleep(1500)
     if (req.url !== '/') return res.end('{}')
     const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    res.setHeader('content-type', 'text/html').end(`<!doctype html><title>Shop</title><h1 id="who">nobody</h1><button id="b">Go</button><script src="/oriel-replay.js" data-key="k" data-endpoint="${at}"></script>`)
+    res.setHeader('content-type', 'text/html').end(`<!doctype html><title>Shop</title><h1 id="who">nobody</h1><button id="b">Go</button><button id="pay">Pay</button><script src="/app.js?v=1"></script><script src="/oriel-replay.js" data-key="k" data-endpoint="${at}" data-release="1.2"></script>`)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
@@ -78,6 +79,7 @@ test('a recording is about one person: signing out, or someone else signing in, 
     await evaluate(`document.querySelector('#b').click()`)
     assert.equal(await become('ann'), first, 'signing in keeps the session')
     assert.equal(await become('ann'), first, 'the same person again changes nothing')
+    await evaluate(`document.querySelector('#pay').dispatchEvent(new Event('click'))`)
     await evaluate(`void fetch('/slow'); document.querySelector('#b').click()`)
     const out = await become('')
     assert.notEqual(out, first)
@@ -120,13 +122,18 @@ test('a recording is about one person: signing out, or someone else signing in, 
     }
     assert.equal(new Set([first, out, cy, dee].map((s) => of(s)[0]!.anonymous_id)).size, 4, 'an anonymous id is one person’s')
     assert.ok(!text(cy).includes('private to dee'))
-    assert.equal(of(first).reduce((n, c) => n + c.clicks, 0), 2, 'clicks still waiting to be sent go with the person who made them')
+    assert.equal(of(first).reduce((n, c) => n + c.clicks, 0), 3, 'clicks still waiting to be sent go with the person who made them')
     await sleep(1500)
     assert.ok(!chunks.some((c) => c.session_id !== first && c.requests.some((r) => r.url.includes('/slow'))), "ann's request, answered after she left, is not anyone else's")
     // A value is about whoever the page was about when it settled.
     const ids = new Map(chunks.map((c) => [c.anonymous_id, c.user_id]))
     for (const v of vitals) assert.ok(!v.user_id || ids.get(v.anonymous_id) === v.user_id, JSON.stringify(v))
-    assert.deepEqual(thrown, [])
+    // What the page threw: its type, its page, and where in the code.
+    assert.equal(thrown.length, 1)
+    const [error, ...more] = chunks.flatMap((c) => c.errors.map((e) => ({ ...e, session: c.session_id, service: c.service, release: c.release })))
+    assert.equal(more.length, 0)
+    assert.deepEqual([error!.type, error!.message, error!.page, error!.session, error!.service, error!.release], ['RangeError', 'Uncaught RangeError: card of ann', url, first, new URL(url).host, '1.2'])
+    assert.deepEqual(error!.stack.split('\n'), [`    at pay (${url}app.js:1:24)`, `    at document.querySelector.onclick (${url}app.js:2:48)`])
     ws.close()
   } finally {
     chrome.kill()

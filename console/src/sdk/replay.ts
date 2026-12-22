@@ -17,6 +17,8 @@
 //                           With strict masking nothing is, unless this says so: a message can hold personal data
 //   data-propagate="..."    space-separated origins whose requests get a traceparent header (default: this page's
 //                           origin), so the backend's trace continues the one recorded here
+//   data-release="..."      the version of your app, the one its source maps are uploaded under
+//   data-service="..."      what its errors are listed under on the Exceptions page (default: this page's host)
 //   data-vitals="false"     do not send Core Web Vitals (sent by default, as $web_vital events)
 //   window.oriel.replay.identify(userId)  ties the session to a person, on every page; '' once they sign out. A
 //                           recording is about one person: signing out, or someone else signing in, begins another
@@ -25,6 +27,7 @@ import { record } from 'rrweb'
 import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
 import { identity } from './identity.ts'
 import { consoleLevelsOf, printable } from './console-lines.ts'
+import { framesOf, MAX_PAGE_ERRORS, type PageError, typeOf } from './page-errors.ts'
 import { isSecret, MEDIA, maskEvent, maskingOf, plainError, plainUrl, stars } from './privacy.ts'
 import { startVitals } from './vitals.ts'
 
@@ -38,6 +41,8 @@ const strict = masking === 'strict'
 /** Addresses and error messages, as they may be recorded. */
 const urlOf = (url: string) => (strict ? plainUrl(url, location.href) : url)
 const errorOf = (message: string) => (strict ? plainError(message) : message.slice(0, 2000))
+const service = (script?.dataset.service || location.host).slice(0, 200)
+const release = (script?.dataset.release ?? '').slice(0, 128)
 let invalid = ''
 /** A selector from the tag, or none when it is not valid CSS (and then nothing is recorded: see start). */
 function selectorOf(value: string | undefined, name: string) {
@@ -96,7 +101,7 @@ type Whose = { session_id: string; user_id: string; anonymous_id: string }
 let events: unknown[] = []
 let size = 0
 let requests: Request[] = []
-let errors: { at: number; message: string }[] = []
+let errors: PageError[] = []
 let clicks = 0
 type Frustration = { at: number; kind: 'rage' | 'dead'; target: string; text: string; url: string }
 let frustrations: Frustration[] = []
@@ -109,7 +114,7 @@ async function gzip(text: string) {
 }
 
 async function send(batch: unknown[], extra: { requests: Request[]; errors: typeof errors; clicks: number; frustrations: Frustration[] }, from: number, to: number, leaving: boolean, whose: Whose) {
-  const body = await gzip(JSON.stringify({ ...whose, chunk: nextChunk(whose.session_id), started_at: from, ended_at: to, url: urlOf(location.href), events: batch, ...extra }))
+  const body = await gzip(JSON.stringify({ ...whose, service, release, chunk: nextChunk(whose.session_id), started_at: from, ended_at: to, url: urlOf(location.href), events: batch, ...extra }))
   // Too big for one chunk: halve it (the extras go with the first half).
   if (body.length > MAX_BYTES && batch.length > 1) {
     const half = Math.ceil(batch.length / 2)
@@ -267,8 +272,11 @@ for (const level of consoleLevels) {
   }
 }
 
-addEventListener('error', (e) => errors.push({ at: Date.now(), message: errorOf(String(e.message || e.error)) }))
-addEventListener('unhandledrejection', (e) => errors.push({ at: Date.now(), message: errorOf(String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason)) }))
+function threw(message: string, error: unknown) {
+  if (errors.length < MAX_PAGE_ERRORS) errors.push({ at: Date.now(), message: errorOf(message), type: typeOf(error), stack: framesOf(error, location.href), page: plainUrl(location.href, location.href) })
+}
+addEventListener('error', (e) => threw(String(e.message || e.error), e.error))
+addEventListener('unhandledrejection', (e) => threw(String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason), e.reason))
 // ---------- frustration: rage clicks and dead clicks ----------
 
 const recentClicks: Click[] = []

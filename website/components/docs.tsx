@@ -301,6 +301,31 @@ service:
         <p>
           A recording is about one person. Signing in keeps the recording, so what led up to it stays; signing out, or someone else signing in, ends it and begins another, with a new anonymous id, so nothing that follows shows under the person who left. Coming back to a tab left alone for half an hour begins another too. Call it once the page no longer shows their data: the new recording opens with the page as it is then. After a sign-out that loads a new page, call it as early as you can, because until then the page still counts as the person before: if you call within 5 seconds, what it recorded so far is dropped; later than that, some of it has already been sent under them.
         </p>
+        <H2 id="errors">Errors in the page</H2>
+        <p>
+          Errors nobody caught, and promises rejected without a handler, are listed under Exceptions with your services&apos; own: the browser, the page, who it happened to, and a replay opened at that moment. Tell the script your app&apos;s version, and upload its <Link href="/docs/exceptions#source-maps">source maps</Link> under the same one:
+        </p>
+        <Code lang="html">{`
+<script src="${CONSOLE}/console/oriel-replay.js" data-key="<ingest key>" data-endpoint="${INGEST}"
+        data-release="1.4.2" data-service="shop-web" defer></script>
+`}</Code>
+        <ul>
+          <li>
+            With source maps, errors are grouped by the original code, so one bug stays one group from build to build. Upload the maps before the build goes live: errors that arrive earlier are grouped without them. Maps over 20 MB show the original code but are not used for grouping.
+          </li>
+          <li>
+            Without maps, errors are grouped by type and message. Strict masking hides messages, so then there is one group for each type: upload maps to tell them apart.
+          </li>
+          <li>
+            <code>data-service</code> is the name they are listed under; without it, the page&apos;s host. In a framework, set <code>script.dataset.release</code> and <code>script.dataset.service</code> where the script is added.
+          </li>
+          <li>
+            An error your framework catches (a React error boundary, a Vue error handler) is not counted unless it is thrown again or passed to <code>reportError(error)</code>. Failures inside browser extensions are left out, and so is anything past 50 errors in one part of a recording.
+          </li>
+          <li>
+            Browsers hide the details of errors in scripts from another origin (&quot;Script error.&quot;). Add <code>crossorigin</code> to those script tags, and serve them with CORS headers.
+          </li>
+        </ul>
         <H2 id="traces">Linking requests to traces</H2>
         <p>
           Requests to the page&apos;s own origin carry a W3C <code>traceparent</code> header, so services instrumented with OpenTelemetry continue the trace, and each request in a replay opens its backend trace. For an API on another origin, list it (and allow the <code>traceparent</code> header in its CORS settings):
@@ -590,14 +615,14 @@ remote_write:
     body: (
       <>
         <p>
-          Exceptions come from span events and from logs that carry one. Groups can be resolved or ignored; a resolved group that happens again reopens as a regression. Each shows its first and last occurrence, its stack, the people affected and what they were doing.
+          Exceptions come from span events, from logs that carry one, and from <Link href="/docs/browser#errors">errors thrown in your pages</Link>. Groups can be resolved or ignored; a resolved group that happens again reopens as a regression. Each shows its first and last occurrence, its stack, the people affected and what they were doing.
         </p>
         <p>
-          <strong>Watch it happen</strong>, on a group&apos;s page, lists the latest 20 session replays whose requests ran into it, each opened at the part that made the request. They are matched by trace, so the replay script must be on your pages and your services must continue its traces: see <Link href="/docs/browser#traces">Linking requests to traces</Link>.
+          <strong>Watch it happen</strong>, on a group&apos;s page, lists the latest 20 session replays that ran into it. An error thrown in the page opens at that moment; a failure in a service opens at the part that made the request, matched by trace, so the replay script must be on your pages and your services must continue its traces: see <Link href="/docs/browser#traces">Linking requests to traces</Link>.
         </p>
         <H2 id="source-maps">Source maps</H2>
         <p>
-          Upload your source maps after each build, under the release your app reports as <code>service.version</code>; minified browser stacks then show the original file, function, line and code.
+          Upload your source maps after each build, under the release your app reports as <code>service.version</code>, or gives the replay script as <code>data-release</code>; minified browser stacks then show the original file, function, line and code.
         </p>
         <Code lang="sh">{`
 for map in dist/assets/*.js.map; do

@@ -16,4 +16,5 @@ test('an incident shows the sessions its rule is about, and says why', () => {
   assert.equal(said({ source: 'traces', measure: 'p95' }, { type: 'anomaly' }), 'whose requests failed')
   assert.equal(said({ source: 'metrics', metric: 'm', where: ['service:pay', 'host:a'] }), 'whose requests failed in pay')
   assert.equal(why(causeOf()), 'whose requests failed')
+  assert.equal(why({ kind: 'exceptions', fingerprint: 'f' }, true), 'that ran into it')
 })

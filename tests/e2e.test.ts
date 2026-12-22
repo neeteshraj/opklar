@@ -1384,3 +1384,41 @@ test("a person's timeline has what their replays noted: rage and dead clicks and
   })
   assert.equal((await read(`/v1/people/bo_${run}?range=1h`)).body.counts.page_errors, 1)
 })
+
+test('errors thrown in the page are exceptions, one group across builds by their source maps, each with its replay', async () => {
+  const at = Date.now() - 60_000
+  const service = `web_${run}`
+  const person = `eve_${run}`
+  const map = { version: 3, sources: ['src/cart.ts'], sourcesContent: ['export function total(items) {\n  if (!items.length)\n  throw new Error()\n}\n'], names: ['total'], mappings: 'AAAAA,aAEE' }
+  for (const build of ['1a', '2b']) {
+    const put = await fetch(`${QUERY_URL}/v1/sourcemaps/${build}_${run}/app-${build}.js.map`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' }, body: JSON.stringify(map) })
+    assert.ok(put.ok, `the map was refused: ${put.status}`)
+  }
+  const record = async (n: number, build: string, message: string) => {
+    const stack = `    at a (https://shop.test/assets/app-${build}.js:1:14)\n    at b (https://shop.test/assets/app-${build}.js:1:1)`
+    const body = {
+      session_id: `thrown_${run}_${n}`, chunk: 0, started_at: at + n * 1000, ended_at: at + n * 1000 + 500, url: 'https://shop.test/cart/7', user_id: n ? person : '', anonymous_id: `thrown_${run}`, service, release: `${build}_${run}`,
+      errors: [{ at: at + n * 1000 + 200, message: `Uncaught TypeError: ${message}`, type: 'TypeError', stack, page: 'https://shop.test/cart/:id' }],
+      events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }],
+    }
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key', 'user-agent': 'Mozilla/5.0 Firefox/140.0' }, body: gzipSync(JSON.stringify(body)) })
+    assert.ok(res.ok, `the recording was refused: ${res.status}`)
+  }
+  await record(0, '1a', 'no items')
+  await record(1, '2b', 'nothing in the cart')
+  let fp = ''
+  await eventually(async () => {
+    const { groups } = (await read(`/v1/exceptions?service=${service}`)).body
+    assert.deepEqual(groups.map((g: any) => [g.type, g.culprit, g.events, g.users]), [['TypeError', 'at total (src/cart.ts)', 2, 1]])
+    fp = groups[0].fingerprint
+  })
+  const group = (await read(`/v1/exceptions/${fp}?range=1h`)).body
+  assert.deepEqual([group.source, group.operation, group.resource['service.version'], group.dimensions.browser], ['page', '/cart/:id', `2b_${run}`, [{ value: 'Firefox', n: 2 }]])
+  assert.deepEqual(group.recent.map((r: any) => r.session_id), [`thrown_${run}_1`, `thrown_${run}_0`])
+  const watch = (await read(`/v1/replays/by-exception/${fp}?range=1h`)).body
+  assert.deepEqual([watch.why, watch.counted], ['that ran into it', 'times'])
+  assert.deepEqual(watch.sessions.map((s: any) => [s.session_id, s.user_id, s.n, Date.parse(s.at)]), [[`thrown_${run}_1`, person, 1, at + 1200], [`thrown_${run}_0`, '', 1, at + 200]])
+  // Once on the person's timeline, as the page error with its replay, not again as an exception.
+  const { counts } = (await read(`/v1/people/${person}?range=1h`)).body
+  assert.deepEqual([counts.page_errors, counts.exceptions], [1, 0])
+})

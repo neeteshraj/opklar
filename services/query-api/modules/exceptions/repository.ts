@@ -115,7 +115,7 @@ export class ExceptionRepository extends BaseRepository {
       // Where it happens: which values of each dimension carry it, most first.
       this.rows<{ key: string; value: string; n: number }>(
         `SELECT kv.1 AS key, kv.2 AS value, count() AS n FROM exceptions
-         ARRAY JOIN [('service', service), ('operation', operation), ('http.route', attributes['http.route']),
+         ARRAY JOIN [('service', service), ('operation', operation), ('http.route', attributes['http.route']), ('browser', attributes['browser.name']),
                      ('service.version', resource['service.version']),
                      ('environment', coalesce(nullIf(resource['deployment.environment.name'], ''), resource['deployment.environment'])),
                      ('host', coalesce(nullIf(resource['k8s.pod.name'], ''), resource['host.name']))] AS kv
@@ -125,7 +125,7 @@ export class ExceptionRepository extends BaseRepository {
       // One cause, several wordings: "card_declined: insufficient_funds", "...: expired_card".
       this.rows<{ message: string; n: number }>(`SELECT message, count() AS n FROM exceptions WHERE ${group} GROUP BY message ORDER BY n DESC LIMIT 10`, params),
       this.rows(
-        `SELECT ${iso('timestamp')} AS at, service, operation, message, trace_id, span_id, source, ${USER} AS user
+        `SELECT ${iso('timestamp')} AS at, service, operation, message, trace_id, span_id, source, attributes['session.id'] AS session_id, ${USER} AS user
          FROM exceptions WHERE ${group} ORDER BY timestamp DESC LIMIT 50`,
         params,
       ),

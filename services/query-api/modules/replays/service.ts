@@ -79,8 +79,11 @@ export class ReplayService extends BaseService<ReplayRepository> {
 
   /** Replays of the people something happened to, why these ones, and what `n` counts. */
   async touched(project: string, cause: Cause, w: Window) {
-    const sessions = (await this.repo.touched(project, cause, w)).map((r) => ({ ...r, n: Number(r.n) }))
-    return { sessions, why: why(cause), counted: cause.kind === 'clicks' ? ('clicks' as const) : ('requests' as const) }
+    const [touched, threw] = await Promise.all([this.repo.touched(project, cause, w), cause.kind === 'exceptions' ? this.repo.threw(project, cause, w) : []])
+    // A session in both is shown at the error itself, not at the part that made the request.
+    const seen = new Set(threw.map((r) => r.session_id))
+    const sessions = [...threw, ...touched.filter((r) => !seen.has(r.session_id))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 20).map((r) => ({ ...r, n: Number(r.n) }))
+    return { sessions, why: why(cause, threw.length > 0), counted: cause.kind === 'clicks' ? ('clicks' as const) : threw.length ? ('times' as const) : ('requests' as const) }
   }
 
   async byTrace(project: string, trace: string) {

@@ -26,10 +26,10 @@ export function causeOf(q?: PanelQuery, c?: Condition): Cause {
   return { kind: 'requests' }
 }
 
-/** Follows "replays". */
-export function why(c: Cause) {
+/** Follows "replays". `page`: some of what was thrown was thrown in the page itself, not by its requests. */
+export function why(c: Cause, page = false) {
   const of = 'service' in c && c.service?.length ? ` in ${c.service.join(', ')}` : ''
   if (c.kind === 'clicks') return `with ${c.q.kind ? `${c.q.kind} clicks` : 'rage or dead clicks'}${c.q.element ? ` on ${c.q.element}` : ''}${c.q.page ? ` at ${c.q.page}` : ''}`
-  if (c.kind === 'exceptions') return `whose requests ran into ${c.fingerprint ? 'it' : `${c.type ?? 'an exception'}${of}`}`
+  if (c.kind === 'exceptions') return `${page ? 'that' : 'whose requests'} ran into ${c.fingerprint ? 'it' : `${c.type ?? 'an exception'}${of}`}`
   return `whose requests ${c.slower_ms === undefined ? 'failed' : `took over ${c.slower_ms} ms`}${of}`
 }

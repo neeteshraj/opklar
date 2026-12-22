@@ -9,7 +9,7 @@ export const MAX_CHUNK_BYTES = 512 * 1024
 /** And unpacked, against a small upload that expands enormously. */
 const MAX_UNPACKED = 16 * 1024 * 1024
 /** Page errors kept beside the payload, and how much of each: the row must still fit in a Kafka message. */
-const MAX_ERRORS = 50
+export const MAX_ERRORS = 50
 const MAX_ERROR = 300
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
@@ -28,7 +28,13 @@ export const chunkSchema = z.object({
     .array(z.object({ at: z.number(), method: z.string().max(10), url: z.string().max(2048), status: z.number().int().min(0).max(999), duration_ms: z.number().min(0), trace_id: traceId.optional() }))
     .max(5000)
     .default([]),
-  errors: z.array(z.object({ at: z.number(), message: z.string().max(2000) })).max(1000).default([]),
+  errors: z
+    .array(z.object({ at: z.number(), message: z.string().max(2000), type: z.string().max(200).default(''), stack: z.string().max(8000).default(''), page: z.string().max(2048).default('') }))
+    .max(1000)
+    .default([]),
+  /** What the page's errors are listed under, and the version of the app: the one its source maps are uploaded under. */
+  service: z.string().max(200).default(''),
+  release: z.string().max(128).default(''),
   clicks: z.number().int().min(0).max(100_000).default(0),
   /** Rage clicks (quick repeated clicks in one spot) and dead clicks (nothing happened), and on what. */
   frustrations: z
@@ -66,6 +72,10 @@ export const replaySchema = z.object({
 export type ReplayRow = z.infer<typeof replaySchema>
 
 const iso = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, -1)
+
+/** What a stored chunk's payload says was thrown in the page. */
+const thrownSchema = chunkSchema.pick({ errors: true, service: true, release: true })
+export const thrownIn = (row: ReplayRow) => thrownSchema.parse(JSON.parse(gunzipSync(Buffer.from(row.payload, 'base64'), { maxOutputLength: MAX_UNPACKED }).toString('utf8')))
 
 /** A chunk as uploaded (gzipped JSON) to the row stored, or a reason it is refused. */
 export function toReplayRow(project: string, gz: Buffer, userAgent: string): ReplayRow {

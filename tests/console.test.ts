@@ -46,6 +46,9 @@ async function seed(run: string) {
 /** A short recorded visit: one page, a click, a console line and a failed request. Returns its session id. */
 async function sendReplay(run: string, traceId: string) {
   const id = `s_${run}`.replace(/[^a-zA-Z0-9_-]/g, '')
+  const map = { version: 3, sources: ['src/checkout.ts'], sourcesContent: ['export function pay(cart) {\n  const card = cart.card\n  return charge(card.token)\n}\n'], names: ['pay'], mappings: 'AAAAA,aAEE' }
+  const put = await fetch(`${QUERY_URL}/v1/sourcemaps/r_${run}/app.js.map`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-api-key': keys.query }, body: JSON.stringify(map) })
+  assert.ok(put.ok, `the source map was refused: ${put.status}`)
   const at = Date.now() - 60_000
   const text = (n: number, textContent: string) => ({ type: 3, id: n, textContent })
   const element = (n: number, tagName: string, childNodes: object[]) => ({ type: 2, id: n, tagName, attributes: {}, childNodes })
@@ -53,7 +56,8 @@ async function sendReplay(run: string, traceId: string) {
   const note = (dt: number, tag: string, payload: object) => ({ type: 5, timestamp: at + dt, data: { tag, payload } })
   const body = {
     session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [{ at: at + 1500, kind: 'rage', target: 'button#pay', text: 'Pay', url: 'https://shop.test/checkout' }],
-    errors: [{ at: at + 3000, message: 'payment failed' }],
+    service: `web_${run}`, release: `r_${run}`,
+    errors: [{ at: at + 3000, message: 'Uncaught TypeError: payment failed', type: 'TypeError', page: 'https://shop.test/checkout', stack: '    at a (https://shop.test/assets/app.js:1:14)\n    at b (https://shop.test/assets/app.js:1:1)' }],
     requests: [{ at: at + 2000, method: 'POST', url: 'https://shop.test/api/pay', status: 502, duration_ms: 120, trace_id: traceId }],
     events: [
       { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
@@ -240,13 +244,16 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       body: JSON.stringify({ name: `Rage ${run}`, query: { source: 'replays', kind: 'rage', group_by: 'element' }, condition: { type: 'threshold', reduce: 'sum', window_minutes: 15, op: 'above', threshold: 0 } }),
     })
     const rageId = ((await rageRes.json()) as any).id
-    let fingerprint = ''
-    for (let i = 0; i < 50 && !fingerprint; i++) {
-      const res = await fetch(`${QUERY_URL}/v1/exceptions?service=api_${run}`, { headers: { 'x-api-key': keys.query } })
-      fingerprint = ((await res.json()) as any).groups?.[0]?.fingerprint ?? ''
-      if (!fingerprint) await sleep(200)
+    const groupOf = async (service: string) => {
+      for (let i = 0; i < 50; i++) {
+        const res = await fetch(`${QUERY_URL}/v1/exceptions?service=${service}`, { headers: { 'x-api-key': keys.query } })
+        const found = ((await res.json()) as any).groups?.[0]?.fingerprint
+        if (found) return found as string
+        await sleep(200)
+      }
+      throw new Error(`the exception in ${service} was not grouped`)
     }
-    assert.ok(fingerprint, 'the exception was not grouped')
+    const [fingerprint, thrownInPage] = await Promise.all([groupOf(`api_${run}`), groupOf(`web_${run}`)])
     const pages: [string, string][] = [
       ['/overview', 'table tbody tr'],
       ['/settings?section=keys', 'table tbody tr'], // the account's keys
@@ -288,6 +295,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
       [`/alerts/${rageId}`, `a[href*="/replays/${replayId}?at="]`], // the replay to watch, once it fires
       [`/exceptions/${fingerprint}?range=1h`, `a[href*="/replays/${replayId}?at="]`],
+      [`/exceptions/${thrownInPage}?range=1h`, `table a[href*="/replays/${replayId}?at="]`],
       [`/people/maya_${run}`, `a[href*="/replays/${replayId}?at="]`],
       ['/dead-letters', 'h1'],
     ]

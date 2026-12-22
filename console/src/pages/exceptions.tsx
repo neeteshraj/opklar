@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BellRing, Bug, CheckCheck, EyeOff, RotateCcw, Search, Waypoints } from '@/components/icons'
+import { ArrowLeft, BellRing, Bug, CheckCheck, EyeOff, Play, RotateCcw, Search, Waypoints } from '@/components/icons'
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { TimeSeries } from '@/components/chart'
@@ -252,7 +252,7 @@ export function ExceptionPage() {
             label="Thrown here"
             value={startedHere === null ? '–' : percent(startedHere)}
             tone={startedHere !== null && startedHere < 0.5 ? 'warn' : undefined}
-            hint={traces ? `of ${compact(traces)} traces` : 'not in a trace'}
+            hint={traces ? `of ${compact(traces)} traces` : d.source === 'page' ? 'in the browser' : 'not in a trace'}
           />
         </StatStrip>
 
@@ -304,7 +304,7 @@ export function ExceptionPage() {
             )}
             {Object.keys(d.dimensions).length > 0 && (
               <Panel title="Where it happens" bodyClassName="grid gap-3 p-3">
-                {['service', 'operation', 'http.route', 'service.version', 'environment', 'host']
+                {['service', 'operation', 'http.route', 'service.version', 'browser', 'environment', 'host']
                   .filter((k) => d.dimensions[k])
                   .map((key) => (
                     <Breakdown key={key} title={key} values={d.dimensions[key]!} total={d.events} />
@@ -346,6 +346,10 @@ export function ExceptionPage() {
                   r.source === 'span' && r.trace_id ? (
                     <Link to="/traces/$traceId" params={{ traceId: r.trace_id }} search={{ span: r.span_id }} className="inline-flex items-center gap-1 text-primary hover:underline">
                       <Waypoints className="size-3.5" /> Trace
+                    </Link>
+                  ) : r.source === 'page' ? (
+                    <Link to="/replays/$id" params={{ id: r.session_id }} search={{ at: r.at }} className="inline-flex items-center gap-1 text-primary hover:underline">
+                      <Play className="size-3.5" /> Replay
                     </Link>
                   ) : (
                     <span className="text-faint">log</span>
