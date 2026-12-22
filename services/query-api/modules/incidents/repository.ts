@@ -52,6 +52,15 @@ export class IncidentRepository extends BaseRepository {
     })
   }
 
+  /** When each rule was last changed: history before that was made under other settings. */
+  async ruleChanges(project: string) {
+    const rows = await this.rows<{ id: string; updated_at: string }>(
+      `SELECT id, formatDateTime(updated_at, '%FT%T.%fZ', 'UTC') AS updated_at FROM alert_rules FINAL WHERE project_id = {project:String} AND NOT deleted`,
+      { project },
+    )
+    return new Map(rows.map((r) => [r.id, Date.parse(r.updated_at)]))
+  }
+
   /** Incidents that have notes, for telling acted-on incidents from ignored ones. */
   async incidentsWithNotes(project: string) {
     const rows = await this.rows<{ incident: string }>(`SELECT DISTINCT incident FROM incident_notes WHERE project_id = {project:String} LIMIT 100000`, { project })

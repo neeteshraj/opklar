@@ -39,5 +39,11 @@ test('ignored, always, noisy, fine; noisiest first', () => {
   assert.deepEqual([fine.verdict, fine.suggestion, fine.change], ['fine', 'Nothing to change.', null])
   assert.deepEqual(analyse('x', [ep(2, null)], always, period).change, { enabled: false })
   assert.equal(analyse('q', [], never, period).suggestion, 'It did not fire in this period.')
+  // Changed after its last incident: no verdict on old settings, and nothing more to change yet.
+  const changed = analyse('c', [ep(1, 3), ep(2, 4), ep(3, 2), ep(4, 3)], never, period, threshold, null, period.from + 10 * DAY)
+  assert.deepEqual([changed.verdict, changed.change], ['changed', null])
+  assert.match(changed.suggestion, /^Changed on 2026-12-11, after its last incident: its 4 incidents came from earlier settings/)
+  // Changed, but still firing since: judged as it is.
+  assert.equal(analyse('s', [ep(2, null)], always, period, threshold, null, period.from + 10 * DAY).verdict, 'always')
   assert.deepEqual([fine, busy, ignored, stuck].sort(byNoise).map((r) => r.rule_id), ['a', 'i', 'n', 'f'])
 })

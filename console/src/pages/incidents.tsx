@@ -410,7 +410,7 @@ type NoiseRow = {
   median_minutes: number | null
   acted_share: number
   firing_share: number
-  verdict: 'flapping' | 'ignored' | 'always' | 'noisy' | 'fine'
+  verdict: 'flapping' | 'ignored' | 'always' | 'noisy' | 'changed' | 'fine'
   suggestion: string
   change: { window_minutes?: number; reduce?: 'avg'; threshold?: number; severity?: 'info'; enabled?: false } | null
 }
@@ -419,6 +419,7 @@ const VERDICT: Record<NoiseRow['verdict'], { label: string; tone: string }> = {
   flapping: { label: 'Flapping', tone: 'bg-warn/15 text-warn' },
   ignored: { label: 'Ignored', tone: 'bg-warn/15 text-warn' },
   noisy: { label: 'Fires often', tone: 'bg-secondary text-foreground' },
+  changed: { label: 'Changed since', tone: 'bg-secondary text-muted-foreground' },
   fine: { label: 'Fine', tone: 'bg-ok/15 text-ok' },
 }
 
@@ -429,7 +430,7 @@ function Noise({ views }: { views: React.ReactNode }) {
   const days = [7, 30, 90].includes(search.days ?? 0) ? search.days! : 30
   const { data, error, isLoading } = useApi<{ rules: NoiseRow[] }>('/v1/incidents/noise', { days })
   const rows = data?.rules ?? []
-  const loud = rows.filter((r) => r.verdict !== 'fine').length
+  const loud = rows.filter((r) => r.verdict !== 'fine' && r.verdict !== 'changed').length
   const canWrite = useCan('alerts:write')
   const [applying, setApplying] = useState<NoiseRow | null>(null)
   const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -495,6 +496,8 @@ function Noise({ views }: { views: React.ReactNode }) {
 
 type Backtest = { days: number; firings: number; short: number; firing_share: number }
 const BACKTEST_DAYS = 14
+const REDUCE: Record<string, string> = { avg: 'average', max: 'maximum', min: 'minimum', last: 'last value', sum: 'sum' }
+const times = (n: number) => (n === 1 ? 'once' : `${n} times`)
 
 /** The rule as saved, without what the server adds (its id, state, silence). */
 const specOf = ({ id: _, state: __, silenced_until: ___, ...spec }: AlertRule & { events?: unknown }) => {
@@ -534,7 +537,7 @@ function ApplyChange({ row, onClose }: { row: NoiseRow; onClose: () => void }) {
     const b = next.condition
     if (a.type === 'threshold' && b.type === 'threshold') {
       if (a.window_minutes !== b.window_minutes) lines.push(`Judged over ${a.window_minutes} minutes → ${b.window_minutes} minutes`)
-      if (a.reduce !== b.reduce) lines.push(`Taking the ${a.reduce} → the ${b.reduce}`)
+      if (a.reduce !== b.reduce) lines.push(`Taking the ${REDUCE[a.reduce] ?? a.reduce} → the ${REDUCE[b.reduce] ?? b.reduce}`)
       if (a.threshold !== b.threshold) lines.push(`Threshold ${a.threshold} → ${b.threshold}`)
     }
     if (current.severity !== next.severity) lines.push(`Severity ${current.severity ?? 'warning'} → ${next.severity}`)
@@ -580,7 +583,7 @@ function ApplyChange({ row, onClose }: { row: NoiseRow; onClose: () => void }) {
                   <span className="block py-1 text-faint">Could not replay it over its data.</span>
                 ) : (
                   <span className="num block py-1">
-                    {compare.before.firings} times, {share(compare.before.firing_share)} of the time → <b>{compare.after.firings} times, {share(compare.after.firing_share)} of the time</b>
+                    {times(compare.before.firings)}, {share(compare.before.firing_share)} of the time → <b>{times(compare.after.firings)}, {share(compare.after.firing_share)} of the time</b>
                   </span>
                 )}
                 <span className="text-[11.5px] text-faint">Replayed on its data at the rollups&apos; resolution: close to, not exactly, what the evaluator would have done.</span>

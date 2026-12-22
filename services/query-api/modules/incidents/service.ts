@@ -153,12 +153,13 @@ export class IncidentService extends BaseService<IncidentRepository> {
   async noise(project: string, days: number) {
     const to = Date.now()
     const period = { from: to - days * 86_400_000, to }
-    const [events, rules, acks, noted, reviews] = await Promise.all([
+    const [events, rules, acks, noted, reviews, changes] = await Promise.all([
       this.repo.events(project, { from: period.from - LOOK_BACK, to }),
       this.alerts.list(project),
       this.repo.acks(project, period),
       this.repo.incidentsWithNotes(project),
       this.repo.allReviews(project),
+      this.repo.ruleChanges(project),
     ])
     const reviewed = new Set(reviews.map((r) => r.incident))
     const all = episodes(events).filter((e) => !e.ended || Date.parse(e.ended) >= period.from)
@@ -169,7 +170,7 @@ export class IncidentService extends BaseService<IncidentRepository> {
       const eps = all.filter((e) => e.rule_id === r.id)
       // The measure's spread, only where a threshold could be suggested: a rule that fired, by a threshold.
       const values = eps.length && r.condition.type === 'threshold' ? await this.alerts.percentiles(project, r, period.from, to).catch(() => null) : null
-      out.push({ ...analyse(r.id, eps, acted, period, r.condition, values), rule: { id: r.id, name: r.name, severity: r.severity ?? 'warning', enabled: r.enabled }, values })
+      out.push({ ...analyse(r.id, eps, acted, period, r.condition, values, changes.get(r.id)), rule: { id: r.id, name: r.name, severity: r.severity ?? 'warning', enabled: r.enabled }, values })
     }
     return out.sort(byNoise)
   }

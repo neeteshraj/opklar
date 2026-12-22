@@ -2,7 +2,8 @@
 // firing; a verdict and what to change. Pure, so tested apart from the queries.
 import type { Episode } from './episodes.ts'
 
-export type Verdict = 'flapping' | 'ignored' | 'always' | 'noisy' | 'fine'
+/** changed: the rule was changed after its last incident, so its history says little about it now. */
+export type Verdict = 'flapping' | 'ignored' | 'always' | 'noisy' | 'changed' | 'fine'
 export type Percentiles = { p50: number; p90: number; p99: number; max: number }
 export type Condition = { type: string; op?: string; threshold?: number; window_minutes: number; reduce?: string }
 export type RuleNoise = {
@@ -35,7 +36,7 @@ const round = (v: number) => (Math.abs(v) >= 100 ? Math.round(v) : Math.abs(v) >
  * One rule's noise. `acted` says whether people did anything about an incident (an ack, a note, a review).
  * `values`, for a threshold rule, is how its measure ran over the period: a threshold to suggest comes from it.
  */
-export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => boolean, period: { from: number; to: number }, condition?: Condition, values?: Percentiles | null): RuleNoise {
+export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => boolean, period: { from: number; to: number }, condition?: Condition, values?: Percentiles | null, changedAt?: number): RuleNoise {
   const durations = eps.map((e) => Math.min(period.to, e.ended ? Date.parse(e.ended) : period.to) - Math.max(period.from, Date.parse(e.started)))
   const short = eps.filter((e) => e.ended && Date.parse(e.ended) - Date.parse(e.started) < SHORT).length
   const actedCount = eps.filter(acted).length
@@ -57,8 +58,12 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
   let suggestion = 'Nothing to change.'
   let change: RuleChange | null = null
   const better = thresholdHint ? { threshold: suggested! } : null
+  const lastStart = Math.max(...eps.map((e) => Date.parse(e.started)))
   if (n === 0) suggestion = 'It did not fire in this period.'
-  else if (firing >= 0.5) {
+  else if (changedAt && changedAt > lastStart && eps.every((e) => e.ended)) {
+    verdict = 'changed'
+    suggestion = `Changed on ${new Date(changedAt).toISOString().slice(0, 10)}, after its last incident: its ${n} incident${n === 1 ? '' : 's'} came from earlier settings. Look again once it has fired under the new ones.`
+  } else if (firing >= 0.5) {
     verdict = 'always'
     suggestion = `It was firing ${Math.round(firing * 100)}% of the time, so it says little when it fires.${thresholdHint || ' Raise its threshold, or turn it off.'}`
     change = better ?? { enabled: false }
@@ -78,6 +83,6 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
   return { rule_id: ruleId, incidents: n, short, median_minutes: med === null ? null : Math.round(med * 10) / 10, acted_share: Math.round(actedShare * 100) / 100, firing_share: Math.round(firing * 1000) / 1000, verdict, suggestion, change }
 }
 
-const RANK: Record<Verdict, number> = { always: 0, flapping: 1, ignored: 2, noisy: 3, fine: 4 }
+const RANK: Record<Verdict, number> = { always: 0, flapping: 1, ignored: 2, noisy: 3, changed: 4, fine: 5 }
 /** Noisiest first: by verdict, then by how many incidents. */
 export const byNoise = (a: RuleNoise, b: RuleNoise) => RANK[a.verdict] - RANK[b.verdict] || b.incidents - a.incidents
