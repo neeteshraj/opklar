@@ -1,6 +1,8 @@
 // The documentation: every page's title, group and body, in reading order. app/docs renders them.
 import Link from 'next/link'
 import { GITHUB } from './links'
+import { FRAMEWORKS } from '@/lib/replay-frameworks'
+import { FrameworkTabs } from './framework-tabs'
 import { Highlight, type Lang } from './highlight'
 
 export type Doc = { slug: string; group: string; title: string; lead: string; body: React.ReactNode }
@@ -58,6 +60,7 @@ function Settings({ rows }: { rows: [string, string, React.ReactNode][] }) {
 
 const INGEST = 'https://ingest.example.com'
 const CONSOLE = 'https://oriel.example.com'
+const NEXT_COMPONENT = FRAMEWORKS.find((f) => f.id === 'nextjs')!.files({ console: CONSOLE, ingest: INGEST, key: '<ingest key>' }).at(-1)!.code
 
 export const DOCS: Doc[] = [
   // ---------- Getting started ----------
@@ -276,14 +279,8 @@ service:
           </li>
         </ul>
         <p>
-          <code>true</code> and <code>on</code> also mean strict, and <code>false</code> means off. An empty value is the default and an unknown one is strict, so it can come from an environment variable. In Next.js, for example:
+          <code>true</code> and <code>on</code> also mean strict, and <code>false</code> means off. An empty value is the default and an unknown one is strict, so it can come from an environment variable. See <Link href="/docs/frameworks">Frontend frameworks</Link> for Next.js, React, Vue, Nuxt, Angular, SvelteKit, Solid, Astro and others.
         </p>
-        <Code lang="html">{`
-<Script src="${CONSOLE}/console/oriel-replay.js"
-        data-key={process.env.NEXT_PUBLIC_ORIEL_KEY}
-        data-endpoint="${INGEST}"
-        data-masking={process.env.NEXT_PUBLIC_ORIEL_MASKING} />
-`}</Code>
         <p>In every mode you can hide more:</p>
         <ul>
           <li>
@@ -321,6 +318,113 @@ service:
 `}</Code>
         <p>
           Each visit reports LCP, INP, CLS, FCP and TTFB with its page path (ids folded: <code>/orders/123</code> is <code>/orders/:id</code>), its device class and its host. See <Link href="/docs/web-vitals">Web vitals</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'frameworks',
+    group: 'Sending data',
+    title: 'Frontend frameworks',
+    lead: 'Session replay, web vitals and linked traces in Next.js, React, React Router and Remix, Vue, Nuxt, Angular, SvelteKit, Solid, Astro, or plain HTML from any server.',
+    body: (
+      <>
+        <H2 id="add">Add it to your app</H2>
+        <FrameworkTabs console={CONSOLE} ingest={INGEST} />
+        <p>
+          Each of these loads the script once, does nothing without an address and a key, and tells Oriel who is signed in: also when someone signs in later without a page load, and when they sign out, so the next person in that tab is not taken for the last. Moving between pages is recorded with no more code.
+        </p>
+        <p>
+          For another framework that bundles with Vite or webpack, take <code>oriel.ts</code> from the React tab: call <code>startOriel</code> once in the browser, and <code>identifyUser</code> whenever who is signed in changes.
+        </p>
+        <H2 id="settings">Settings</H2>
+        <ul>
+          <li>
+            <strong>Address and ingest address</strong>: where the console is, and where data is sent. They are the same if one address serves both.
+          </li>
+          <li>
+            <strong>Key</strong>: an ingest key. Visitors can read it in the page, and it can only send data, never read any. Never put a query key here.
+          </li>
+          <li>
+            <strong>Masking</strong>: <Link href="/docs/browser#masking">strict, fields or off</Link>.
+          </li>
+        </ul>
+        <p>To record on staging and not in production, set the address and key only there.</p>
+        <H2 id="traces">Traces and security policy</H2>
+        <p>
+          Requests to your own origin carry a <code>traceparent</code> header, so each one in a replay opens its backend trace. A server route that calls your backend with headers of its own must pass it on; <Link href="/docs/nextjs#traces">the Next.js page</Link> has an example. For an API on another origin, set <code>script.dataset.propagate</code> in <code>oriel.ts</code> (or <code>data-propagate</code> on the tag) to the origins that accept the header.
+        </p>
+        <p>
+          If your app sends a Content Security Policy, allow the console&apos;s address in <code>script-src</code> and the ingest address in <code>connect-src</code>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'nextjs',
+    group: 'Sending data',
+    title: 'Next.js',
+    lead: 'Session replay, web vitals and linked traces in a Next.js app (App Router): one client component, a few environment variables, and one header to pass on.',
+    body: (
+      <>
+        <H2 id="variables">Environment variables</H2>
+        <Code lang="env" file=".env.production">{`
+NEXT_PUBLIC_ORIEL_URL=${CONSOLE}
+NEXT_PUBLIC_ORIEL_INGEST_URL=${INGEST}
+NEXT_PUBLIC_ORIEL_KEY=<ingest key>
+NEXT_PUBLIC_ORIEL_MASKING=strict
+`}</Code>
+        <p>
+          The first is where the console is, the second where data is sent; they are the same if one address serves both. Use an <strong>ingest key</strong>: visitors can read it in the page, and it can only send data, never read any. Never put a query key here. For masking, see <Link href="/docs/browser#masking">strict, fields and off</Link>.
+        </p>
+        <p>
+          <code>next build</code> writes <code>NEXT_PUBLIC_</code> values into the pages, so changing one means building again. In a Dockerfile, declare each before the build:
+        </p>
+        <Code lang="conf" file="Dockerfile">{`
+ARG NEXT_PUBLIC_ORIEL_URL
+ARG NEXT_PUBLIC_ORIEL_INGEST_URL
+ARG NEXT_PUBLIC_ORIEL_KEY
+ARG NEXT_PUBLIC_ORIEL_MASKING
+ENV NEXT_PUBLIC_ORIEL_URL=$NEXT_PUBLIC_ORIEL_URL \\
+    NEXT_PUBLIC_ORIEL_INGEST_URL=$NEXT_PUBLIC_ORIEL_INGEST_URL \\
+    NEXT_PUBLIC_ORIEL_KEY=$NEXT_PUBLIC_ORIEL_KEY \\
+    NEXT_PUBLIC_ORIEL_MASKING=$NEXT_PUBLIC_ORIEL_MASKING
+RUN npm run build
+`}</Code>
+        <H2 id="component">The component</H2>
+        <Code lang="ts" file="app/oriel.tsx">{NEXT_COMPONENT}</Code>
+        <p>
+          Render it once, in the root layout, from a client component inside your auth provider that knows who is signed in: <code>{'<Oriel userId={user?.id ?? null} />'}</code>. Pass <code>undefined</code> while the session is still loading. The script loads after the page is interactive and someone may sign in later without a page load, which is why the effect waits for both. After a sign-out it clears the name, so the next person in that tab is not taken for the last. Moving between pages is recorded without any more code.
+        </p>
+        <H2 id="environments">In some environments only</H2>
+        <p>
+          Without the address and the key the component renders nothing and no script is loaded. To record on staging and not in production, set the variables only in the staging build.
+        </p>
+        <H2 id="traces">Traces through route handlers</H2>
+        <p>
+          Requests to your own origin carry a <code>traceparent</code> header, so each one in a replay opens its backend trace. A route handler that calls your backend with headers of its own drops it. Pass it on, for every method:
+        </p>
+        <Code lang="ts" file="app/api/proxy/route.ts">{`
+async function forward(request: Request) {
+  const headers = new Headers({ accept: 'application/json' })
+  const traceparent = request.headers.get('traceparent')
+  if (traceparent) headers.set('traceparent', traceparent)
+  return fetch(\`\${process.env.API_URL}/orders\`, { method: request.method, headers })
+}
+export { forward as GET, forward as POST, forward as PUT, forward as PATCH, forward as DELETE }
+`}</Code>
+        <p>
+          For requests straight to an API on another origin, add <code>data-propagate</code> to the script: see <Link href="/docs/browser">Web apps</Link>.
+        </p>
+        <H2 id="csp">Content Security Policy</H2>
+        <p>If your app sends one, allow the script and where it sends. Add these to the sources you already have; the script needs no <code>worker-src</code>.</p>
+        <Code lang="conf">{`
+script-src  ${CONSOLE}
+connect-src ${INGEST}
+`}</Code>
+        <H2 id="check">Check it works</H2>
+        <p>
+          Open your app, click around for ten seconds, then look under Product, Replays. If nothing is there, look at the browser&apos;s network tab: <code>oriel-replay.js</code> missing means a variable was not set when the app was built, and a request to <code>/v1/replay</code> answered with 401 means the key is wrong. The browser&apos;s console names anything a Content Security Policy blocked.
         </p>
       </>
     ),
@@ -528,6 +632,9 @@ done
         <H2 id="oncall">On-call</H2>
         <p>
           Rotations (daily or weekly, with a hand-over hour) say who is on call, and <strong>Cover a shift</strong> puts someone else on for a while (a swap, a day off): they are paged instead, until the cover or the shift ends, and the schedule shows who they stand in for; routes send alerts by severity and service to a rotation and channels, and escalate to the next person if nobody acknowledges in time. Uptime checks take the same routes: by their severity, with their tags matched against a route&apos;s services. A down check&apos;s page has <strong>I&apos;m on it</strong>, which stops its escalation until it is up again.
+        </p>
+        <p>
+          <strong>Calendar link</strong>, on a schedule, makes an address to subscribe to from Google Calendar, Outlook, Apple Calendar or any other: every shift from two weeks back to three months ahead, covers included, following changes to the schedule. If you are on the schedule, you also get a link with only your own shifts. The link is shown once, and anyone who has it can see who is on call; make a new one to replace it, or turn it off.
         </p>
         <H2 id="incidents">Incidents</H2>
         <p>

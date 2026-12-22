@@ -1,10 +1,12 @@
 // Where data can come from, and how to send it: the catalog behind the setup guide. Every step is built
 // from this server's own addresses and the project's key, so it can be pasted as it is.
+import { FRAMEWORKS } from './replay-frameworks.ts'
 
 export type Signal = 'traces' | 'logs' | 'metrics' | 'events' | 'replay'
 export type Category = 'Try it' | 'Languages' | 'Browser' | 'Platforms' | 'Logs' | 'Metrics' | 'Cloud' | 'Product events'
 export type Target = { url: string; grpc: string; key: string; consoleUrl: string }
-export type Step = { title: string; note?: string; code?: string }
+/** `choices`: the same step for each framework, one shown at a time. */
+export type Step = { title: string; note?: string; code?: string; choices?: { id: string; label: string; note: string; files: { file: string; code: string }[] }[] }
 export type Source = {
   id: string
   label: string
@@ -280,20 +282,17 @@ export const SOURCES: Source[] = [
     blurb: 'What people saw and did on your web app, played back, with each request linked to its backend trace.',
     steps: (t) => [
       {
-        title: 'Add the script to your pages',
-        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, add data-masking="strict": all text, images, address details and error messages are hidden too. data-masking="off" records what people type, except passwords, card numbers and the like. The value can come from an environment variable; empty means the default. To hide parts of a page without changing its markup, give CSS selectors: data-mask=".address, .phone" masks their text, data-block=".chat" leaves them out. Console warnings and errors are recorded too, unless masking is strict; data-console="false" turns that off, "all" records every line. The key is an ingest key: it can only send.',
-        code: `<script src="${t.consoleUrl}/oriel-replay.js"
-        data-key="${t.key}"
-        data-endpoint="${t.url}" defer></script>`,
+        title: 'Add it to your app',
+        note: 'Pick what your pages are built with. The key is an ingest key: visitors can read it in the page, and it can only send. These also name the person once they sign in, so their replays show on their page under Product, People.',
+        choices: FRAMEWORKS.map((f) => ({ id: f.id, label: f.label, note: f.note, files: f.files({ console: t.consoleUrl.replace(/\/console$/, ''), ingest: t.url, key: t.key }) })),
       },
       {
-        title: 'Tie sessions to people (optional)',
-        note: 'Once someone signs in, so their replays show on their page under Product, People.',
-        code: 'window.oriel.replay.identify(user.id)',
+        title: 'Choose what is hidden',
+        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, set masking to strict: all text, images, address details and error messages are hidden too. off records what people type, except passwords, card numbers and the like. To hide parts of a page without changing its markup, give CSS selectors: data-mask=".address, .phone" masks their text, data-block=".chat" leaves them out. Console warnings and errors are recorded too, unless masking is strict; data-console="false" turns that off, "all" records every line.',
       },
       {
         title: 'Link requests to backend traces',
-        note: 'Requests to your page\u2019s own origin carry a traceparent header, so services instrumented with OpenTelemetry continue the trace and each request in a replay opens its trace. For an API on another origin, list it (and allow the traceparent header in its CORS settings). If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.',
+        note: 'Requests to your page\u2019s own origin carry a traceparent header, so services instrumented with OpenTelemetry continue the trace and each request in a replay opens its trace. For an API on another origin, list it (and allow the traceparent header in its CORS settings): data-propagate on the tag, or script.dataset.propagate in oriel.ts. A server route that calls your backend with headers of its own must pass traceparent on. If your app sends a Content Security Policy, allow the console\u2019s address in script-src and the ingest address in connect-src. If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.',
         code: `<script src="${t.consoleUrl}/oriel-replay.js"
         data-key="${t.key}"
         data-endpoint="${t.url}"

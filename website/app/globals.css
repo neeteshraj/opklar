@@ -669,6 +669,14 @@ section.block.area { padding: 110px 0 40px; }
 .cfg-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--faint); }
 .cfg pre { margin: 0; padding: 20px 22px; overflow-x: auto; font: 13px/1.75 var(--mono); color: var(--paper); min-height: 260px; }
 .cfg-note { margin: 0; padding: 14px 22px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.cfg.fw { grid-template-columns: minmax(0, 1fr); margin: 18px 0; }
+.fw .cfg-tabs { display: flex; flex-wrap: wrap; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+.fw .cfg-panel { display: block; }
+.fw .cfg-note { border-top: 0; }
+.fw .cfg-bar { border-top: 1px solid var(--line); }
+.fw pre { min-height: 0; border: 0; border-radius: 0; background: none; }
+.cfg.fw pre code { padding: 0; border: 0; border-radius: 0; background: none; font: inherit; }
+.fw .cfg-panel > .cfg-note { margin: 0; padding-bottom: 16px; }
 
 .side-title { margin: 0 0 16px; font-weight: 500; font-size: clamp(30px, 3.4vw, 44px); line-height: 1.05; letter-spacing: -.03em; }
 .side-text { margin: 0 0 28px; color: var(--muted); font-size: 16px; max-width: 46ch; }

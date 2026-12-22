@@ -12,7 +12,7 @@ import { compact } from '@/lib/format'
 import { type ComingFrom, usePreferences, useSavePreferences, type Watch } from '@/lib/preferences'
 import { type FreshKey, takeFreshKeys, useCurrentProject } from '@/lib/session'
 import { logoOf } from '@/lib/logos'
-import { CATEGORIES, type Category, SOURCES, type Source } from '@/lib/sources'
+import { CATEGORIES, type Category, SOURCES, type Source, type Step } from '@/lib/sources'
 import { cn } from '@/lib/utils'
 
 type Config = { ingest_url: string; grpc_url: string }
@@ -303,7 +303,7 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
               ))}
             </div>
           </div>
-          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3" aria-label="Sources">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2.5" aria-label="Sources">
             {shown.map((s) => (
               <li key={s.id}>
                 <button type="button" aria-pressed={picked.id === s.id} onClick={() => setPicked(s)} className={cn('flex h-full w-full items-center gap-3.5 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-input', picked.id === s.id && 'border-primary/60 bg-accent/60 hover:border-primary/60')}>
@@ -349,6 +349,30 @@ function Mark({ source, size = 'size-8' }: { source: Source; size?: string }) {
   )
 }
 
+/** One step, for each framework: a row of names, and the files for the one picked. */
+function Choices({ choices }: { choices: NonNullable<Step['choices']> }) {
+  const [id, setId] = useState(choices[0]!.id)
+  const picked = choices.find((c) => c.id === id)!
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div role="radiogroup" aria-label="Framework" className="flex flex-wrap gap-1.5">
+        {choices.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={c.id === id} onClick={() => setId(c.id)} className={cn('rounded-md border px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground', c.id === id && 'border-primary/60 bg-accent/60 text-foreground')}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-[12.5px] text-muted-foreground">{picked.note}</p>
+      {picked.files.map((f) => (
+        <div key={f.file} className="grid min-w-0 gap-1">
+          <span className="num text-[11.5px] text-faint">{f.file}</span>
+          <CodeBlock code={f.code} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Guide({ source, target }: { source: Source; target: Parameters<Source['steps']>[0] }) {
   return (
     <article className="min-w-0 rounded-xl border bg-card p-6">
@@ -367,6 +391,7 @@ function Guide({ source, target }: { source: Source; target: Parameters<Source['
               <h3 className="pt-0.5 text-[13px] font-medium">{s.title}</h3>
               {s.note && <p className="text-[12.5px] text-muted-foreground">{s.note}</p>}
               {s.code && <CodeBlock code={s.code} />}
+              {s.choices && <Choices choices={s.choices} />}
             </div>
           </li>
         ))}
