@@ -29,8 +29,8 @@ export function ImpactPanel({ from, to, services = [], fingerprint, title = 'Who
       {isLoading || !data ? (
         <Loading rows={4} />
       ) : data.people === 0 ? (
-        <Empty icon={<UserRound className="size-5" />} title="Nobody identifiable was affected">
-          Either nobody hit it, or the failing requests carry no user. Set <span className="num">enduser.id</span> (or <span className="num">user.id</span>) on server spans to see who an incident touched.
+        <Empty icon={<UserRound className="size-5" />} title="No failing request names its user">
+          Set <span className="num">enduser.id</span> (or <span className="num">user.id</span>) on server spans to see who an incident touched.
         </Empty>
       ) : (
         <>

@@ -1302,7 +1302,7 @@ test('an exception shows replays of the people it happened to, joined by trace',
   const [failed, again, fine] = [hex(), hex(), hex()]
   const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
   const span = (traceId: string, exception: boolean) => ({
-    traceId, spanId: hex().slice(0, 16), name: 'POST /pay', kind: 2, startTimeUnixNano: ns, endTimeUnixNano: ns, status: { code: exception ? 2 : 1 },
+    traceId, spanId: hex().slice(0, 16), name: 'POST /pay', kind: 2, startTimeUnixNano: ns, endTimeUnixNano: exception ? ns : String(BigInt(ns) + 2_000_000_000n), status: { code: exception ? 2 : 1 },
     events: exception ? [{ timeUnixNano: ns, name: 'exception', attributes: [kv('exception.type', 'Declined'), kv('exception.message', 'declined'), kv('exception.stacktrace', 'Declined: declined\n    at pay (/srv/app/src/pay.ts:3:1)')] }] : [],
   })
   const sent = await fetch(`${INGEST_URL}/v1/traces`, {
@@ -1313,7 +1313,7 @@ test('an exception shows replays of the people it happened to, joined by trace',
   assert.equal(sent.status, 200)
   const record = async (name: string, chunk: number, traces: string[]) => {
     const request = (trace_id: string) => ({ at, method: 'POST', url: 'https://shop.test/pay', status: 500, duration_ms: 5, trace_id })
-    const body = { session_id: `watch_${run}_${name}`, chunk, started_at: at + chunk * 5000, ended_at: at + chunk * 5000 + 4000, url: 'https://shop.test/pay', user_id: name, anonymous_id: `watch_${run}_${name}`, clicks: 0, frustrations: [], errors: [], requests: traces.map(request), events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
+    const body = { session_id: `watch_${run}_${name}`, chunk, started_at: at + chunk * 5000, ended_at: at + chunk * 5000 + 4000, url: 'https://shop.test/pay', user_id: name, anonymous_id: `watch_${run}_${name}`, clicks: 0, frustrations: name === 'bo' ? [{ at: at + 1000, kind: 'rage', target: 'button', text: '', url: `https://shop.test/watch-${run}` }] : [], errors: [], requests: traces.map(request), events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
     const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
     assert.ok(res.ok, `the recording was refused: ${res.status}`)
   }
@@ -1327,6 +1327,29 @@ test('an exception shows replays of the people it happened to, joined by trace',
     // Ann's, once, at the part that made the requests; not Bo's, whose request was fine.
     assert.deepEqual(sessions.map((s: any) => [s.session_id, s.user_id, s.n, Date.parse(s.at)]), [[`watch_${run}_ann`, 'ann', 2, at + 5000]])
   })
-  assert.deepEqual((await read(`/v1/replays/by-exception/${'0'.repeat(16)}`)).body, { sessions: [] })
+  assert.deepEqual((await read(`/v1/replays/by-exception/${'0'.repeat(16)}`)).body.sessions, [])
   assert.equal((await read('/v1/replays/by-exception/nope')).status, 400)
+
+  // An incident shows the sessions its rule is about. The firing is written here rather than waited for.
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${QUERY_URL}${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return res.status === 204 ? null : ((await res.json()) as any)
+  }
+  const touched = async (query: object, threshold = 0.1) => {
+    const rule = await call('POST', '/v1/alerts', { name: `Watch ${run}`, enabled: false, query, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold } })
+    const started = at + 20_000
+    const time = (ms: number) => `fromUnixTimestamp64Milli(toInt64(${ms}))`
+    await sql(`INSERT INTO oriel.alert_events SELECT 'e2e', '${rule.id}', ${time(started)}, 'firing', 1, 'm' UNION ALL SELECT 'e2e', '${rule.id}', ${time(started + 5000)}, 'ok', NULL, 'm'`)
+    const r = await call('GET', `/v1/incidents/${encodeURIComponent(`${rule.id}~${started}`)}/replays`)
+    await call('DELETE', `/v1/alerts/${rule.id}`)
+    return [r.why, r.sessions?.map((s: any) => [s.user_id, s.n])]
+  }
+  const service = [`watch_${run}`]
+  assert.deepEqual(await touched({ source: 'traces', measure: 'error_rate', service }), [`whose requests failed in watch_${run}`, [['ann', 2]]])
+  assert.deepEqual(await touched({ source: 'exceptions', measure: 'count', type: 'Declined', service }), [`whose requests ran into Declined in watch_${run}`, [['ann', 2]]])
+  // Slower than the rule allows: the fine request took two seconds, and both people made it.
+  assert.deepEqual(await touched({ source: 'traces', measure: 'p95', service }, 1000), [`whose requests took over 1000 ms in watch_${run}`, [['ann', 1], ['bo', 1]]])
+  assert.deepEqual(await touched({ source: 'traces', measure: 'p95', service }, 3000), [`whose requests took over 3000 ms in watch_${run}`, []])
+  assert.deepEqual(await touched({ source: 'replays', kind: 'rage', page: `/watch-${run}` }), [`with rage clicks at /watch-${run}`, [['bo', 1]]])
+  assert.equal((await read('/v1/incidents/nope/replays')).status, 404)
 })

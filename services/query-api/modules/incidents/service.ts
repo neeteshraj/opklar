@@ -10,6 +10,9 @@ import { episodes } from './episodes.ts'
 import { IncidentRepository } from './repository.ts'
 import { draft, facts, markdown, type Review } from './review.ts'
 import { analyse, byNoise } from './noise.ts'
+import type { PanelQuery } from '../dashboards/schema.ts'
+import { causeOf } from '../replays/cause.ts'
+import { ReplayService } from '../replays/service.ts'
 import { UptimeRepository } from '../uptime/repository.ts'
 
 /** What an incident is about: an alert rule, or an uptime check's outage ("uptime:<check>" in the history). */
@@ -37,15 +40,17 @@ function actionText(action: string) {
   return action
 }
 
-@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService, UptimeRepository)
+@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService, UptimeRepository, ReplayService)
 export class IncidentService extends BaseService<IncidentRepository> {
   private readonly alerts: AlertService
   private readonly deployments: DeploymentService
   private readonly exceptions: ExceptionService
   private readonly uptime: UptimeRepository
+  private readonly replays: ReplayService
 
-  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService, uptime: UptimeRepository) {
+  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService, uptime: UptimeRepository, replays: ReplayService) {
     super(repo)
+    this.replays = replays
     this.alerts = alerts
     this.deployments = deployments
     this.exceptions = exceptions
@@ -74,15 +79,30 @@ export class IncidentService extends BaseService<IncidentRepository> {
       })
   }
 
-  /** One incident, and its timeline. */
-  async get(project: string, id: string) {
+  /** An incident by its id: when it was, and the rule or check it is about. */
+  private async episode(project: string, id: string) {
     const m = /^(.+)~(\d{10,16})$/.exec(id)
     if (!m) throw fail(404, 'no such incident')
     const [rule, started] = [m[1]!, Number(m[2])]
     const now = Date.now()
     const ep = episodes(await this.repo.events(project, { from: started, to: now + MINUTE }, rule)).find((e) => Date.parse(e.started) === started)
     if (!ep) throw fail(404, 'no such incident')
-    const end = ep.ended ? Date.parse(ep.ended) : now
+    return { ep, rule, started, end: ep.ended ? Date.parse(ep.ended) : now }
+  }
+
+  /** Replays of the people it touched, by what its rule watches now. */
+  async touched(project: string, id: string) {
+    const [{ rule, started, end }, subjects] = await Promise.all([this.episode(project, id), this.subjects(project)])
+    const r = subjects.get(rule)
+    const condition = r?.condition as { type: string; window_minutes?: number } | undefined
+    // What made it fire came before it did, by up to the rule's window. Of a long one, the last week.
+    const from = Math.max(started - (condition?.window_minutes ?? 10) * MINUTE, end - LOOK_BACK)
+    return this.replays.touched(project, causeOf(r?.query as PanelQuery | undefined, condition), { from, to: end })
+  }
+
+  /** One incident, and its timeline. */
+  async get(project: string, id: string) {
+    const { ep, rule, started, end } = await this.episode(project, id)
     const [events, actions, deploys, fresh, notes, subjects] = await Promise.all([
       this.repo.events(project, { from: started, to: end + 1 }, rule),
       this.repo.actions(project, rule, { from: started - 10 * MINUTE, to: end + 10 * MINUTE }),

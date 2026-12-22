@@ -43,8 +43,8 @@ export class ReplayController extends BaseController<ReplayService> {
 
   /** Sessions whose requests ran into an exception group. */
   @Get('/by-exception/:fingerprint')
-  async byException(req: FastifyRequest<{ Params: { fingerprint: string } }>) {
-    return { sessions: await this.service.byException(req.project, this.parse(fingerprint, req.params.fingerprint), this.parse(window, req.query)) }
+  byException(req: FastifyRequest<{ Params: { fingerprint: string } }>) {
+    return this.service.touched(req.project, { kind: 'exceptions', fingerprint: this.parse(fingerprint, req.params.fingerprint) }, this.parse(window, req.query))
   }
 
   @Get('/:id')

@@ -52,6 +52,12 @@ export class IncidentController extends BaseController<IncidentService> {
     return this.service.get(req.project, this.parse(params, req.params).id)
   }
 
+  /** Replays of the people it touched. */
+  @Get('/:id/replays')
+  replays(req: FastifyRequest) {
+    return this.service.touched(req.project, this.parse(params, req.params).id)
+  }
+
   @Get('/:id/review')
   review(req: FastifyRequest) {
     return this.service.review(req.project, this.parse(params, req.params).id)

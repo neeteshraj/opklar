@@ -13,7 +13,7 @@ function setup() {
   }
   const alerts = { list: async () => [{ id: 'r1', name: 'Orders are failing', severity: 'critical' }] }
   const uptime = { list: async () => [{ id: 'c1', name: 'Checkout API', severity: 'critical' }], states: async () => [null] }
-  return { reviews, save, service: new IncidentService(repo as never, alerts as never, {} as never, {} as never, uptime as never) }
+  return { reviews, save, service: new IncidentService(repo as never, alerts as never, {} as never, {} as never, uptime as never, {} as never) }
 }
 
 test('action items across reviews: open first, newest incident first; filters; ticked from the list', async () => {

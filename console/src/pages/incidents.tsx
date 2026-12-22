@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
 import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { MetricView } from '@/components/metric-chart'
+import { WatchPanel } from '@/components/replay-links'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
@@ -330,6 +331,7 @@ export function IncidentPage() {
             </div>
           )}
         </Panel>
+        <WatchPanel path={`/v1/incidents/${encodeURIComponent(id)}/replays`} />
         <ReviewPanel id={id} editable={canWrite} />
       </div>
     </>

@@ -3,6 +3,7 @@ import { fail, type Window } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
 import type { ReplaysQuery } from '../dashboards/schema.ts'
 import { PeopleRepository } from '../people/repository.ts'
+import { type Cause, why } from './cause.ts'
 import { ReplayRepository } from './repository.ts'
 
 /** The most one session sends to the console: past it, the newest chunks are left out. */
@@ -76,9 +77,10 @@ export class ReplayService extends BaseService<ReplayRepository> {
     return new Map((await this.repo.latest(project, q, w)).map((r) => [shown(q, r.label), { session_id: r.session_id, at: r.at }]))
   }
 
-  /** Replays of the people an exception group happened to. */
-  async byException(project: string, fingerprint: string, w: Window) {
-    return (await this.repo.byException(project, fingerprint, w)).map((r) => ({ ...r, n: Number(r.n) }))
+  /** Replays of the people something happened to, why these ones, and what `n` counts. */
+  async touched(project: string, cause: Cause, w: Window) {
+    const sessions = (await this.repo.touched(project, cause, w)).map((r) => ({ ...r, n: Number(r.n) }))
+    return { sessions, why: why(cause), counted: cause.kind === 'clicks' ? ('clicks' as const) : ('requests' as const) }
   }
 
   async byTrace(project: string, trace: string) {

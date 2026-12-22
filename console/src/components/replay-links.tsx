@@ -19,12 +19,12 @@ export function ReplayLink({ traceId }: { traceId: string }) {
 
 type Hit = { session_id: string; user_id: string; anonymous_id: string; url: string; at: string; n: number }
 
-/** On an exception: replays of the people it happened to, opened just before. Nothing when none was recorded. */
-export function ExceptionReplays({ fingerprint, from, to }: { fingerprint: string; from: string; to: string }) {
-  const { data } = useApi<{ sessions: Hit[] }>(`/v1/replays/by-exception/${fingerprint}`, { from, to })
+/** On an exception or an incident: replays of the people it happened to, opened just before. Nothing when none was recorded. */
+export function WatchPanel({ path, params = {} }: { path: string; params?: Record<string, string> }) {
+  const { data } = useApi<{ sessions: Hit[]; why: string; counted: 'clicks' | 'requests' }>(path, params)
   if (!data?.sessions.length) return null
   return (
-    <Panel title="Watch it happen" actions={<span className="text-[11.5px] text-faint">replays whose requests ran into this</span>} bodyClassName="p-1">
+    <Panel title="Watch it happen" actions={<span className="text-[11.5px] text-faint">replays {data.why}</span>} bodyClassName="p-1">
       <DataTable
         rows={data.sessions}
         rowKey={(s) => s.session_id}
@@ -32,7 +32,7 @@ export function ExceptionReplays({ fingerprint, from, to }: { fingerprint: strin
           { key: 'at', header: 'When', cell: (s) => <span className="num text-muted-foreground">{clock(s.at)}</span>, width: '190px' },
           { key: 'who', header: 'Who', cell: (s) => (s.user_id ? <span className="num">{s.user_id}</span> : <span className="text-faint">not signed in</span>) },
           { key: 'page', header: 'Page', cell: (s) => <span className="num truncate text-muted-foreground">{pathOf(s.url)}</span> },
-          { key: 'n', header: 'Requests', align: 'right', cell: (s) => <span className="num">{s.n}</span>, sort: (s) => s.n, width: '100px' },
+          { key: 'n', header: data.counted === 'clicks' ? 'Clicks' : 'Requests', align: 'right', cell: (s) => <span className="num">{s.n}</span>, sort: (s) => s.n, width: '100px' },
           {
             key: 'watch',
             header: '',

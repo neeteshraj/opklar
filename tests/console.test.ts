@@ -324,6 +324,16 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await send('Page.navigate', { url: `${BASE}/replays/${replayId}` })
     await until(`document.body.textContent.includes('Strict masking') && document.body.textContent.includes('/api/pay')`, 'the replay, its masking and its requests')
 
+    // The incident of the rage click rule, which has fired by now, shows the replay it is about.
+    const { incidents } = (await (await fetch(`${QUERY_URL}/v1/incidents`, { headers: { 'x-api-key': keys.query } })).json()) as any
+    await send('Page.navigate', { url: `${BASE}/incidents/${encodeURIComponent(incidents.find((i: any) => i.rule_id === rageId).id)}` })
+    await until(`!!document.querySelector('a[href*="/replays/${replayId}?at="]')`, "the incident's replay")
+    if (process.env.SHOTS) {
+      await evaluate(`document.querySelector('a[href*="/replays/${replayId}?at="]').scrollIntoView({ block: 'center' })`)
+      await sleep(400)
+      writeFileSync(`${process.env.SHOTS}/incident.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    }
+
     // Numbers on screen match the data: 40 viewed, 10 bought; the trace has two spans, one failed.
     await send('Page.navigate', { url: `${BASE}/funnels?steps=${list(`view_${run}`, `buy_${run}`)}&window=1h&range=24h` })
     await until(`document.querySelector('ol[aria-label="Funnel steps"]')?.textContent.includes('25%')`, 'the funnel numbers')

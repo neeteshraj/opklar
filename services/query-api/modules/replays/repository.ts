@@ -1,8 +1,10 @@
 // Session replays: the chunks the worker stored, grouped into sessions.
-import type { Db } from '../../lib/clickhouse.ts'
+import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
 import type { ReplaysQuery } from '../dashboards/schema.ts'
+import { ENTRY } from '../traces/repository.ts'
+import type { Cause } from './cause.ts'
 import { Repository } from '../../../shared/di.ts'
 
 const ISO = (c: string) => `formatDateTime(${c}, '%FT%T.%fZ', 'UTC')`
@@ -118,15 +120,39 @@ export class ReplayRepository extends BaseRepository {
     )
   }
 
-  /** Sessions whose requests ran into an exception group, latest first: joined by trace, at the part that made the request. */
-  byException(project: string, fingerprint: string, w: Window) {
+  /** The latest sessions something happened to: joined by trace, each at the part that made the request, or at the click. */
+  touched(project: string, c: Cause, w: Window) {
+    if (c.kind === 'clicks') {
+      const { clicks, params } = frustrated(project, c.q, w)
+      return this.rows<HitRow>(
+        `SELECT session_id, argMax(user_id, chunk) AS user_id, any(anonymous_id) AS anonymous_id, argMax(f_url, f_at) AS url, ${ISO('max(f_at)')} AS at, count() AS n
+         ${clicks}
+         GROUP BY session_id ORDER BY max(f_at) DESC LIMIT 20`,
+        params,
+      )
+    }
+    const params: Record<string, unknown> = { project, from: w.from, to: w.to }
+    const where = ["project_id = {project:String} AND trace_id != ''", 'timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp < fromUnixTimestamp64Milli({to:Int64})']
+    const only = (sql: string, name: string, value: unknown) => {
+      where.push(sql)
+      params[name] = value
+    }
+    if (c.service?.length) only('service IN {services:Array(String)}', 'services', c.service)
+    if (c.kind === 'exceptions') {
+      if (c.type) only('type = {type:String}', 'type', c.type)
+      if (c.fingerprint) only('fingerprint = {fp:String}', 'fp', c.fingerprint)
+    } else {
+      if (!c.every) where.push(ENTRY)
+      if (c.operation) only('name = {operation:String}', 'operation', c.operation)
+      if (c.slower_ms === undefined) where.push('status_code = 2')
+      else only('duration_ns > {slower:Float64} * 1000000', 'slower', c.slower_ms)
+      where.push(...attributeFilters(c.where, params))
+    }
     return this.rows<HitRow>(
       `WITH (
-         SELECT groupArray(trace_id) FROM (
-           -- ponytail: the latest 5000 traces of the group; more only matter past the 20 sessions shown.
-           SELECT trace_id FROM exceptions
-           WHERE project_id = {project:String} AND fingerprint = {fp:String} AND trace_id != ''
-             AND timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp < fromUnixTimestamp64Milli({to:Int64})
+         SELECT groupArray(toString(id)) FROM (
+           -- ponytail: the latest 5000 traces; more only matter past the 20 sessions shown.
+           SELECT trace_id AS id FROM ${c.kind === 'exceptions' ? 'exceptions' : 'spans'} WHERE ${where.join(' AND ')}
            GROUP BY trace_id ORDER BY max(timestamp) DESC LIMIT 5000
          )
        ) AS hit
@@ -137,7 +163,7 @@ export class ReplayRepository extends BaseRepository {
        WHERE project_id = {project:String} AND hasAny(traces, hit)
          AND started_at >= fromUnixTimestamp64Milli({from:Int64}) - INTERVAL 1 HOUR AND started_at < fromUnixTimestamp64Milli({to:Int64}) + INTERVAL 1 HOUR
        GROUP BY session_id ORDER BY max(started_at) DESC LIMIT 20`,
-      { project, fp: fingerprint, from: w.from, to: w.to },
+      params,
     )
   }
 
