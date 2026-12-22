@@ -1003,16 +1003,22 @@ function CheckVitals({ id }: { id: string }) {
   const { data } = useApi<{ step: number; points: VitalsPoint[] }>(`/v1/uptime/${id}/vitals`)
   const points = data?.points ?? []
   const last = points.at(-1)
+  // On the week's grid, so one run does not stretch the axis over years.
+  const step = data?.step || 3600
+  const end = Math.ceil(Date.now() / 1000 / step) * step
+  const times = Array.from({ length: Math.ceil((7 * 86_400) / step) + 1 }, (_, i) => end - (Math.ceil((7 * 86_400) / step) - i) * step)
+  const at = new Map(points.map((p) => [p.t, p]))
+  const line = (k: 'lcp_ms' | 'ttfb_ms' | 'load_ms') => times.map((t) => at.get(t)?.[k] ?? null)
   return (
     <Panel title="Web vitals from this check, last 7 days" bodyClassName="p-3">
       {points.length ? (
         <>
           <TimeSeries
-            times={points.map((p) => p.t)}
+            times={times}
             series={[
-              { label: 'LCP', color: 'var(--s1)', values: points.map((p) => p.lcp_ms) },
-              { label: 'TTFB', color: 'var(--s2)', values: points.map((p) => p.ttfb_ms) },
-              { label: 'Load', color: 'var(--s3)', values: points.map((p) => p.load_ms) },
+              { label: 'LCP', color: 'var(--s1)', values: line('lcp_ms') },
+              { label: 'TTFB', color: 'var(--s2)', values: line('ttfb_ms') },
+              { label: 'Load', color: 'var(--s3)', values: line('load_ms') },
             ]}
             format={(v) => duration(v)}
             height={200}
