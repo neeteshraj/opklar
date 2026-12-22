@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { type Channel, ruleSchema, silenceSchema } from './schema.ts'
+import { windowSchema } from './windows.ts'
 import { withoutSecrets } from './destinations.ts'
 import { AlertService } from './service.ts'
 
@@ -18,6 +19,23 @@ export class AlertController extends BaseController<AlertService> {
   async list(req: FastifyRequest) {
     const rules = await this.service.list(req.project)
     return { email: this.service.email, rules: (await req.can('alerts:write')) ? rules : rules.map(hideChannels) }
+  }
+
+  /** Planned quiet: windows set ahead of time, for chosen services or every rule. */
+  @Get('/windows')
+  async windows(req: FastifyRequest) {
+    return { windows: await this.service.windows(req.project) }
+  }
+
+  @Post('/windows', { scope: 'alerts:write', status: 201 })
+  addWindow(req: FastifyRequest) {
+    return this.service.addWindow(req.project, this.parse(windowSchema, req.body), req.userEmail || 'an API key')
+  }
+
+  /** Ends it now, or cancels it before it starts. */
+  @Delete('/windows/:id', { scope: 'alerts:write', status: 204 })
+  async endWindow(req: ById) {
+    await this.service.endWindow(req.project, req.params.id)
   }
 
   @Get('/events')

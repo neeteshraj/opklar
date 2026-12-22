@@ -104,7 +104,7 @@ const AREAS: Area[] = [
       {
         title: 'Alerts',
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Replay a rule on past data before you save it', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
+        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
         shot: <Shot.AlertsShot />,
       },
       {

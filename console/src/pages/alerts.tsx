@@ -169,6 +169,7 @@ export function AlertsPage() {
                       {r.severity === 'critical' && <SeverityTag severity="critical" />}
                       {r.state?.state === 'firing' && r.state.acked_at && <span className="text-[11px] font-normal text-muted-foreground">acknowledged</span>}
                       {r.silenced_until && <BellOff className="size-3.5 text-faint" aria-label={`silenced until ${clock(r.silenced_until)}`} />}
+                      {r.window && <span className="inline-flex items-center gap-1 text-[11px] font-normal text-faint" title={`Silenced until ${clock(r.window.ends_at)}`}><BellOff className="size-3.5" />{r.window.reason}</span>}
                     </span>
                   ),
                   sort: (r) => r.name.toLowerCase() },
@@ -179,6 +180,7 @@ export function AlertsPage() {
             />
           )}
         </Panel>
+        <SilenceWindows canEdit={canEdit} />
         <Panel title="Recent activity" bodyClassName="p-1">
           <EventList events={events.data?.events ?? []} names={names} />
         </Panel>
@@ -310,6 +312,7 @@ export function AlertPage() {
             </Fact>
           )}
           {r.silenced_until && <Fact label="Silenced">{`until ${clock(r.silenced_until)} (notifications held back; evaluation goes on)`}</Fact>}
+          {r.window && <Fact label="Silence window">{`${r.window.reason}, until ${clock(r.window.ends_at)} (planned on the Alerts page; notifications held back, evaluation goes on)`}</Fact>}
           <Fact label="Notifies">{r.channels.length ? r.channels.map(channelLabel).join(', ') : <span className="text-faint">nobody: add a channel to be told</span>}</Fact>
         </Panel>
         {r.state?.state === 'firing' && (
@@ -781,4 +784,103 @@ function incidentOf(r: AlertRule & { events: AlertEvent[] }): { from: string; to
   if (i < 0) return null
   const end = r.events[i - 1]?.at ?? now
   return { from: r.events[i]!.at, to: end, label: `last incident, ${clock(r.events[i]!.at)} to ${clock(end)}` }
+}
+
+type SilenceWindow = { id: string; reason: string; starts_at: string; ends_at: string; services: string[]; created_by: string }
+/** A datetime-local value for a time, in the browser's zone. */
+const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+/**
+ * Planned quiet: windows set ahead of time, for chosen services or every rule. Rules still evaluate and record;
+ * nobody is told while one lasts, and what still fires at its end is sent then.
+ */
+function SilenceWindows({ canEdit }: { canEdit: boolean }) {
+  const { data } = useApi<{ windows: SilenceWindow[] }>('/v1/alerts/windows', {}, { refetchInterval: 60_000 })
+  const queryClient = useQueryClient()
+  const [planning, setPlanning] = useState(false)
+  const windows = data?.windows ?? []
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['/v1/alerts/windows'] }), queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })])
+  const now = Date.now()
+  const phase = (w: SilenceWindow) => (Date.parse(w.ends_at) <= now ? 'ended' : Date.parse(w.starts_at) > now ? 'scheduled' : 'now')
+  if (!windows.length && !canEdit) return null
+  return (
+    <Panel
+      title="Silence windows"
+      actions={
+        canEdit && (
+          <Button size="sm" variant="outline" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => setPlanning(true)}>
+            <Plus className="size-3.5" /> Plan a silence
+          </Button>
+        )
+      }
+      bodyClassName="p-0"
+    >
+      {windows.length ? (
+        <ul className="divide-y">
+          {windows.map((w) => (
+            <li key={w.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-[12.5px]">
+              <span className={cn('w-20 text-[11.5px] font-medium', phase(w) === 'now' ? 'text-warn' : phase(w) === 'scheduled' ? 'text-foreground' : 'text-faint')}>{phase(w) === 'now' ? 'silencing' : phase(w)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{w.reason}</span>
+              <span className="text-muted-foreground">{w.services.length ? w.services.join(', ') : 'every rule'}</span>
+              <span className="num text-muted-foreground">{clock(w.starts_at)} – {clock(w.ends_at)}</span>
+              <span className="text-faint">{w.created_by}</span>
+              {canEdit && phase(w) !== 'ended' && (
+                <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => api(`/v1/alerts/windows/${w.id}`, {}, { method: 'DELETE' }).then(refresh, (e: Error) => toast.error(e.message))}>
+                  {phase(w) === 'now' ? 'End now' : 'Cancel'}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-4 py-3 text-[12.5px] text-muted-foreground">Plan quiet for a migration or a deploy ahead of time: rules about the services you choose, or every rule, notify nobody while it lasts, and anything still firing at its end is sent then.</p>
+      )}
+      {planning && <PlanSilence onClose={() => setPlanning(false)} onSaved={() => { setPlanning(false); void refresh() }} />}
+    </Panel>
+  )
+}
+
+function PlanSilence({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState(() => ({ reason: '', starts: localInput(Date.now()), ends: localInput(Date.now() + 2 * 3_600_000), services: '' }))
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const services = [...new Set(form.services.split(',').map((s) => s.trim()).filter(Boolean))]
+      await api('/v1/alerts/windows', {}, { method: 'POST', body: { reason: form.reason, starts_at: new Date(form.starts).toISOString(), ends_at: new Date(form.ends).toISOString(), services } })
+      toast.success('Silence planned')
+      onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Plan a silence</DialogTitle>
+          <DialogDescription>Rules keep evaluating and recording; nobody is told while it lasts. What still fires when it ends is sent then.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <Field label="Why">
+            <Input value={form.reason} autoFocus maxLength={200} placeholder="Orders database moves to the new cluster" onChange={(e) => setForm({ ...form, reason: e.target.value })} className="h-8 text-[12.5px]" />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Starts (your time)"><Input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+            <Field label="Ends (your time)"><Input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} className="h-8 text-[12.5px]" /></Field>
+          </div>
+          <Field label="Services (optional)">
+            <Input value={form.services} placeholder="every rule; or orders, payments" onChange={(e) => setForm({ ...form, services: e.target.value })} className="h-8 text-[12.5px]" />
+          </Field>
+          <p className="text-[11.5px] text-faint">A rule is about a service when its query names it, or when it breaches there. At most 7 days, starting within 90.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !form.reason.trim() || !form.starts || !form.ends}>Plan it</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }

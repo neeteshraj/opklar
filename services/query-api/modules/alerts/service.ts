@@ -15,7 +15,8 @@ import { backtest } from './backtest.ts'
 import { ProfileService } from '../profiles/service.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
-import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from './oncall.ts'
+import { escalations, matchingRoutes, type Route, type ScheduleSpec, servicesOf, targets } from './oncall.ts'
+import { activeWindow, listed, type SilenceWindow, type WindowSpec } from './windows.ts'
 import { AlertRepository } from './repository.ts'
 import type { Breach, Reduce, Result, Rule, RuleSpec, State } from './schema.ts'
 
@@ -214,11 +215,18 @@ export class AlertService extends BaseService<AlertRepository> {
         )
       return oncall.get(project)!
     }
+    // Each project's silence windows, read once per pass.
+    const windows = new Map<string, Promise<SilenceWindow[]>>()
+    const windowsOf = (project: string) => {
+      if (!windows.has(project)) windows.set(project, this.repo.windows(project).catch(() => []))
+      return windows.get(project)!
+    }
     for (const rule of await this.repo.all()) {
       if (!rule.enabled) continue
       const [[prev], [silence]] = await Promise.all([this.repo.states(rule.project, [rule.id]), this.repo.silences(rule.project, [rule.id])])
-      const silenced = !!silence
       const result = await this.evaluate(rule.project, rule).catch((err: Error): Result => ({ state: 'nodata', value: null, breaches: [], message: `Could not evaluate: ${err.message}` }))
+      // Silenced by hand, or by a window over the services it is about (as its query names them, or as it breaches).
+      const silenced = !!silence || !!activeWindow(await windowsOf(rule.project), servicesOf(rule, result))
       const now = new Date().toISOString()
       const changed = (prev?.state ?? 'ok') !== result.state
       const state: State = { ...result, since: changed || !prev ? now : prev.since, evaluated_at: now }
@@ -267,16 +275,16 @@ export class AlertService extends BaseService<AlertRepository> {
   async list(project: string) {
     const rules = await this.repo.list(project)
     const ids = rules.map((r) => r.id)
-    const [states, silences] = await Promise.all([this.repo.states(project, ids), this.repo.silences(project, ids)])
+    const [states, silences, windows] = await Promise.all([this.repo.states(project, ids), this.repo.silences(project, ids), this.repo.windows(project)])
     return rules
-      .map((r, i) => this.view(r, states[i] ?? null, silences[i] ?? null))
+      .map((r, i) => this.view(r, states[i] ?? null, silences[i] ?? null, windows))
       .sort((a, b) => RANK[a.state?.state ?? 'ok'] - RANK[b.state?.state ?? 'ok'] || a.name.localeCompare(b.name))
   }
 
   async get(project: string, id: string) {
     const rule = await this.find(project, id)
-    const [[state], [silence], events] = await Promise.all([this.repo.states(project, [id]), this.repo.silences(project, [id]), this.repo.ruleEvents(project, id)])
-    return { ...this.view(rule, state ?? null, silence ?? null), events }
+    const [[state], [silence], events, windows] = await Promise.all([this.repo.states(project, [id]), this.repo.silences(project, [id]), this.repo.ruleEvents(project, id), this.repo.windows(project)])
+    return { ...this.view(rule, state ?? null, silence ?? null, windows), events }
   }
 
   async create(project: string, spec: RuleSpec) {
@@ -342,8 +350,39 @@ export class AlertService extends BaseService<AlertRepository> {
   }
 
   /** A turned-off rule has no state to show. */
-  private view({ project: _, ...rule }: Rule, state: State | null, silenced_until: string | null) {
-    return { ...rule, state: rule.enabled ? state : null, silenced_until }
+  private view(full: Rule, state: State | null, silenced_until: string | null, windows: SilenceWindow[] = []) {
+    const { project: _, ...rule } = full
+    // A window silencing it now: apart from a silence by hand, which Unmute ends; a window ends on its own.
+    const w = activeWindow(windows, servicesOf(full, state ?? { breaches: [] }))
+    return { ...rule, state: rule.enabled ? state : null, silenced_until, window: w ? { reason: w.reason, ends_at: w.ends_at } : null }
+  }
+
+  // ---------- silence windows ----------
+
+  /** Upcoming and active windows, then those ended in the last week; older ones are removed as they go. */
+  async windows(project: string) {
+    const all = await this.repo.windows(project)
+    const kept = listed(all)
+    await this.repo.removeWindows(project, all.filter((w) => !kept.includes(w)).map((w) => w.id))
+    return kept
+  }
+
+  async addWindow(project: string, spec: WindowSpec, by: string) {
+    const now = Date.now()
+    if (Date.parse(spec.ends_at) <= now) throw fail(400, 'that window has already ended')
+    if (Date.parse(spec.starts_at) > now + 90 * 86_400_000) throw fail(400, 'a window starts within 90 days')
+    if ((await this.windows(project)).length >= 50) throw fail(400, 'at most 50 silence windows per project')
+    const w: SilenceWindow = { ...spec, id: crypto.randomUUID(), created_by: by, created_at: new Date(now).toISOString() }
+    await this.repo.saveWindow(project, w)
+    return w
+  }
+
+  /** Ends a window now (or, not begun, cancels it): kept in the list as ended. */
+  async endWindow(project: string, id: string) {
+    const w = (await this.repo.windows(project)).find((x) => x.id === id)
+    if (!w) throw fail(404, 'no such silence window')
+    const now = new Date().toISOString()
+    if (w.ends_at > now) await this.repo.saveWindow(project, { ...w, ends_at: now, starts_at: [w.starts_at, now].sort()[0]! })
   }
 
   /** Mutes the rule's notifications for `minutes`, or (null) ends a silence early. */

@@ -5,6 +5,8 @@ import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Route, RouteSpec, Schedule, ScheduleSpec } from './oncall.ts'
 import type { Rule, RuleSpec, State } from './schema.ts'
+import type { SilenceWindow } from './windows.ts'
+
 
 const STATE_KEY = 'alerts:state'
 const LOCK_KEY = 'alerts:lock'
@@ -88,6 +90,18 @@ export class AlertRepository extends BaseRepository {
 
   async clearState(project: string, id: string) {
     await this.redis.hdel(STATE_KEY, `${project}:${id}`)
+  }
+
+  // ---------- silence windows: a hash per project, id to window ----------
+
+  async windows(project: string): Promise<SilenceWindow[]> {
+    return Object.values(await this.redis.hgetall(`alerts:windows:${project}`)).map((v) => JSON.parse(v) as SilenceWindow)
+  }
+  saveWindow(project: string, w: SilenceWindow) {
+    return this.redis.hset(`alerts:windows:${project}`, w.id, JSON.stringify(w))
+  }
+  removeWindows(project: string, ids: string[]) {
+    return ids.length ? this.redis.hdel(`alerts:windows:${project}`, ...ids) : 0
   }
 
   // ---------- silences: a key per rule that expires when the silence ends ----------
