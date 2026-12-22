@@ -57,6 +57,11 @@ export class SloService extends BaseService<SloRepository> {
     return views.map(({ budget: _, ...v }) => v).sort((a, b) => (a.remaining ?? 2) - (b.remaining ?? 2))
   }
 
+  /** The SLOs as saved, without measuring them. */
+  specs(project: string) {
+    return this.repo.list(project)
+  }
+
   async get(project: string, id: string) {
     const slo = await this.find(project, id)
     return this.measure(project, slo, slo.kind === 'uptime' ? await this.uptime.list(project) : [])

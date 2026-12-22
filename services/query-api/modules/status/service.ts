@@ -115,19 +115,26 @@ export class StatusService extends BaseService<StatusRepository> {
     return this.repo.list(project)
   }
 
+  /** Why a page cannot have its address or domain: taken by another page (in any project), or Oriel's own; else null. */
+  async addressProblem(pages: { id: string; slug: string }[], id: string | null, spec: PageSpec) {
+    const taken = await this.repo.bySlug(spec.slug)
+    if (taken && taken.id !== id) return `/status/${spec.slug} is already in use; choose another address`
+    if (spec.domain) {
+      const own = this.mailer.link('/')
+      if (own && new URL(own).hostname === spec.domain) return 'that is Oriel’s own address: give the status page a host name of its own'
+      // Taken when it serves a page other than this one (as saved, before any change of address).
+      const holder = (await this.repo.domains()).get(spec.domain)
+      if (holder && holder !== pages.find((p) => p.id === id)?.slug) return `${spec.domain} already serves another status page`
+    }
+    return null
+  }
+
   async save(project: string, id: string | null, spec: PageSpec) {
     const pages = await this.repo.list(project)
     if (id && !pages.some((p) => p.id === id)) throw fail(404, 'no such status page')
     if (!id && pages.length >= 20) throw fail(400, 'at most 20 status pages per project')
-    const taken = await this.repo.bySlug(spec.slug)
-    if (taken && taken.id !== id) throw fail(409, `/status/${spec.slug} is already in use; choose another address`)
-    if (spec.domain) {
-      const own = this.mailer.link('/')
-      if (own && new URL(own).hostname === spec.domain) throw fail(400, 'that is Oriel’s own address: give the status page a host name of its own')
-      // Taken when it serves a page other than this one (as saved, before any change of address).
-      const holder = (await this.repo.domains()).get(spec.domain)
-      if (holder && holder !== pages.find((p) => p.id === id)?.slug) throw fail(409, `${spec.domain} already serves another status page`)
-    }
+    const problem = await this.addressProblem(pages, id, spec)
+    if (problem) throw fail(problem.startsWith('that is') ? 400 : 409, problem)
     const checks = new Set((await this.uptime.list(project)).map((c) => c.id))
     const missing = spec.components.filter((c) => !checks.has(c.check_id))
     if (missing.length) throw fail(400, 'every component must be one of this project’s uptime checks')

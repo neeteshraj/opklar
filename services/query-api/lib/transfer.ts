@@ -14,7 +14,7 @@ export function exported<T extends { id: string; name: string; project?: string 
  * Checks each item as a save would (and by `more`, for what only the server knows), then pairs it with an
  * existing one of the same name (updated) or none (created). Any error and nothing is planned.
  */
-export function plan<S extends { name: string }>(
+export function plan<S extends object>(
   raw: unknown,
   key: string,
   schema: z.ZodType<S, unknown>,
@@ -22,6 +22,8 @@ export function plan<S extends { name: string }>(
   limit: number,
   noun: string,
   more: (spec: S) => string | null = () => null,
+  /** What matches an item to one that exists: its name, unless said otherwise (a dashboard's title, a page's address). */
+  nameOf: (spec: S) => string = (s) => (s as { name: string }).name,
 ): Plan<S> {
   const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>)[key]) ? ((raw as Record<string, unknown>)[key] as unknown[]) : null
   if (!list) return { errors: [`expected {"${key}": [...]}, as export writes it`] }
@@ -39,11 +41,11 @@ export function plan<S extends { name: string }>(
     specs.push(parsed.data)
   })
   const names = new Map<string, number>()
-  for (const s of specs) names.set(s.name, (names.get(s.name) ?? 0) + 1)
+  for (const s of specs) names.set(nameOf(s), (names.get(nameOf(s)) ?? 0) + 1)
   for (const [name, n] of names) if (n > 1) errors.push(`"${name}" is in the file ${n} times: names say which to update`)
   if (errors.length) return { errors: errors.slice(0, 20) }
   const byName = new Map(existing.map((c) => [c.name, c.id]))
-  const creates = specs.filter((s) => !byName.has(s.name))
+  const creates = specs.filter((s) => !byName.has(nameOf(s)))
   if (existing.length + creates.length > limit) return { errors: [`at most ${limit} ${noun} per project: this would make ${existing.length + creates.length}`] }
-  return { creates, updates: specs.filter((s) => byName.has(s.name)).map((spec) => ({ id: byName.get(spec.name)!, spec })) }
+  return { creates, updates: specs.filter((s) => byName.has(nameOf(s))).map((spec) => ({ id: byName.get(nameOf(spec))!, spec })) }
 }

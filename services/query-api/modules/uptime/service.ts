@@ -19,7 +19,7 @@ import type { Rule } from '../alerts/schema.ts'
 import { AlertRepository } from '../alerts/repository.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } from '../alerts/oncall.ts'
 import { UptimeRepository } from './repository.ts'
-import { exportChecks, planImport } from './transfer.ts'
+import { exportChecks, type ImportPlan, planImport } from './transfer.ts'
 import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
 import { advance, type Change, SERVER, toAnnounce } from './state.ts'
 import { StatusRepository } from '../status/repository.ts'
@@ -401,11 +401,21 @@ export class UptimeService extends BaseService<UptimeRepository> {
     return exportChecks(await this.repo.list(project))
   }
 
+  /** What an import of checks would do, or what is wrong with it; nothing is saved. */
+  async planImport(project: string, raw: unknown, key = 'checks') {
+    const [existing, locations, secrets] = await Promise.all([this.repo.list(project), this.repo.locations(project), this.secrets.list(project).catch(() => [])])
+    return planImport(raw, existing, locations.map((l) => l.id), secrets.map((s) => s.name), 200, key)
+  }
+
   /** Creates and updates checks from an export, all or none; says which secrets the project still lacks. */
   async importAll(project: string, raw: unknown) {
-    const [existing, locations, secrets] = await Promise.all([this.repo.list(project), this.repo.locations(project), this.secrets.list(project).catch(() => [])])
-    const plan = planImport(raw, existing, locations.map((l) => l.id), secrets.map((s) => s.name))
+    const plan = await this.planImport(project, raw)
     if ('errors' in plan) throw fail(400, plan.errors.join('; '))
+    return this.applyImport(project, plan)
+  }
+
+  /** Saves a planned import of checks. */
+  async applyImport(project: string, plan: Exclude<ImportPlan, { errors: string[] }>) {
     for (const spec of plan.creates) {
       const id = crypto.randomUUID()
       await this.repo.save(project, id, spec)

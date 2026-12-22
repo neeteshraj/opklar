@@ -17,6 +17,7 @@ import { AuditController } from './modules/audit/controller.ts'
 import { HeartbeatController, ProbeController, UptimeController } from './modules/uptime/controller.ts'
 import { PublicStatusController, StatusPageController } from './modules/status/controller.ts'
 import { StatusService } from './modules/status/service.ts'
+import { ConfigurationController } from './modules/configuration/controller.ts'
 import { UptimeService } from './modules/uptime/service.ts'
 import { ReplayController } from './modules/replays/controller.ts'
 import { VitalsController } from './modules/vitals/controller.ts'
@@ -62,6 +63,7 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 /** Every module's controller; the container builds each with its service and repository. */
 const CONTROLLERS = [
   ProjectController,
+  ConfigurationController,
   CatalogController,
   EventStatsController,
   AnalysisController,

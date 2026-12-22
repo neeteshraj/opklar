@@ -12,8 +12,8 @@ export const exportChecks = (checks: Check[]) => exported(FORMAT, checks, 'check
 export type ImportPlan = { errors: string[] } | { creates: CheckSpec[]; updates: { id: string; spec: CheckSpec }[]; missingSecrets: string[] }
 
 /** The plan for an import, with probe locations that must exist here, and the secrets the project lacks. */
-export function planImport(raw: unknown, existing: Pick<Check, 'id' | 'name'>[], locations: string[], secrets: string[], limit = 200): ImportPlan {
-  const p = plan(raw, 'checks', checkSchema, existing, limit, 'uptime checks', (s) => {
+export function planImport(raw: unknown, existing: Pick<Check, 'id' | 'name'>[], locations: string[], secrets: string[], limit = 200, key = 'checks'): ImportPlan {
+  const p = plan(raw, key, checkSchema, existing, limit, 'uptime checks', (s) => {
     const unknown = s.locations.filter((l) => l !== 'server' && !locations.includes(l))
     return unknown.length ? `locations: no probe location ${unknown.join(', ')} in this project` : null
   })

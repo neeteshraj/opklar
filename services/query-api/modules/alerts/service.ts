@@ -310,9 +310,9 @@ export class AlertService extends BaseService<AlertRepository> {
     return exported(RULES_FORMAT, await this.repo.list(project), 'rules')
   }
 
-  /** Creates and updates rules from an export, all or none: a rule with the same name is updated. */
-  async importAll(project: string, raw: unknown) {
-    const p = plan(raw, 'rules', ruleSchema, await this.repo.list(project), 500, 'alert rules', (spec) => {
+  /** What an import of rules would do, or what is wrong with it; nothing is saved. */
+  async planImport(project: string, raw: unknown, key = 'rules') {
+    return plan(raw, key, ruleSchema, await this.repo.list(project), 500, 'alert rules', (spec) => {
       try {
         this.check(spec)
         return null
@@ -320,7 +320,17 @@ export class AlertService extends BaseService<AlertRepository> {
         return (err as Error).message
       }
     })
+  }
+
+  /** Creates and updates rules from an export, all or none: a rule with the same name is updated. */
+  async importAll(project: string, raw: unknown) {
+    const p = await this.planImport(project, raw)
     if ('errors' in p) throw fail(400, p.errors.join('; '))
+    return this.applyImport(project, p)
+  }
+
+  /** Saves a planned import; a rule identical to the one there is left as it is. */
+  async applyImport(project: string, p: { creates: RuleSpec[]; updates: { id: string; spec: RuleSpec }[] }) {
     for (const spec of p.creates) await this.create(project, spec)
     // An update starts the rule over, as an edit does; an unchanged rule is left as it is, firing or not.
     const current = new Map((await this.repo.list(project)).map((r) => [r.id, r]))

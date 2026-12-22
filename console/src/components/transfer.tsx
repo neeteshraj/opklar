@@ -9,7 +9,8 @@ import { download } from '@/lib/dashboard-json'
 
 type Result = { created: number; updated: number; unchanged?: number; missing_secrets?: string[] }
 
-export function Transfer({ path, file, what, onImported }: { path: string; file: string; what: string; onImported: () => void }) {
+/** `summarize`: what an import did, in words, when its answer is not one kind's counts. */
+export function Transfer({ path, file, what, onImported, summarize }: { path: string; file: string; what: string; onImported: () => void; summarize?: (r: unknown) => string }) {
   const input = useRef<HTMLInputElement>(null)
   const exportAll = async () => {
     try {
@@ -21,7 +22,7 @@ export function Transfer({ path, file, what, onImported }: { path: string; file:
   const importFile = async (f: File) => {
     try {
       const r = await api<Result>(`${path}/import`, {}, { method: 'POST', body: JSON.parse(await f.text()) })
-      toast.success([`${r.created} created`, `${r.updated} updated`, r.unchanged ? `${r.unchanged} unchanged` : ''].filter(Boolean).join(', '))
+      toast.success(summarize ? summarize(r) : [`${r.created} created`, `${r.updated} updated`, r.unchanged ? `${r.unchanged} unchanged` : ''].filter(Boolean).join(', '))
       if (r.missing_secrets?.length)
         toast.warning(`Add ${r.missing_secrets.length === 1 ? 'this secret' : 'these secrets'} under Settings, Secrets: until then the checks send {{secret.…}} as it is written. ${r.missing_secrets.join(', ')}`)
       onImported()

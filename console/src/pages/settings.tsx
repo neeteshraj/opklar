@@ -21,6 +21,7 @@ import { AuditLog, SecuritySettings } from '@/components/audit'
 import { ProvisioningSettings } from '@/components/provisioning'
 import { WeeklyReportSettings } from '@/components/weekly-report'
 import { SecretsSettings } from '@/components/secrets'
+import { SetupFile } from '@/components/setup-file'
 import { TwoFactor } from '@/components/two-factor'
 import { formatTime } from '@/lib/display'
 import { type FreshKey, type Role, type Scope, setProject, takeFreshKeys, useAccount, useCan, useCurrentProject } from '@/lib/session'
@@ -31,7 +32,7 @@ type Config = { signup: boolean; ingest_url: string; grpc_url: string }
 // Taken once, when the module first renders after sign-up: a reload must not show them again.
 let welcomeKeys: FreshKey[] | null = null
 
-type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'secrets' | 'report' | 'audit' | 'retention' | 'security' | 'provisioning' | 'account' | 'projects'
+type Section = 'overview' | 'connect' | 'keys' | 'members' | 'roles' | 'sourcemaps' | 'secrets' | 'report' | 'setup' | 'audit' | 'retention' | 'security' | 'provisioning' | 'account' | 'projects'
 const SECTIONS: { group: string; items: { id: Section; label: string; icon: LucideIcon }[] }[] = [
   {
     group: 'This project',
@@ -44,6 +45,7 @@ const SECTIONS: { group: string; items: { id: Section; label: string; icon: Luci
       { id: 'sourcemaps', label: 'Source maps', icon: Braces },
       { id: 'secrets', label: 'Secrets', icon: KeyRound },
       { id: 'report', label: 'Weekly report', icon: Inbox },
+      { id: 'setup', label: 'Setup as a file', icon: Braces },
       { id: 'audit', label: 'Audit log', icon: ScrollText },
     ],
   },
@@ -71,6 +73,7 @@ const HEADINGS: Record<Section, [string, string]> = {
   roles: ['Roles and access', 'What each role may change. Admin always may do everything, so the project can never lock itself out.'],
   sourcemaps: ['Source maps', 'Turn minified browser stack traces back into your own files, lines and code.'],
   secrets: ['Secrets', 'API keys and passwords that uptime checks send, kept encrypted and used as {{secret.name}} in their steps. Once saved, a value is never shown again.'],
+  setup: ['Setup as a file', 'This project’s dashboards, alerts, on-call, uptime checks, SLOs and status pages, exported and imported as one JSON file.'],
   report: ['Weekly report', 'A weekly email on how this project held up: incidents, how fast they were handled, deploys that made things worse, and the action items still open.'],
   audit: ['Audit log', 'Who changed what, who signed in, and what was refused: the record HIPAA and SOC 2 reviews ask for.'],
   provisioning: ['Provisioning', 'Accounts and groups from your identity provider (SCIM), and the project roles its groups grant. These apply to every project on this server.'],
@@ -89,6 +92,8 @@ export function SettingsPage() {
   const canMembers = useCan('members:manage')
   const canRoles = useCan('roles:manage')
   const canAlerts = useCan('alerts:write')
+  const canDashboards = useCan('dashboards:write')
+  const canSlos = useCan('slos:write')
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<Config>('/v1/auth/config') })
   const ingestKey = welcomeKeys.find((k) => k.scope === 'ingest')?.key
   const self = project?.kind === 'self'
@@ -150,6 +155,7 @@ export function SettingsPage() {
           {section === 'sourcemaps' && <SourceMaps />}
           {section === 'secrets' && project && !self && <SecretsSettings editable={canAlerts} />}
           {section === 'report' && project && !self && <WeeklyReportSettings editable={canAlerts} />}
+          {section === 'setup' && project && !self && <SetupFile editable={canAlerts && canDashboards && canSlos} />}
           {section === 'audit' && <AuditSection />}
           {section === 'retention' && <RetentionSettings />}
           {section === 'security' && <SecuritySettings />}
