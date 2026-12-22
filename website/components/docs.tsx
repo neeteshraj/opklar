@@ -509,6 +509,10 @@ done
         <p>
           <strong>Action items</strong>, beside the list of incidents, gathers every review&apos;s action items, open ones first, each with its owner and incident: tick them off there as they are done.
         </p>
+        <H2 id="noise">Alert noise</H2>
+        <p>
+          <strong>Noise</strong>, beside the list of incidents, looks at each rule over the last 7, 30 or 90 days: how often it fired, how many firings were over within ten minutes, how many anyone acknowledged, noted or reviewed, and how much of the time it was firing. Rules that fire most of the time, flap, or go ignored come first, each with what to change: a longer window, its average rather than its maximum, a lower severity or a channel instead of paging, and for threshold rules a threshold from how the measure actually ran (one it crossed about 1% of the time).
+        </p>
         <H2 id="weekly-report">Weekly report</H2>
         <p>
           Under Settings, Weekly report, choose who gets an email each week, on the day and hour you pick (UTC): the week&apos;s incidents by severity and those still firing, the median time to acknowledge and to resolve, the rules that fired most, deploys that made things worse, and the action items still open, with links into the console. Preview it there, or send it now. It needs email set up on the server (<code>SMTP_URL</code>) and <code>ORIEL_PUBLIC_URL</code> for its links.

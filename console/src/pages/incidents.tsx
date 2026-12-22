@@ -346,7 +346,7 @@ function ActionItems({ views }: { views: React.ReactNode }) {
   }
   const columns: Column<ActionItem>[] = [
     { key: 'done', header: '', cell: (a) => <Checkbox checked={a.done} disabled={!canWrite} onCheckedChange={(v) => toggle(a, v === true)} aria-label={a.done ? 'Open it again' : 'Mark done'} />, width: '44px' },
-    { key: 'text', header: 'Action', cell: (a) => <span className={cn(a.done && 'text-muted-foreground line-through')}>{a.text}</span> },
+    { key: 'text', header: 'Action', cell: (a) => <span className={cn('block py-1.5 whitespace-normal', a.done && 'text-muted-foreground line-through')}>{a.text}</span> },
     { key: 'owner', header: 'Owner', cell: (a) => (a.owner ? a.owner : <span className="text-faint">Nobody yet</span>), sort: (a) => a.owner, width: '200px' },
     {
       key: 'incident',
@@ -434,7 +434,7 @@ function Noise({ views }: { views: React.ReactNode }) {
       key: 'rule',
       header: 'Rule',
       cell: (r) => (
-        <span className="grid min-w-0 gap-1">
+        <span className="grid min-w-0 gap-1 py-2 whitespace-normal">
           <span className="flex flex-wrap items-center gap-2">
             <Link to="/alerts/$id" params={{ id: r.rule.id }} search={{}} className="font-medium hover:underline">{r.rule.name}</Link>
             <span className={cn('rounded-[3px] px-1.5 text-[10.5px] font-medium', VERDICT[r.verdict].tone)}>{VERDICT[r.verdict].label}</span>
