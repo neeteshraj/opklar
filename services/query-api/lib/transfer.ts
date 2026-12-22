@@ -5,8 +5,9 @@ import type { z } from 'zod'
 export type Plan<S> = { errors: string[] } | { creates: S[]; updates: { id: string; spec: S }[] }
 
 /** Each item without its id and project, by name: what export writes. */
-export function exported<T extends { id: string; name: string }>(format: string, items: (T & { project?: string })[], key: string) {
-  return { format, [key]: items.map(({ id: _, project: __, ...spec }) => spec).sort((a, b) => String(a.name).localeCompare(String(b.name))) }
+export function exported<T extends { id: string; name: string; project?: string }, K extends string>(format: string, items: T[], key: K) {
+  const specs = items.map(({ id: _, project: __, ...spec }) => spec).sort((a, b) => String(a.name).localeCompare(String(b.name)))
+  return { format, [key]: specs } as { format: string } & Record<K, Omit<T, 'id' | 'project'>[]>
 }
 
 /**

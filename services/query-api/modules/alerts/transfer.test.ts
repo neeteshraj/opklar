@@ -18,7 +18,7 @@ function setup(email = false) {
 
 test('rules as JSON: export by name without ids; import creates new names and leaves unchanged rules alone', async () => {
   const { service, saved } = setup()
-  const out = (await service.exportAll('p')) as { format: string; rules: { name: string }[] }
+  const out = await service.exportAll('p')
   assert.equal(out.format, RULES_FORMAT)
   assert.ok(!('id' in out.rules[0]!))
   const latency = { name: 'Slow', query: { source: 'traces', measure: 'p95' }, condition: { type: 'threshold', reduce: 'avg', window_minutes: 5, op: 'above', threshold: 800 } }

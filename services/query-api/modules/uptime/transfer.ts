@@ -7,7 +7,7 @@ import { checkSchema, type Check, type CheckSpec } from './schema.ts'
 export const FORMAT = 'oriel.uptime-checks/1'
 
 /** What export writes. */
-export const exportChecks = (checks: Check[]) => exported(FORMAT, checks, 'checks') as { format: string; checks: CheckSpec[] }
+export const exportChecks = (checks: Check[]) => exported(FORMAT, checks, 'checks')
 
 export type ImportPlan = { errors: string[] } | { creates: CheckSpec[]; updates: { id: string; spec: CheckSpec }[]; missingSecrets: string[] }
 
