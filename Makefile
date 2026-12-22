@@ -21,6 +21,12 @@ logs: ## Follow the service logs
 test: node_modules ## Lint, typecheck, build and unit tests
 	npm run lint && npm run typecheck && npm test
 
+check: node_modules ## Everything CI checks, on this machine, at once (needs Docker, helm, jq and trivy)
+	bash scripts/release.sh check
+
+release: node_modules ## The checks, then the image for amd64 and arm64: PUSH=1 publishes it to ghcr.io
+	bash scripts/release.sh release
+
 e2e: node_modules ## End-to-end tests (needs `make up`)
 	npm run e2e
 
@@ -52,4 +58,4 @@ node_modules: package-lock.json
 	npm ci
 	@touch $@
 
-.PHONY: help up demo down clean logs test e2e bench burst chaos replay-dlq helm-test
+.PHONY: help up demo down clean logs test check release e2e bench burst chaos replay-dlq helm-test
