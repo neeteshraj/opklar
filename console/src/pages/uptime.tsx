@@ -872,10 +872,14 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
           )}
           {tcp && <p className="text-[11.5px] text-faint">Passes when the port accepts a connection in time; nothing is sent. For databases, mail servers, queues and anything else that is not a web address.</p>}
           {dns && s.dns && (
-            <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)_200px]">
-              <Field label="Record">
-                <Segmented label="Record type" value={s.dns.type} onChange={(type) => set({ dns: { ...s.dns!, type } })} options={(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const).map((t) => ({ value: t, label: t }))} />
-              </Field>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+              <div className="sm:col-span-2">
+                <Field label="Record">
+                  <div className="justify-self-start">
+                    <Segmented label="Record type" value={s.dns.type} onChange={(type) => set({ dns: { ...s.dns!, type } })} options={(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const).map((t) => ({ value: t, label: t }))} />
+                  </div>
+                </Field>
+              </div>
               <Field label="An answer contains (optional)">
                 <Input value={s.dns.expect} onChange={(e) => set({ dns: { ...s.dns!, expect: e.target.value } })} placeholder={s.dns.type === 'A' ? '203.0.113.10' : s.dns.type === 'TXT' ? 'v=spf1' : 'mail.example.com'} maxLength={200} className="num h-8 text-[12.5px]" />
               </Field>
