@@ -499,6 +499,10 @@ done
         <p>
           Rotations (daily or weekly, with a hand-over hour) say who is on call; routes send alerts by severity and service to a rotation and channels, and escalate to the next person if nobody acknowledges in time.
         </p>
+        <H2 id="incidents">Incidents</H2>
+        <p>
+          Monitor, Incidents lists each time a rule started firing until it resolved, still-firing ones first. An incident&apos;s page shows the rule&apos;s chart from an hour before, and a timeline: when it fired and spread, who acknowledged, silenced or changed the rule, deploys in the hour before, kinds of exception first seen from half an hour before, and notes anyone who can edit alerts adds. Changing or deleting a firing rule ends its incident.
+        </p>
       </>
     ),
   },
