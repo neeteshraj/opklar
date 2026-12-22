@@ -31,7 +31,7 @@ export type Outcome = 'stored' | 'retried' | 'dead_lettered' | 'dropped'
 
 // ClickHouse error codes that mean "this row can never be inserted". Everything else (network, memory,
 // too many parts, missing table, ...) is treated as transient, so an unknown error delays data, never drops it.
-const POISON = new Set(['6', '25', '26', '27', '33', '38', '41', '53', '69', '70', '72', '117', '130', '349', '376'])
+const POISON = new Set(['6', '25', '26', '27', '33', '38', '41', '53', '69', '70', '72', '117', '130', '349', '376', '407'])
 const isPoison = (err: unknown) => POISON.has(String((err as { code?: unknown })?.code))
 
 const MAX_BACKOFF_MS = 30_000

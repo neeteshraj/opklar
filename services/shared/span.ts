@@ -82,6 +82,15 @@ const statusOf = (c: number | string | undefined): 0 | 1 | 2 => {
   return c === 2 ? 2 : c === 1 ? 1 : 0
 }
 
+/**
+ * An OTLP time, or 0n when none was given. Times past 2262 do not fit ClickHouse's DateTime64(9), and are not
+ * times: Go's empty time.Time, for one, arrives as a number in the year 2339.
+ */
+export function nanosOf(v: string | number | undefined): bigint {
+  const ns = BigInt(v || 0)
+  return ns > 0n && ns < 2n ** 63n ? ns : 0n
+}
+
 /** "2026-12-20 10:00:00.123456789", what ClickHouse parses into DateTime64(9) without loss. */
 export function nanoTime(ns: bigint): string {
   const ms = Number(ns / 1_000_000n)
@@ -100,8 +109,8 @@ export function toSpanRows(projectId: string, request: ExportTraceRequest) {
       for (const s of ss.spans ?? []) {
         const trace_id = hexId(s.traceId, 16)
         const span_id = hexId(s.spanId, 8)
-        const start = BigInt(s.startTimeUnixNano || 0)
-        const end = BigInt(s.endTimeUnixNano || 0)
+        const start = nanosOf(s.startTimeUnixNano)
+        const end = nanosOf(s.endTimeUnixNano)
         if (!trace_id || !span_id || start === 0n) {
           rejected.push('span without trace id, span id or start time')
           continue
@@ -121,7 +130,7 @@ export function toSpanRows(projectId: string, request: ExportTraceRequest) {
           attributes: { ...flatten(s.attributes), ...(ss.scope?.name ? { 'otel.scope.name': ss.scope.name } : {}) },
           resource,
           events: (s.events ?? []).map((e) => ({
-            timestamp: nanoTime(BigInt(e.timeUnixNano || start)),
+            timestamp: nanoTime(nanosOf(e.timeUnixNano) || start),
             name: e.name ?? '',
             attributes: JSON.stringify(flatten(e.attributes)),
           })),

@@ -1,4 +1,5 @@
 import { fromRoot } from '../../../shared/paths.ts'
+import { nanosOf } from '../../../shared/span.ts'
 import { loadSync } from '@grpc/proto-loader'
 import { createHash } from 'node:crypto'
 import { type IngestResult, MAX_BATCH } from '../events/service.ts'
@@ -79,7 +80,7 @@ export function toEvents(request: ExportLogsRequest) {
           skipped.push('log record has no event name (eventName or the event.name attribute)')
           continue
         }
-        const nanos = BigInt(record.timeUnixNano || 0) || BigInt(record.observedTimeUnixNano || 0)
+        const nanos = nanosOf(record.timeUnixNano) || nanosOf(record.observedTimeUnixNano)
         const body = value(record.body)
         const properties: Record<string, unknown> = {
           ...resource,

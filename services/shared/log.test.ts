@@ -48,3 +48,9 @@ test('records with no service.name: Kubernetes events go under kubernetes, anyth
   const [plain] = toLogRows('p', record([]))
   assert.deepEqual([event!.service, plain!.service], ['kubernetes', 'unknown_service'])
 })
+
+test("a record whose time is Go's empty time takes its observed time", () => {
+  const record = { timeUnixNano: '11651379494838206464', observedTimeUnixNano: '1797800000000000000', body: { stringValue: 'audit' } }
+  const [row] = toLogRows('p', { resourceLogs: [{ scopeLogs: [{ logRecords: [record] }] }] })
+  assert.equal(row!.timestamp, '2026-12-20 20:53:20.000000000')
+})

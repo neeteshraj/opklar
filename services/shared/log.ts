@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { type AnyValue, flatten, hexId, type KeyValue, nanoTime, value } from './span.ts'
+import { type AnyValue, flatten, hexId, type KeyValue, nanosOf, nanoTime, value } from './span.ts'
 
 export const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const
 export type Level = (typeof LEVELS)[number] | 'unknown'
@@ -70,8 +70,8 @@ export function toLogRows(projectId: string, request: ExportLogsRequest, now = B
     const named = resource['service.name']
     for (const sl of rl.scopeLogs ?? []) {
       for (const r of sl.logRecords ?? []) {
-        const observed = BigInt(r.observedTimeUnixNano || 0) || now
-        const time = BigInt(r.timeUnixNano || 0) || observed
+        const observed = nanosOf(r.observedTimeUnixNano) || now
+        const time = nanosOf(r.timeUnixNano) || observed
         const severity = numberOf(r.severityNumber)
         const attributes = flatten(r.attributes)
         // The collector's k8s_events receiver names no service: its records are the cluster's own.

@@ -4,7 +4,7 @@ import protobuf from 'protobufjs'
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import { parseJfr } from './jfr.ts'
-import { type AnyValue, hexId, type KeyValue, value as attrValue } from './span.ts'
+import { type AnyValue, hexId, type KeyValue, nanosOf, value as attrValue } from './span.ts'
 
 /** The parts of pprof's profile.proto read here. */
 const root = protobuf.Root.fromJSON({
@@ -294,7 +294,7 @@ export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): Pr
     const resource = Object.fromEntries((rp.resource?.attributes ?? []).map((a) => [a.key, attrValue(a.value)]))
     for (const sp of rp.scopeProfiles ?? []) {
       for (const p of sp.profiles ?? []) {
-        const from = Math.floor(Number(p.timeUnixNano ?? 0) / 1e6) || Date.now()
+        const from = Math.floor(Number(nanosOf(p.timeUnixNano)) / 1e6) || Date.now()
         const until = from + Math.floor(Number(p.durationNano ?? 0) / 1e6)
         const labels = Object.fromEntries((p.attributeIndices ?? []).map(attr).filter(([k, v]) => k && v && k !== 'service.name').map(([k, v]) => [k!.slice(0, 128), v!.slice(0, 256)]))
         const byService = new Map<string, Parsed>()

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { flatten, type KeyValue, nanoTime } from './span.ts'
+import { flatten, type KeyValue, nanosOf, nanoTime } from './span.ts'
 
 const nano = z.string().regex(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9}$/)
 
@@ -125,12 +125,12 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
         }
         const point = (p: { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num }) => {
           const attributes = flatten(p.attributes)
-          const time = BigInt(p.timeUnixNano || 0) || BigInt(Date.now()) * 1_000_000n
+          const time = nanosOf(p.timeUnixNano) || BigInt(Date.now()) * 1_000_000n
           return {
             attributes,
             series: seriesId(base.metric, base.service, attributes, resource),
             timestamp: nanoTime(time),
-            start_timestamp: nanoTime(BigInt(p.startTimeUnixNano || 0) || time),
+            start_timestamp: nanoTime(nanosOf(p.startTimeUnixNano) || time),
           }
         }
         if (m.gauge || m.sum) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hexId, nanoTime, spanSchema, toSpanRows } from './span.ts'
+import { hexId, nanosOf, nanoTime, spanSchema, toSpanRows } from './span.ts'
 
 const traceHex = '5b8efff798038103d269b633813fc60c'
 const spanHex = 'eee19b7ec3c1b174'
@@ -16,6 +16,12 @@ test('ids: hex (OTLP/JSON) and base64 (protobuf) give the same lower-case hex; z
 
 test('nanosecond timestamps survive exactly', () => {
   assert.equal(nanoTime(1797800000123456789n), '2026-12-20 20:53:20.123456789')
+})
+
+test('a time that is no time (unset, or past what the table holds) counts as not given', () => {
+  // Go's time.Time{}.UnixNano(), sent in OTLP's unsigned field.
+  assert.deepEqual([undefined, 0, '-5', '11651379494838206464'].map(nanosOf), [0n, 0n, 0n, 0n])
+  assert.equal(nanosOf('1797800000123456789'), 1797800000123456789n)
 })
 
 test('maps OTLP spans, keeps every attribute as text, rejects spans without ids', () => {
