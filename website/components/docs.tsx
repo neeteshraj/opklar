@@ -1,6 +1,6 @@
 // The documentation: every page's title, group and body, in reading order. app/docs renders them.
 import Link from 'next/link'
-import { GITHUB } from './chrome'
+import { GITHUB } from './links'
 import { Highlight, type Lang } from './highlight'
 
 export type Doc = { slug: string; group: string; title: string; lead: string; body: React.ReactNode }

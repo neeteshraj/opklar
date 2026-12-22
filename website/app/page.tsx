@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { GITHUB } from '@/components/chrome'
+import { GITHUB } from '@/components/links'
 import { ProductShot } from '@/components/product'
 import { Scene } from '@/components/scene'
 import { Site } from '@/components/site'

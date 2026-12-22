@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { GITHUB } from '@/components/chrome'
+import { GITHUB } from '@/components/links'
 import { type Config, ConfigTabs } from '@/components/config-tabs'
 import { Tail } from '@/components/interactive'
 import { IsoFlow } from '@/components/iso-flow'

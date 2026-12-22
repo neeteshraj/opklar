@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { GITHUB } from '@/components/chrome'
+import { GITHUB } from '@/components/links'
 import * as Shot from '@/components/feature-shots'
 import { Site } from '@/components/site'
 

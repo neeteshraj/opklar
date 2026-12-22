@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { GITHUB } from '@/components/chrome'
+import { GITHUB } from '@/components/links'
 import { Site } from '@/components/site'
 
 export const metadata: Metadata = {

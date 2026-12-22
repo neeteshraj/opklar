@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { GITHUB } from './chrome'
+import { GITHUB } from './links'
 import { DOCS, type Doc } from './docs'
 
 const href = (slug: string) => (slug ? `/docs/${slug}` : '/docs')
