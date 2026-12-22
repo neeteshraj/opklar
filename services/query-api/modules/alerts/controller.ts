@@ -21,6 +21,18 @@ export class AlertController extends BaseController<AlertService> {
     return { email: this.service.email, rules: (await req.can('alerts:write')) ? rules : rules.map(hideChannels) }
   }
 
+  /** Every rule as JSON: for people who can change rules, as it carries their channels. */
+  @Get('/export', { scope: 'alerts:write' })
+  exportAll(req: FastifyRequest) {
+    return this.service.exportAll(req.project)
+  }
+
+  /** Rules from an export: created, or updated when one has the same name; all or none. */
+  @Post('/import', { scope: 'alerts:write', bodyLimit: 4 * 1024 * 1024 })
+  importAll(req: FastifyRequest) {
+    return this.service.importAll(req.project, req.body)
+  }
+
   /** Planned quiet: windows set ahead of time, for chosen services or every rule. */
   @Get('/windows')
   async windows(req: FastifyRequest) {

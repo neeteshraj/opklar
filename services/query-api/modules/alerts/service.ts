@@ -13,13 +13,16 @@ import { UptimeService } from '../uptime/service.ts'
 import { DeploymentService } from '../deployments/service.ts'
 import { SETTLE_MS } from '../deployments/verdict.ts'
 import { backtest } from './backtest.ts'
+import { exported, plan } from '../../lib/transfer.ts'
+
+export const RULES_FORMAT = 'oriel.alert-rules/1'
 import { ProfileService } from '../profiles/service.ts'
 import type { PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'
 import { escalations, matchingRoutes, type Route, type ScheduleSpec, servicesOf, targets } from './oncall.ts'
 import { activeWindow, listed, type SilenceWindow, type WindowSpec } from './windows.ts'
 import { AlertRepository } from './repository.ts'
-import type { Breach, Reduce, Result, Rule, RuleSpec, State } from './schema.ts'
+import { type Breach, type Reduce, type Result, type Rule, type RuleSpec, ruleSchema, type State } from './schema.ts'
 
 const MINUTE = 60_000
 const labelText = (l: Record<string, string>) => Object.values(l).join(' · ') || 'all'
@@ -300,6 +303,35 @@ export class AlertService extends BaseService<AlertRepository> {
     const id = crypto.randomUUID()
     await this.repo.save(project, id, spec)
     return { id, ...spec }
+  }
+
+  /** Every rule's settings as JSON, for review or another project. */
+  async exportAll(project: string) {
+    return exported(RULES_FORMAT, await this.repo.list(project), 'rules')
+  }
+
+  /** Creates and updates rules from an export, all or none: a rule with the same name is updated. */
+  async importAll(project: string, raw: unknown) {
+    const p = plan(raw, 'rules', ruleSchema, await this.repo.list(project), 500, 'alert rules', (spec) => {
+      try {
+        this.check(spec)
+        return null
+      } catch (err) {
+        return (err as Error).message
+      }
+    })
+    if ('errors' in p) throw fail(400, p.errors.join('; '))
+    for (const spec of p.creates) await this.create(project, spec)
+    // An update starts the rule over, as an edit does; an unchanged rule is left as it is, firing or not.
+    const current = new Map((await this.repo.list(project)).map((r) => [r.id, r]))
+    let updated = 0
+    for (const { id, spec } of p.updates) {
+      const { id: _, project: __, ...before } = current.get(id)!
+      if (JSON.stringify(ruleSchema.parse(before)) === JSON.stringify(spec)) continue
+      await this.update(project, id, spec)
+      updated++
+    }
+    return { created: p.creates.length, updated, unchanged: p.updates.length - updated }
   }
 
   async update(project: string, id: string, spec: RuleSpec) {

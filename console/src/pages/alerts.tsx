@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ImpactPanel } from '@/components/impact'
+import { Transfer } from '@/components/transfer'
 import { MetricView, queryLabel } from '@/components/metric-chart'
 import { Field, isReady, QueryEditor, START } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
@@ -110,12 +111,14 @@ export function AlertsPage() {
   const events = useApi<{ events: AlertEvent[] }>('/v1/alerts/events', { limit: 50 }, { refetchInterval: 15_000 })
   const names = new Map((list.data?.rules ?? []).map((r) => [r.id, r.name]))
   const canEdit = useCan('alerts:write')
+  const queryClient = useQueryClient()
   const creating = canEdit && search.create ? draftFrom(search) : null
   const close = () => navigate({ search: {}, replace: true })
 
   return (
     <>
       <PageBar title="Alerts">
+        {canEdit && <Transfer path="/v1/alerts" file="alert-rules" what="rule" onImported={() => queryClient.invalidateQueries({ queryKey: ['/v1/alerts'] })} />}
         {canEdit && (
           <Button size="sm" className="h-7 gap-1.5 rounded-md text-[12px]" onClick={() => navigate({ search: { create: true } })}>
             <Plus className="size-3.5" /> New alert rule
