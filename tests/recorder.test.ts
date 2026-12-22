@@ -70,6 +70,9 @@ test('a recording is about one person: signing out, or someone else signing in, 
     const become = (name: string) => evaluate(`document.querySelector('#who').textContent = ${JSON.stringify(name || 'signed out')}; oriel.replay.identify(${JSON.stringify(name)}); oriel.replay.sessionId`)
     const session = () => evaluate('oriel.replay.sessionId') as Promise<string>
 
+    const of = (s: string) => chunks.filter((c) => c.session_id === s).sort((a, b) => a.chunk - b.chunk)
+    const text = (s: string) => JSON.stringify(of(s).map((c) => c.events))
+
     await load()
     const first = await session()
     await evaluate(`document.querySelector('#b').click()`)
@@ -88,16 +91,25 @@ test('a recording is about one person: signing out, or someone else signing in, 
     await evaluate(`document.querySelector('#who').textContent = 'private to dee'`)
     const dee = await become('dee')
     await until(() => chunks.some((c) => c.session_id === dee), "dee's recording")
+    // Left alone for over half an hour, then used again: another recording, which must open with a picture too.
+    await evaluate(`{ const now = Date.now.bind(Date); Date.now = () => now() + 31 * 60_000 } document.querySelector('#b').click()`)
+    const later = await session()
+    assert.notEqual(later, dee)
+    await evaluate(`document.querySelector('#who').textContent = 'back again'`)
+    await until(() => text(later).includes('back again'), 'the recording after the break')
+    // Asleep with something still to send, as a closed laptop is: that belongs to the recording before the sleep.
+    await evaluate(`document.querySelector('#who').textContent = 'before the sleep'; new Promise((r) => setTimeout(r, 50)).then(() => { const now = Date.now.bind(Date); Date.now = () => now() + 31 * 60_000 })`)
+    await until(() => text(later).includes('before the sleep'), 'what waited through the sleep')
     await evaluate(`oriel.replay.stop(); oriel.replay.identify('')`)
     await sleep(300)
 
-    const of = (s: string) => chunks.filter((c) => c.session_id === s).sort((a, b) => a.chunk - b.chunk)
     const users = (s: string) => [...new Set(of(s).map((c) => c.user_id))]
     assert.deepEqual(users(first), ['ann'])
     assert.deepEqual(users(out), ['bo'])
     assert.deepEqual([users(cy), users(dee)], [['cy'], ['dee']])
-    const text = (s: string) => JSON.stringify(of(s).map((c) => c.events))
-    for (const s of [first, out, cy, dee]) {
+    assert.deepEqual(users(later), ['dee'])
+    assert.equal(of(later)[0]!.clicks, 1, 'the click that ended the break')
+    for (const s of [first, out, cy, dee, later]) {
       const events = of(s).flatMap((c) => c.events)
       assert.deepEqual(of(s).map((c) => c.chunk), of(s).map((_, i) => i), 'chunks numbered without a gap or a repeat')
       const types = events.map((e) => e.type)

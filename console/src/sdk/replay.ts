@@ -65,12 +65,16 @@ const FLUSH_MS = 5000
 const FLUSH_CHARS = 1_500_000
 const MAX_BYTES = 500 * 1024
 
+/** Left alone too long before this page: a new recording. While a page is open, wake() decides. */
+const before = JSON.parse(sessionStorage.getItem('oriel.replay') ?? 'null') as { seen: number } | null
+if (before && Date.now() - before.seen >= IDLE_MS) sessionStorage.removeItem('oriel.replay')
+
 const random = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 function session() {
   const now = Date.now()
   const saved = JSON.parse(sessionStorage.getItem('oriel.replay') ?? 'null') as { id: string; chunk: number; seen: number } | null
-  const s = saved && now - saved.seen < IDLE_MS ? saved : { id: `s_${random(10)}`, chunk: 0, seen: now }
+  const s = saved ?? { id: `s_${random(10)}`, chunk: 0, seen: now }
   s.seen = now
   sessionStorage.setItem('oriel.replay', JSON.stringify(s))
   return s
@@ -291,6 +295,7 @@ addEventListener('popstate', () => (lastChange = Date.now()))
 addEventListener(
   'click',
   (e) => {
+    wake()
     clicks++
     const el = e.target instanceof Element ? e.target : null
     if (!el || el.closest('.oriel-block') || (blockSelector && el.closest(blockSelector))) return
@@ -343,13 +348,35 @@ function identifyPerson(id: string) {
   })
   if (!left) return
   if (!told) relabelVitals?.()
+  beginAnother()
+}
+
+/** Another recording, opening with a picture of the page as it is: changes alone cannot be played. */
+function beginAnother() {
   era++
   recentClicks.length = 0
+  lastEvent = Date.now()
   sessionStorage.removeItem('oriel.replay')
   // Before rrweb's first picture there is none to repeat: that one opens the new recording.
   if (!stop || !recording) return
   record.takeFullSnapshot()
   notePrivacy()
+}
+
+let lastEvent = Date.now()
+/**
+ * Something happened on the page. After half an hour of nothing it begins another recording, and what still waits
+ * goes with the one before. Decided here, not when sending: a laptop may sleep with events yet to go.
+ */
+function wake() {
+  const now = Date.now()
+  const slept = now - lastEvent >= IDLE_MS
+  lastEvent = now
+  if (!slept) return false
+  if (events.length) void flush()
+  else take()
+  beginAnother()
+  return true
 }
 
 function start() {
@@ -365,6 +392,8 @@ function start() {
   notePrivacy()
   stop = record({
     emit(event) {
+      // A change to the page that ends a break is in the new recording's picture already.
+      if (wake() && event.type === 3) return
       if (!recording && event.type === FULL_SNAPSHOT) begun()
       maskEvent(event, { masking, base: location.href, element: elementOf, marked })
       events.push(event)
