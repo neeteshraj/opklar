@@ -44,7 +44,7 @@ import { CatalogController } from './modules/catalog/controller.ts'
 import { DashboardController } from './modules/dashboards/controller.ts'
 import { EventStatsController } from './modules/events/controller.ts'
 import { ExceptionController } from './modules/exceptions/controller.ts'
-import { OncallController } from './modules/alerts/oncall-controller.ts'
+import { CalendarController, OncallController } from './modules/alerts/oncall-controller.ts'
 import { PeopleController } from './modules/people/controller.ts'
 import { ServerController } from './modules/server/controller.ts'
 import { ServerService } from './modules/server/service.ts'
@@ -300,6 +300,9 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
     beats.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => done(null, body))
     mount(beats, container, [HeartbeatController])
   })
+
+  // On-call calendar feeds: open to anyone with the address.
+  mount(app, container, [CalendarController])
 
   // Probe agents elsewhere: their location's token opens their checks and their results, and nothing else.
   const uptime = container.get(UptimeService)

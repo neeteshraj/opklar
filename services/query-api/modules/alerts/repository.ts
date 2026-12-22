@@ -62,6 +62,23 @@ export class AlertRepository extends BaseRepository {
     await this.insert('oncall', [{ project_id: project, kind, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
+  /** A schedule's calendar feed: kept as a hash of the token in its address, so a copy of the database opens none. */
+  async saveCalendar(project: string, schedule: string, hash: string, deleted = false) {
+    await this.insert('oncall', [{ project_id: project, kind: 'calendar', id: schedule, spec: JSON.stringify({ hash }), updated_at: chTime(Date.now()), deleted }])
+  }
+
+  /** The schedules with a feed, for a project. */
+  async calendars(project: string): Promise<Set<string>> {
+    const rows = await this.rows<{ id: string }>(`SELECT id FROM oncall FINAL WHERE project_id = {project:String} AND kind = 'calendar' AND NOT deleted LIMIT 1000`, { project })
+    return new Set(rows.map((r) => r.id))
+  }
+
+  /** Whose feed an address names: the address is all a calendar sends, so the project comes from here. */
+  async calendar(schedule: string, hash: string): Promise<string | undefined> {
+    const rows = await this.rows<{ project_id: string; spec: string }>(`SELECT project_id, spec FROM oncall FINAL WHERE kind = 'calendar' AND id = {schedule:String} AND NOT deleted`, { schedule })
+    return rows.find((r) => JSON.parse(r.spec).hash === hash)?.project_id
+  }
+
   // ---------- history ----------
 
   record(rule: Rule, s: State) {

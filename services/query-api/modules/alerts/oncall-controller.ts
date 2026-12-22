@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { routeSchema, scheduleSchema } from './oncall.ts'
@@ -31,6 +31,16 @@ export class OncallController extends BaseController<OncallService> {
     return this.service.remove(req.project, 'schedule', req.params.id)
   }
 
+  @Post('/schedules/:id/calendar', { scope: 'alerts:write', status: 201 })
+  openCalendar(req: ById) {
+    return this.service.openCalendar(req.project, req.params.id)
+  }
+
+  @Delete('/schedules/:id/calendar', { scope: 'alerts:write' })
+  closeCalendar(req: ById) {
+    return this.service.closeCalendar(req.project, req.params.id)
+  }
+
   @Post('/routes', { scope: 'alerts:write', status: 201 })
   createRoute(req: FastifyRequest) {
     return this.service.saveRoute(req.project, null, this.parse(routeSchema, req.body))
@@ -44,5 +54,18 @@ export class OncallController extends BaseController<OncallService> {
   @Delete('/routes/:id', { scope: 'alerts:write' })
   removeRoute(req: ById) {
     return this.service.remove(req.project, 'route', req.params.id)
+  }
+}
+
+type Feed = FastifyRequest<{ Params: { id: string; file: string }; Querystring: { who?: string | string[] } }>
+
+/** Calendar feeds: calendars cannot sign in, so the token in the address is the only secret. */
+@Controller('/v1/calendar', OncallService)
+export class CalendarController extends BaseController<OncallService> {
+  @Get('/:id/:file')
+  async feed(req: Feed, reply: FastifyReply) {
+    const { who } = req.query
+    const ics = await this.service.calendar(req.params.id, req.params.file.replace(/\.ics$/, ''), typeof who === 'string' ? who : undefined)
+    return reply.type('text/calendar; charset=utf-8').send(ics)
   }
 }

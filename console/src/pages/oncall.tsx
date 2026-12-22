@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, UserRound, Users } from '@/components/icons'
-import { Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
+import { ArrowDown, ArrowUp, Clock, Pencil, Plus, Trash2, UserRound, Users } from '@/components/icons'
+import { CopyButton, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
 import { Field } from '@/components/query-fields'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -11,14 +11,14 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { type AlertChannel, api, type Severity, useApi } from '@/lib/api'
 import { clock } from '@/lib/format'
-import { useCan } from '@/lib/session'
+import { useAccount, useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { ChannelRow, channelLabel, SeverityTag } from './alerts'
 
 /** Someone else on call for a while: a swap, or cover for a day off. */
 type Override = { who: string; from: string; to: string; reason: string }
 type ScheduleSpec = { name: string; members: string[]; rotation: 'daily' | 'weekly'; handoff_hour: number; start: string; overrides?: Override[] }
-type Schedule = ScheduleSpec & { id: string; now: { current: string; next: string; until: string; override: { reason: string; standing_in_for: string } | null } }
+type Schedule = ScheduleSpec & { id: string; calendar: boolean; now: { current: string; next: string; until: string; override: { reason: string; standing_in_for: string } | null } }
 /** The schedule as saved: its own settings, without what the server adds (its id, who is on now). */
 const scheduleSpec = (s: Schedule): ScheduleSpec => ({ name: s.name, members: s.members, rotation: s.rotation, handoff_hour: s.handoff_hour, start: s.start, overrides: s.overrides ?? [] })
 type RouteSpec = { name: string; position: number; severities: Severity[]; services: string[]; schedule_id: string | null; channels: AlertChannel[]; escalate_after_minutes: number | null; continue: boolean }
@@ -46,6 +46,7 @@ export function OncallPage() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['/v1/oncall'] })
   const [schedule, setSchedule] = useState<{ id?: string; spec: ScheduleSpec } | null>(null)
   const [overriding, setOverriding] = useState<Schedule | null>(null)
+  const [feed, setFeed] = useState<Schedule | null>(null)
   const [route, setRoute] = useState<{ id?: string; spec: RouteSpec } | null>(null)
   const schedules = data?.schedules ?? []
   const routes = data?.routes ?? []
@@ -95,6 +96,7 @@ export function OncallPage() {
                         {canEdit && (
                           <span className="ml-auto flex">
                             <IconButton label="Cover a shift" onClick={() => setOverriding(s)}><UserRound className="size-3.5" /></IconButton>
+                            <IconButton label="Calendar link" onClick={() => setFeed(s)}><Clock className="size-3.5" /></IconButton>
                             <IconButton label="Edit" onClick={() => setSchedule({ id: s.id, spec: scheduleSpec(s) })}><Pencil className="size-3.5" /></IconButton>
                             <IconButton label="Delete" onClick={() => remove('schedules', s.id, s.name)}><Trash2 className="size-3.5" /></IconButton>
                           </span>
@@ -169,6 +171,7 @@ export function OncallPage() {
         )}
       </div>
       {overriding && <OverrideDialog schedule={overriding} onClose={() => setOverriding(null)} onSaved={() => { setOverriding(null); refresh() }} />}
+      {feed && <CalendarDialog schedule={feed} onClose={() => setFeed(null)} onChanged={refresh} />}
       {schedule && <ScheduleDialog initial={schedule.spec} id={schedule.id} onClose={() => setSchedule(null)} onSaved={() => { setSchedule(null); refresh() }} />}
       {route && <RouteDialog initial={route.spec} id={route.id} schedules={schedules} email={!!alerts.data?.email} onClose={() => setRoute(null)} onSaved={() => { setRoute(null); refresh() }} />}
     </>
@@ -285,6 +288,55 @@ function RouteDialog({ initial, id, schedules, email, onClose, onSaved }: { init
           >
             Save route
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The schedule as a feed for any calendar. Its address holds the only secret, so it is shown once, when made. */
+function CalendarDialog({ schedule, onClose, onChanged }: { schedule: Schedule; onClose: () => void; onChanged: () => void }) {
+  const me = useAccount().data?.user.email
+  const [on, setOn] = useState(schedule.calendar)
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const change = async (method: 'POST' | 'DELETE') => {
+    setBusy(true)
+    try {
+      const made = await api<{ path: string } | null>(`/v1/oncall/schedules/${schedule.id}/calendar`, {}, { method })
+      setLink(made?.path ? `${location.origin}${made.path}` : '')
+      setOn(method === 'POST')
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not change the link')
+    }
+    setBusy(false)
+  }
+  const links: [string, string][] = link ? [['Everyone\u2019s shifts', link], ...(me && schedule.members.some((m) => m.toLowerCase() === me.toLowerCase()) ? [['Only yours, covers included', `${link}?who=${encodeURIComponent(me)}`] as [string, string]] : [])] : []
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{schedule.name} in your calendar</DialogTitle>
+          <DialogDescription>A link to subscribe to from Google Calendar, Outlook, Apple Calendar or any other. It shows the last two weeks and the next three months, covers included, and follows changes to the schedule.</DialogDescription>
+        </DialogHeader>
+        <div className="grid min-w-0 gap-3 text-[12.5px]">
+          {links.map(([label, value]) => (
+            <Field key={label} label={label}>
+              <div className="flex min-w-0 items-center gap-1">
+                <Input readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} className="num h-8 min-w-0 text-[12px]" />
+                <CopyButton value={value} label={label} />
+              </div>
+            </Field>
+          ))}
+          <p className="text-muted-foreground">
+            {link ? 'Copy it now: it is not shown again. ' : on ? 'This schedule has a link, shown only when it was made. A new one replaces it: calendars using the old one stop updating. ' : ''}
+            Anyone with the link can see who is on call, with their email address.
+          </p>
+        </div>
+        <DialogFooter>
+          {on && <Button variant="outline" size="sm" disabled={busy} onClick={() => change('DELETE')}>Turn off</Button>}
+          {link ? <Button size="sm" onClick={onClose}>Done</Button> : <Button size="sm" disabled={busy} onClick={() => change('POST')}>{on ? 'Make a new link' : 'Make a link'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

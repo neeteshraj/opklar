@@ -1,7 +1,7 @@
 // Recording against a real Chrome when one is installed; the bookkeeping on its own everywhere.
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -39,20 +39,26 @@ const server = createServer((req, res) => {
   if (req.url?.startsWith('/home?u=')) return res.writeHead(200, { 'content-type': 'text/html' }).end(`<h1>Welcome, ${decodeURIComponent(req.url.slice(8)).replace(/[<&]/g, '')}</h1>`)
   res.writeHead(PAGES[req.url ?? ''] ? 200 : 404, { 'content-type': 'text/html' }).end(PAGES[req.url ?? ''] ?? 'not found')
 })
+const profile = skip ? '' : mkdtempSync(join(tmpdir(), 'oriel-bc-'))
 before(async () => {
   if (skip) return
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
   site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const port = 9900 + Math.floor(Math.random() * 80)
-  chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'oriel-bc-'))}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' })
+  chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' })
   browserUrl = `http://127.0.0.1:${port}`
   for (let i = 0; i < 50; i++) {
     if (await fetch(`${browserUrl}/json/version`).then((r) => r.ok, () => false)) break
     await new Promise((r) => setTimeout(r, 200))
   }
 })
-after(() => {
-  chrome?.kill()
+after(async () => {
+  if (!chrome) return
+  // Chrome writes to its profile until it has gone.
+  const gone = new Promise((done) => chrome!.once('exit', done))
+  chrome.kill()
+  await gone
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   server.close()
 })
 

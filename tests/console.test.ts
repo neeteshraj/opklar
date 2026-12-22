@@ -180,6 +180,12 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`document.querySelectorAll('[data-secret]').length === 1`, 'the new ingest key, shown once')
     keys.ingest = await evaluate(`document.querySelector('[data-secret]').textContent`)
     assert.match(keys.ingest, /^oriel_ingest_/)
+    // The replay guide has the files for each framework, with this project's own key in them.
+    await press('Session replay')
+    await until(`document.querySelectorAll('[aria-label=Framework] [role=radio]').length >= 10`, 'the frameworks')
+    await press('Angular')
+    await until(`[...document.querySelectorAll('pre')].some((p) => p.textContent.includes('provideAppInitializer')) && document.body.textContent.includes("key: '${keys.ingest}'")`, 'the Angular files')
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/frameworks.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
     await press('Skip setup')
     await until(`!!document.querySelector('nav[aria-label=Areas]')`, 'the console after the guide')
     keys.query = await evaluate(`(async () => {
@@ -288,6 +294,21 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
         writeFileSync(`${process.env.SHOTS}/${path.replace(/[^a-z0-9]+/gi, '_').slice(0, 60)}.png`, Buffer.from(data, 'base64'))
       }
     }
+
+    // A schedule's calendar link, made by clicking, opens its feed without a session.
+    await evaluate(`(async () => {
+      const { projects, user } = await (await fetch('/v1/auth/me')).json()
+      await fetch('/v1/oncall/schedules', { method: 'POST', headers: { 'content-type': 'application/json', 'x-oriel-project': projects[0].id }, body: JSON.stringify({ name: 'Primary', members: [user.email, 'bo@example.com'], rotation: 'weekly', start: '2026-12-07' }) })
+    })()`)
+    await send('Page.navigate', { url: `${BASE}/oncall` })
+    await until(`!!document.querySelector('[aria-label="Calendar link"]')`, 'the schedule')
+    await evaluate(`document.querySelector('[aria-label="Calendar link"]').click()`)
+    await until(`!!document.querySelector('[role=dialog]')`, 'the calendar dialog')
+    await press('Make a link')
+    await until(`document.querySelectorAll('[role=dialog] input[readonly]').length === 2`, 'the two links')
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/calendar.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    const link = new URL(await evaluate(`document.querySelector('[role=dialog] input[readonly]').value`))
+    assert.match(await (await fetch(`${QUERY_URL}${link.pathname}`)).text(), /^BEGIN:VCALENDAR/)
 
     // The recording says what it hides, and lists what happened in it.
     await send('Page.navigate', { url: `${BASE}/replays/${replayId}` })

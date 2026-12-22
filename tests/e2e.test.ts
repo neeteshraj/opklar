@@ -611,8 +611,12 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
     assert.equal((await query(counter, 'agg=increase')).series[0]?.points.length, 5)
   })
 
-  const keys = (await read(`/v1/metrics/${gauge}/attributes?from=${from}`)).body.keys
-  assert.deepEqual(keys.find((k: any) => k.key === 'host').values.sort(), ['a', 'b'])
+  // Each series is stored on its own: the counter being there does not mean both hosts are.
+  let keys: any[] = []
+  await eventually(async () => {
+    keys = (await read(`/v1/metrics/${gauge}/attributes?from=${from}`)).body.keys
+    assert.deepEqual(keys.find((k: any) => k.key === 'host')?.values.sort(), ['a', 'b'])
+  })
   assert.deepEqual(keys.find((k: any) => k.key === 'service').values, [svc])
 
   const byHost = (await query(gauge, 'agg=avg&group_by=host')).series
@@ -1199,4 +1203,38 @@ test('hosts and Kubernetes events: machine figures from hostmetrics, events from
     const { events } = (await read(`/v1/infra/kubernetes/events?range=15m&kind=Pod&name=${pod}&namespace=shop`)).body
     assert.deepEqual(events.map((e: any) => [e.reason, e.count, e.warning, e.kind, e.object, e.namespace]), [['BackOff', 5, true, 'Pod', pod, 'shop']])
   })
+})
+
+test('on-call calendar: a feed anyone with its address can read, until a new address or turning it off', async () => {
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${QUERY_URL}${path}`, { method, headers: { 'x-api-key': 'test-query-key', ...(body !== undefined && { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: res.status, body: res.status === 204 ? null : ((await res.json().catch(() => null)) as any) }
+  }
+  const hour = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+  const schedule = (await call('POST', '/v1/oncall/schedules', { name: `Calendar ${run}`, members: ['ann@example.com', 'bo@example.com'], rotation: 'weekly', start: '2026-12-07', overrides: [{ who: 'cy@example.com', from: hour(1), to: hour(3), reason: 'swap' }] })).body
+  const path = `/v1/oncall/schedules/${schedule.id}/calendar`
+  const listed = async () => (await call('GET', '/v1/oncall')).body.schedules.find((s: any) => s.id === schedule.id).calendar
+  assert.equal(await listed(), false)
+  const made = await call('POST', path)
+  assert.equal(made.status, 201)
+  assert.equal(await listed(), true)
+  // As a calendar asks: no key, no session.
+  const feed = await fetch(`${QUERY_URL}${made.body.path}`)
+  assert.equal(feed.status, 200)
+  assert.match(feed.headers.get('content-type')!, /^text\/calendar/)
+  const text = (await feed.text()).replaceAll('\r\n ', '')
+  assert.match(text, /SUMMARY:cy@example\.com on call: Calendar/)
+  assert.match(text, /SUMMARY:bo@example\.com on call/)
+  const one = await (await fetch(`${QUERY_URL}${made.body.path}?who=cy@example.com`)).text()
+  assert.equal(one.match(/BEGIN:VEVENT/g)?.length, 1)
+  const status = async (p: string) => (await fetch(`${QUERY_URL}${p}`)).status
+  assert.equal(await status(`/v1/calendar/${schedule.id}/${'A'.repeat(32)}.ics`), 404)
+  assert.equal(await status(`/v1/calendar/${crypto.randomUUID()}/${'A'.repeat(32)}.ics`), 404)
+  const again = await call('POST', path)
+  assert.deepEqual([await status(made.body.path), await status(again.body.path)], [404, 200])
+  assert.equal((await fetch(`${QUERY_URL}${path}`, { method: 'POST' })).status, 401)
+  assert.ok((await call('DELETE', path)).status < 300)
+  assert.equal(await status(again.body.path), 404)
+  assert.equal(await listed(), false)
+  await call('DELETE', `/v1/oncall/schedules/${schedule.id}`)
 })
