@@ -52,6 +52,12 @@ export class IncidentRepository extends BaseRepository {
     })
   }
 
+  /** Incidents that have notes, for telling acted-on incidents from ignored ones. */
+  async incidentsWithNotes(project: string) {
+    const rows = await this.rows<{ incident: string }>(`SELECT DISTINCT incident FROM incident_notes WHERE project_id = {project:String} LIMIT 100000`, { project })
+    return new Set(rows.map((r) => r.incident))
+  }
+
   notes(project: string, incident: string) {
     return this.rows<{ at: string; author: string; text: string }>(
       `SELECT ${AT} AS at, author_email AS author, text FROM incident_notes

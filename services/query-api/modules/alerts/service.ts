@@ -173,6 +173,22 @@ export class AlertService extends BaseService<AlertRepository> {
     return { state: 'firing', value: worst!.value, breaches: breaches.slice(0, 50), message: `${what} ${rule}: ${list}${breaches.length > 5 ? ` and ${breaches.length - 5} more` : ''}` }
   }
 
+  /**
+   * How a threshold rule's measure ran over a period, at about the rule's own window: its p50, p90, p99 and
+   * maximum, across every series it watches. For suggesting thresholds. Null when there are no values.
+   */
+  async percentiles(project: string, r: RuleSpec, from: number, to: number) {
+    const c = r.condition
+    if (c.type !== 'threshold') return null
+    // ponytail: buckets at the rule's window (at most ~3000 a series) approximate its reduce; good enough to suggest.
+    const step = Math.max(60, c.window_minutes * 60, Math.ceil((to - from) / 1000 / 3000))
+    const result = await this.series(project, r.query, from, to, step)
+    const values = result.series.flatMap((s) => s.points.map(([, v]) => v).filter((v): v is number => v !== null && Number.isFinite(v))).sort((a, b) => a - b)
+    if (!values.length) return null
+    const at = (q: number) => values[Math.min(values.length - 1, Math.floor(q * values.length))]!
+    return { p50: at(0.5), p90: at(0.9), p99: at(0.99), max: values.at(-1)! }
+  }
+
   /** One pass over every enabled rule of every project. Only firing, and its end, notify. */
   async evaluateAll() {
     // Each project's routes and schedules, read once per pass.

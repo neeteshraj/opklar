@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Episode } from './episodes.ts'
+import { analyse, byNoise } from './noise.ts'
+
+const DAY = 86_400_000
+const period = { from: Date.parse('2026-12-01T00:00:00Z'), to: Date.parse('2026-12-31T00:00:00Z') }
+const ep = (day: number, minutes: number | null): Episode => {
+  const start = period.from + day * DAY
+  return { id: `r~${start}`, rule_id: 'r', started: new Date(start).toISOString(), ended: minutes === null ? null : new Date(start + minutes * 60_000).toISOString(), end_state: 'ok', first: '', last: '', firings: 1 }
+}
+const never = () => false
+const always = () => true
+const threshold = { type: 'threshold', op: 'above', threshold: 0.05, window_minutes: 5, reduce: 'max' }
+
+test('flapping: mostly short incidents; a longer window and the average, and a threshold from the measure', () => {
+  const r = analyse('r', [ep(1, 3), ep(2, 4), ep(3, 2), ep(4, 60), ep(5, 5)], always, period, threshold, { p50: 0.01, p90: 0.04, p99: 0.12, max: 0.4 })
+  assert.equal(r.verdict, 'flapping')
+  assert.equal(r.short, 4)
+  assert.match(r.suggestion, /4 of 5 incidents were over within ten minutes\. Judge it over a longer window \(now 5m: try 15m\), by its average rather than its max\./)
+  assert.match(r.suggestion, /p99 was 0\.12 and its median 0\.01: a threshold of 0\.12 \(now 0\.05\) would fire about 1% of the time/)
+})
+
+test('ignored, always, noisy, fine; noisiest first', () => {
+  const ignored = analyse('i', [ep(1, 30), ep(8, 30), ep(15, 30)], never, period, threshold)
+  assert.equal(ignored.verdict, 'ignored')
+  assert.match(ignored.suggestion, /Nobody acknowledged or wrote about 3 of its 3 incidents/)
+  // Firing from day 2 onward: most of the period.
+  const stuck = analyse('a', [ep(2, null)], always, period, threshold, { p50: 0.2, p90: 0.3, p99: 0.35, max: 0.5 })
+  assert.equal(stuck.verdict, 'always')
+  assert.equal(stuck.firing_share, 0.933)
+  assert.match(stuck.suggestion, /firing 93% of the time.*a threshold of 0\.35 \(now 0\.05\)/)
+  const busy = analyse('n', Array.from({ length: 31 }, (_, d) => ep(d % 30, 20)), always, period)
+  assert.equal(busy.verdict, 'noisy')
+  const fine = analyse('f', [ep(3, 45)], always, period, threshold, { p50: 0.01, p90: 0.02, p99: 0.03, max: 0.2 })
+  assert.deepEqual([fine.verdict, fine.suggestion], ['fine', 'Nothing to change.'])
+  assert.equal(analyse('q', [], never, period).suggestion, 'It did not fire in this period.')
+  assert.deepEqual([fine, busy, ignored, stuck].sort(byNoise).map((r) => r.rule_id), ['a', 'i', 'n', 'f'])
+})

@@ -11,6 +11,7 @@ const params = z.object({ id: z.string().min(1).max(200) })
 const actionsQuery = z.object({ status: z.enum(['open', 'done', 'all']).default('open') })
 const actionParams = params.extend({ index: z.coerce.number().int().min(0).max(99) })
 const doneBody = z.strictObject({ done: z.boolean() })
+const noiseQuery = z.object({ days: z.coerce.number().int().min(7).max(90).default(30) })
 const text = z.string().max(20_000).default('')
 const reviewBody = z.strictObject({
   summary: text,
@@ -32,6 +33,12 @@ export class IncidentController extends BaseController<IncidentService> {
   @Get('/actions')
   async actions(req: FastifyRequest) {
     return { actions: await this.service.actions(req.project, this.parse(actionsQuery, req.query).status) }
+  }
+
+  /** Which rules are noise, and what to change. */
+  @Get('/noise')
+  async noise(req: FastifyRequest) {
+    return { rules: await this.service.noise(req.project, this.parse(noiseQuery, req.query).days) }
   }
 
   @Put('/:id/review/actions/:index', { scope: 'alerts:write' })

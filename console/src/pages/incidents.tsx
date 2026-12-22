@@ -47,14 +47,15 @@ export function IncidentsPage() {
     <Segmented
       label="View"
       value={search.view ?? 'incidents'}
-      onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'actions' ? 'actions' : undefined }) })}
+      onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'incidents' ? undefined : v }) })}
       options={[
         { value: 'incidents', label: 'Incidents' },
         { value: 'actions', label: `Action items${openActions ? ` · ${openActions} open` : ''}` },
+        { value: 'noise', label: 'Noise' },
       ]}
     />
   )
-  return search.view === 'actions' ? <ActionItems views={views} /> : <IncidentList views={views} />
+  return search.view === 'actions' ? <ActionItems views={views} /> : search.view === 'noise' ? <Noise views={views} /> : <IncidentList views={views} />
 }
 
 function IncidentList({ views }: { views: React.ReactNode }) {
@@ -393,6 +394,86 @@ function ActionItems({ views }: { views: React.ReactNode }) {
                 </Empty>
               }
             />
+          )}
+        </Panel>
+      </div>
+    </>
+  )
+}
+
+type NoiseRow = {
+  rule_id: string
+  rule: { id: string; name: string; severity: string; enabled: boolean }
+  incidents: number
+  short: number
+  median_minutes: number | null
+  acted_share: number
+  firing_share: number
+  verdict: 'flapping' | 'ignored' | 'always' | 'noisy' | 'fine'
+  suggestion: string
+}
+const VERDICT: Record<NoiseRow['verdict'], { label: string; tone: string }> = {
+  always: { label: 'Always firing', tone: 'bg-error/15 text-error' },
+  flapping: { label: 'Flapping', tone: 'bg-warn/15 text-warn' },
+  ignored: { label: 'Ignored', tone: 'bg-warn/15 text-warn' },
+  noisy: { label: 'Fires often', tone: 'bg-secondary text-foreground' },
+  fine: { label: 'Fine', tone: 'bg-ok/15 text-ok' },
+}
+
+/** Which rules are noise: firing all the time, flapping, or firing without anyone acting; and what to change. */
+function Noise({ views }: { views: React.ReactNode }) {
+  const search = useSearch({ from: '/incidents' })
+  const navigate = useNavigate({ from: '/incidents' })
+  const days = [7, 30, 90].includes(search.days ?? 0) ? search.days! : 30
+  const { data, error, isLoading } = useApi<{ rules: NoiseRow[] }>('/v1/incidents/noise', { days })
+  const rows = data?.rules ?? []
+  const loud = rows.filter((r) => r.verdict !== 'fine').length
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const columns: Column<NoiseRow>[] = [
+    {
+      key: 'rule',
+      header: 'Rule',
+      cell: (r) => (
+        <span className="grid min-w-0 gap-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <Link to="/alerts/$id" params={{ id: r.rule.id }} search={{}} className="font-medium hover:underline">{r.rule.name}</Link>
+            <span className={cn('rounded-[3px] px-1.5 text-[10.5px] font-medium', VERDICT[r.verdict].tone)}>{VERDICT[r.verdict].label}</span>
+            {!r.rule.enabled && <span className="text-[11px] text-faint">off</span>}
+          </span>
+          <span className="text-[12px] text-muted-foreground">{r.suggestion}</span>
+        </span>
+      ),
+    },
+    { key: 'incidents', header: 'Incidents', cell: (r) => <span className="num">{r.incidents}</span>, sort: (r) => r.incidents, align: 'right', width: '90px' },
+    { key: 'short', header: 'Under 10m', cell: (r) => <span className="num">{r.incidents ? r.short : '–'}</span>, sort: (r) => r.short, align: 'right', width: '90px' },
+    { key: 'median', header: 'Median', cell: (r) => <span className="num">{r.median_minutes === null ? '–' : duration(r.median_minutes * 60_000)}</span>, sort: (r) => r.median_minutes ?? -1, align: 'right', width: '90px' },
+    { key: 'acted', header: 'Acted on', cell: (r) => <span className="num">{r.incidents ? pct(r.acted_share) : '–'}</span>, sort: (r) => r.acted_share, align: 'right', width: '90px' },
+    { key: 'firing', header: 'Time firing', cell: (r) => <span className="num">{pct(r.firing_share)}</span>, sort: (r) => r.firing_share, align: 'right', width: '100px' },
+  ]
+  return (
+    <>
+      <PageBar title="Incidents" />
+      <div className="grid gap-4 p-4">
+        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+          {views}
+          <Segmented
+            label="Period"
+            value={String(days)}
+            onChange={(v) => navigate({ search: (s) => ({ ...s, days: v === '30' ? undefined : Number(v) }) })}
+            options={[
+              { value: '7', label: '7 days' },
+              { value: '30', label: '30 days' },
+              { value: '90', label: '90 days' },
+            ]}
+          />
+          <span>{loud ? `${loud} of ${rows.length} rules could be quieter.` : 'Every rule here is earning its keep.'} Acted on: acknowledged, noted or reviewed.</span>
+        </div>
+        <ErrorBox error={error} />
+        <Panel bodyClassName="p-0">
+          {isLoading ? (
+            <Loading rows={6} />
+          ) : (
+            <DataTable rows={rows} columns={columns} rowKey={(r) => r.rule_id} empty={<Empty icon={<AlertTriangle className="size-5" />} title="No alert rules yet" />} />
           )}
         </Panel>
       </div>

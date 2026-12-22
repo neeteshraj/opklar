@@ -9,6 +9,7 @@ import { ExceptionService } from '../exceptions/service.ts'
 import { episodes } from './episodes.ts'
 import { IncidentRepository } from './repository.ts'
 import { draft, facts, markdown, type Review } from './review.ts'
+import { analyse, byNoise } from './noise.ts'
 
 const MINUTE = 60_000
 /** An episode may have begun before the window and still be firing: look back this far for its start. */
@@ -143,5 +144,33 @@ export class IncidentService extends BaseService<IncidentRepository> {
       await this.repo.saveReview(project, id, author, JSON.stringify(review))
     }
     return { ...item, index }
+  }
+
+  /**
+   * Alert noise over the last `days`: each rule's incidents, how briefly they lasted, whether anyone acted, how
+   * much of the time it fired; a verdict and what to change. Noisiest first.
+   */
+  async noise(project: string, days: number) {
+    const to = Date.now()
+    const period = { from: to - days * 86_400_000, to }
+    const [events, rules, acks, noted, reviews] = await Promise.all([
+      this.repo.events(project, { from: period.from - LOOK_BACK, to }),
+      this.alerts.list(project),
+      this.repo.acks(project, period),
+      this.repo.incidentsWithNotes(project),
+      this.repo.allReviews(project),
+    ])
+    const reviewed = new Set(reviews.map((r) => r.incident))
+    const all = episodes(events).filter((e) => !e.ended || Date.parse(e.ended) >= period.from)
+    const acted = (e: (typeof all)[number]) =>
+      noted.has(e.id) || reviewed.has(e.id) || acks.some((a) => a.rule === e.rule_id && Date.parse(a.at) >= Date.parse(e.started) && Date.parse(a.at) <= (e.ended ? Date.parse(e.ended) : to))
+    const out = []
+    for (const r of rules) {
+      const eps = all.filter((e) => e.rule_id === r.id)
+      // The measure's spread, only where a threshold could be suggested: a rule that fired, by a threshold.
+      const values = eps.length && r.condition.type === 'threshold' ? await this.alerts.percentiles(project, r, period.from, to).catch(() => null) : null
+      out.push({ ...analyse(r.id, eps, acted, period, r.condition, values), rule: { id: r.id, name: r.name, severity: r.severity ?? 'warning', enabled: r.enabled }, values })
+    }
+    return out.sort(byNoise)
   }
 }
