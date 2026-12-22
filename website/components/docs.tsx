@@ -326,6 +326,9 @@ service:
             Browsers hide the details of errors in scripts from another origin (&quot;Script error.&quot;). Add <code>crossorigin</code> to those script tags, and serve them with CORS headers.
           </li>
         </ul>
+        <p>
+          With <code>data-release</code> set, <strong>Replays, Releases</strong> shows the share of visits and of people that met no error in each version, and how that compares with the version before it once both have 20 visits.
+        </p>
         <H2 id="traces">Linking requests to traces</H2>
         <p>
           Requests to the page&apos;s own origin carry a W3C <code>traceparent</code> header, so services instrumented with OpenTelemetry continue the trace, and each request in a replay opens its backend trace. For an API on another origin, list it (and allow the <code>traceparent</code> header in its CORS settings):

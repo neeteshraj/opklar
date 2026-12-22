@@ -24,6 +24,7 @@ export type SessionRow = {
   dead_clicks: number
   bytes: number
 }
+export type ReleaseRow = { service: string; release: string; sessions: number; failed_sessions: number; people: number; hit_people: number; errors: number; first_seen: string; last_seen: string }
 export type HitRow = { session_id: string; user_id: string; anonymous_id: string; url: string; at: string; n: number }
 export type FrustrationRow = { kind: string; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
 
@@ -64,6 +65,29 @@ export class ReplayRepository extends BaseRepository {
        HAVING (NOT {errors:Bool} OR sum(errors) > 0) AND (NOT {frustrated:Bool} OR sum(rage_clicks) + sum(dead_clicks) > 0)
        ORDER BY min(started_at) DESC LIMIT {limit:UInt32}`,
       { project, from: w.from, to: w.to, people: o.people, errors: o.errors, frustrated: o.frustrated, limit: o.limit },
+    )
+  }
+
+  /**
+   * Each release of each app in the window: its visits and people, and how many of them met an error in the page.
+   * Newest first, by when the release was first seen (recordings are kept 30 days).
+   */
+  releases(project: string, w: Window) {
+    const person = `if(user_id != '', user_id, anonymous_id)`
+    return this.rows<ReleaseRow>(
+      `SELECT r.service AS service, r.release AS release, r.n_sessions AS sessions, r.n_failed AS failed_sessions, r.n_people AS people, r.n_hit AS hit_people, r.n_errors AS errors,
+              ${ISO('f.first_at')} AS first_seen, ${ISO('r.last_at')} AS last_seen
+       FROM (
+         SELECT service, release, uniqExact(session_id) AS n_sessions, uniqExactIf(session_id, errors > 0) AS n_failed,
+                uniqExact(${person}) AS n_people, uniqExactIf(${person}, errors > 0) AS n_hit, sum(errors) AS n_errors, max(started_at) AS last_at
+         FROM replay_chunks FINAL
+         WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64})
+         GROUP BY service, release
+       ) AS r
+       INNER JOIN (SELECT service, release, min(started_at) AS first_at FROM replay_chunks WHERE project_id = {project:String} GROUP BY service, release) AS f
+         ON f.service = r.service AND f.release = r.release
+       ORDER BY f.first_at DESC LIMIT 200`,
+      { project, from: w.from, to: w.to },
     )
   }
 

@@ -20,3 +20,10 @@ test('replay series: kinds in words, the busiest first, in the shape every sourc
   assert.deepEqual([...(await watch.latest('p', replaysQuerySchema.parse({ source: 'replays', group_by: 'kind' }), w))], [['Rage clicks', { session_id: 's_1', at: 'then' }]])
   assert.equal((await s.series('p', replaysQuerySchema.parse({ source: 'replays', measure: 'sessions' }), w)).unit, '{session}')
 })
+
+test('releases: the share of visits and people without a page error, against the one before of the same app', async () => {
+  const row = (service: string, release: string, sessions: number, failed_sessions: number) => ({ service, release, sessions, failed_sessions, people: 10, hit_people: 1, errors: failed_sessions, first_seen: '', last_seen: '' })
+  const rows = [row('shop', '3', 100, 10), row('admin', '9', 50, 0), row('shop', '2', 200, 4), row('shop', '1', 5, 5)]
+  const r = await new ReplayService({ releases: async () => rows } as never, {} as never).releases('p', { from: 0, to: 1 })
+  assert.deepEqual(r.map((x) => [x.release, +x.free_sessions.toFixed(3), x.free_people, x.change === null ? null : +x.change.toFixed(3)]), [['3', 0.9, 0.9, -0.08], ['9', 1, 0.9, null], ['2', 0.98, 0.9, null], ['1', 0, 0.9, null]])
+})

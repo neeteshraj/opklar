@@ -9,7 +9,7 @@ import { AddToDashboard } from '@/components/add-to-dashboard'
 import { Input } from '@/components/ui/input'
 import { useApi } from '@/lib/api'
 import { Avatar, browserOf, mmss } from '@/components/replay-kit'
-import { ago, clock } from '@/lib/format'
+import { ago, clock, compact, percent, signedPercent } from '@/lib/format'
 import { activity, pathOf } from '@/lib/replay'
 import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils'
 
 type Session = { session_id: string; started_at: string; ended_at: string; user_id: string; anonymous_id: string; url: string; user_agent: string; chunks: number; clicks: number; errors: number; requests: number; rage_clicks: number; dead_clicks: number; bytes: number; duration_ms: number }
 type FrustratedElement = { kind: 'rage' | 'dead'; target: string; text: string; path: string; n: number; sessions: number; last_at: string; session_id: string; at: string }
+
+type Release = { service: string; release: string; sessions: number; people: number; errors: number; free_sessions: number; free_people: number; change: number | null; first_seen: string; last_seen: string }
 
 // ---------- the list ----------
 
@@ -80,7 +82,7 @@ export function ReplaysPage() {
       </PageBar>
       <div className="grid gap-4 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Segmented label="View" value={view} onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'sessions' ? undefined : v }) })} options={[{ value: 'sessions', label: 'Sessions' }, { value: 'frustration', label: 'Frustration' }]} />
+          <Segmented label="View" value={view} onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'sessions' ? undefined : v }) })} options={[{ value: 'sessions', label: 'Sessions' }, { value: 'frustration', label: 'Frustration' }, { value: 'releases', label: 'Releases' }]} />
           {view === 'sessions' && (
           <>
           <form
@@ -103,7 +105,7 @@ export function ReplaysPage() {
           </>
           )}
         </div>
-        {view === 'frustration' ? <FrustrationView from={range.from} to={range.to} /> : (
+        {view === 'releases' ? <ReleasesView from={range.from} to={range.to} /> : view === 'frustration' ? <FrustrationView from={range.from} to={range.to} /> : (
         <>
         <ErrorBox error={error} />
         <div className="grid gap-4 md:grid-cols-2">
@@ -238,6 +240,75 @@ function FrustrationView({ from, to }: { from: number; to: number }) {
             empty={
               <Empty icon={<Play className="size-5" />} title="No rage or dead clicks in this period">
                 Rage clicks are three or more quick clicks in one spot; dead clicks are clicks on a button or link after which nothing changes. The replay script finds both as they happen.
+              </Empty>
+            }
+          />
+        )}
+      </Panel>
+    </>
+  )
+}
+
+/** Each release of each app: how many visits, and how many people, got through without an error in the page. */
+function ReleasesView({ from, to }: { from: number; to: number }) {
+  const { data, error, isLoading } = useApi<{ releases: Release[] }>('/v1/replays/releases', { from: iso(from), to: iso(to) })
+  const share = (v: number) => <span className={cn('num', v < 0.95 ? 'text-error' : v < 0.99 ? 'text-warn' : 'text-ok')}>{percent(v)}</span>
+  const columns: Column<Release>[] = [
+    {
+      key: 'release',
+      header: 'Release',
+      cell: (r) => (
+        <span className="grid min-w-0 py-1.5">
+          <span className="num truncate font-medium">{r.release || <span className="text-muted-foreground">no release named</span>}</span>
+          <span className="truncate text-[11.5px] text-faint">{r.service || 'unknown app'}</span>
+        </span>
+      ),
+      sort: (r) => r.release,
+    },
+    { key: 'free', header: 'Error-free visits', cell: (r) => share(r.free_sessions), sort: (r) => r.free_sessions, align: 'right', width: '140px' },
+    {
+      key: 'change',
+      header: 'Since the last',
+      cell: (r) => (r.change === null ? <span className="text-faint">–</span> : <span className={cn('num', r.change <= -0.01 ? 'text-error' : r.change >= 0.01 ? 'text-ok' : 'text-muted-foreground')}>{signedPercent(r.change)}</span>),
+      sort: (r) => r.change ?? 0,
+      align: 'right',
+      width: '120px',
+    },
+    { key: 'people', header: 'Error-free people', cell: (r) => share(r.free_people), sort: (r) => r.free_people, align: 'right', width: '140px' },
+    { key: 'sessions', header: 'Visits', cell: (r) => <span className="num">{compact(r.sessions)}</span>, sort: (r) => r.sessions, align: 'right', width: '90px' },
+    { key: 'who', header: 'People', cell: (r) => <span className="num text-muted-foreground">{compact(r.people)}</span>, sort: (r) => r.people, align: 'right', width: '90px' },
+    {
+      key: 'errors',
+      header: 'Errors',
+      cell: (r) =>
+        r.errors ? (
+          <Link to="/exceptions" search={{ service: [r.service], from: iso(from), to: iso(to) }} className="num text-primary hover:underline">
+            {compact(r.errors)}
+          </Link>
+        ) : (
+          <span className="num text-faint">0</span>
+        ),
+      sort: (r) => r.errors,
+      align: 'right',
+      width: '90px',
+    },
+    { key: 'first', header: 'First seen', cell: (r) => <span className="text-muted-foreground" title={clock(r.first_seen)}>{ago(r.first_seen)}</span>, sort: (r) => r.first_seen, align: 'right', width: '120px' },
+  ]
+  return (
+    <>
+      <ErrorBox error={error} />
+      <Panel title="Releases" actions={<span className="text-[11.5px] text-faint">compared once both releases have 20 visits</span>} bodyClassName="p-0">
+        {isLoading ? (
+          <Loading rows={6} />
+        ) : (
+          <DataTable
+            rows={data?.releases ?? []}
+            columns={columns}
+            rowKey={(r) => `${r.service} ${r.release}`}
+            initialSort={{ key: 'first', desc: true }}
+            empty={
+              <Empty icon={<Play className="size-5" />} title="No recordings in this period">
+                Name your app&apos;s version with <span className="num">data-release</span> on the replay script, and each release shows here with the share of visits that ran without an error.
               </Empty>
             }
           />

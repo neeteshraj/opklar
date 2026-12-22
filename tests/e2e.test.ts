@@ -1418,6 +1418,16 @@ test('errors thrown in the page are exceptions, one group across builds by their
   const watch = (await read(`/v1/replays/by-exception/${fp}?range=1h`)).body
   assert.deepEqual([watch.why, watch.counted], ['that ran into it', 'times'])
   assert.deepEqual(watch.sessions.map((s: any) => [s.session_id, s.user_id, s.n, Date.parse(s.at)]), [[`thrown_${run}_1`, person, 1, at + 1200], [`thrown_${run}_0`, '', 1, at + 200]])
+  // A visit without an error, on the newer build: half of that release's visits are free of them.
+  const calm = { session_id: `thrown_${run}_9`, chunk: 0, started_at: at + 5000, ended_at: at + 6000, url: 'https://shop.test/cart/7', user_id: '', anonymous_id: `calm_${run}`, service, release: `2b_${run}`, errors: [], events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
+  assert.ok((await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(calm)) })).ok)
+  await eventually(async () => {
+    const { releases } = (await read('/v1/replays/releases?range=1h')).body
+    assert.deepEqual(
+      releases.filter((r: any) => r.service === service).map((r: any) => [r.release, r.sessions, r.free_sessions, r.people, r.free_people, r.errors, r.change, Date.parse(r.first_seen)]),
+      [[`2b_${run}`, 2, 0.5, 2, 0.5, 1, null, at + 1000], [`1a_${run}`, 1, 0, 1, 0, 1, null, at]],
+    )
+  })
   // Once on the person's timeline, as the page error with its replay, not again as an exception.
   const { counts } = (await read(`/v1/people/${person}?range=1h`)).body
   assert.deepEqual([counts.page_errors, counts.exceptions], [1, 0])

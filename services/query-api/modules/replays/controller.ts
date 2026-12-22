@@ -23,6 +23,12 @@ export class ReplayController extends BaseController<ReplayService> {
     return { sessions: await this.service.sessions(req.project, this.parse(window, req.query), q) }
   }
 
+  /** The share of visits and people without an error in the page, per release. */
+  @Get('/releases')
+  async releases(req: FastifyRequest) {
+    return { releases: await this.service.releases(req.project, this.parse(window, req.query)) }
+  }
+
   /** Elements people rage-click or click in vain, most often first. */
   @Get('/frustration')
   async frustration(req: FastifyRequest) {

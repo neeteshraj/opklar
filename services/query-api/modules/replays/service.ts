@@ -4,12 +4,14 @@ import { Service } from '../../../shared/di.ts'
 import type { ReplaysQuery } from '../dashboards/schema.ts'
 import { PeopleRepository } from '../people/repository.ts'
 import { type Cause, why } from './cause.ts'
-import { ReplayRepository } from './repository.ts'
+import { type ReleaseRow, ReplayRepository } from './repository.ts'
 
 /** The most one session sends to the console: past it, the newest chunks are left out. */
 const MAX_SESSION_BYTES = 60 * 1024 * 1024
 const STEPS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400]
 const MAX_SERIES = 20
+/** Below this many visits, one unlucky one moves the share too far to compare releases by it. */
+const ENOUGH_SESSIONS = 20
 const KIND: Record<string, string> = { rage: 'Rage clicks', dead: 'Dead clicks' }
 /** A series' label as people see it. */
 const shown = (q: ReplaysQuery, label: string) => (q.group_by === 'kind' ? (KIND[label] ?? label) : label)
@@ -45,6 +47,20 @@ export class ReplayService extends BaseService<ReplayRepository> {
     // Named by the latest sign-in, as in the list.
     const user = rows.findLast((r) => r.user_id)?.user_id ?? ''
     return { session_id: id, user_id: user, anonymous_id: rows[0]!.anonymous_id, user_agent: rows[0]!.user_agent, started_at: rows[0]!.started_at, ended_at: rows.at(-1)!.ended_at, chunks, truncated: chunks.length < rows.length }
+  }
+
+  /**
+   * How each release fares: the share of its visits, and of its people, that met no error in the page. `change` is
+   * against the release of the same app before it, once both have enough visits to say.
+   */
+  async releases(project: string, w: Window) {
+    const rows = await this.repo.releases(project, w)
+    const free = (r: ReleaseRow) => 1 - r.failed_sessions / r.sessions
+    return rows.map((r, i) => {
+      const before = rows.slice(i + 1).find((o) => o.service === r.service)
+      const enough = before && Math.min(r.sessions, before.sessions) >= ENOUGH_SESSIONS
+      return { ...r, free_sessions: free(r), free_people: 1 - r.hit_people / r.people, change: enough ? free(r) - free(before) : null }
+    })
   }
 
   async frustration(project: string, w: Window) {

@@ -146,7 +146,7 @@ const AREAS: Area[] = [
       {
         title: 'Session replay',
         text: 'Watch what someone saw and did in your web app, with every request they made beside it, each one a click away from its backend trace.',
-        points: ['Masking in the browser, before anything is sent: strict, form fields only, or off', 'Breadcrumbs, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Each request carries the trace the backend continues', 'Rage clicks and dead clicks found for you, by element, with alerts and panels on them', 'Clicks in anger and page errors on each person’s timeline, a click from the replay'],
+        points: ['Masking in the browser, before anything is sent: strict, form fields only, or off', 'Breadcrumbs, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Each request carries the trace the backend continues', 'Rage clicks and dead clicks found for you, by element, with alerts and panels on them', 'Clicks in anger and page errors on each person’s timeline, a click from the replay', 'Error-free visits and people for each release, against the one before'],
         shot: <Shot.ReplayShot />,
       },
       {

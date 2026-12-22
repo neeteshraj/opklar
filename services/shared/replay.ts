@@ -66,6 +66,8 @@ export const replaySchema = z.object({
   frust_at: z.array(z.string()).default([]),
   error_message: z.array(z.string()).default([]),
   error_at: z.array(z.string()).default([]),
+  service: z.string().default(''),
+  release: z.string().default(''),
   bytes: z.number().int(),
   payload: z.string(),
 })
@@ -114,6 +116,8 @@ export function toReplayRow(project: string, gz: Buffer, userAgent: string): Rep
     frust_at: c.frustrations.map((f) => iso(Math.min(f.at, now))),
     error_message: c.errors.slice(0, MAX_ERRORS).map((e) => e.message.slice(0, MAX_ERROR)),
     error_at: c.errors.slice(0, MAX_ERRORS).map((e) => iso(Math.min(e.at, now))),
+    service: c.service || (URL.canParse(c.url) ? new URL(c.url).host : ''),
+    release: c.release,
     bytes: gz.length,
     payload: gz.toString('base64'),
   }

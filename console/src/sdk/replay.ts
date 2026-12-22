@@ -273,7 +273,10 @@ for (const level of consoleLevels) {
 }
 
 function threw(message: string, error: unknown) {
-  if (errors.length < MAX_PAGE_ERRORS) errors.push({ at: Date.now(), message: errorOf(message), type: typeOf(error), stack: framesOf(error, location.href), page: plainUrl(location.href, location.href) })
+  const stack = framesOf(error, location.href)
+  // A browser extension's failure is not the page's.
+  if (errors.length >= MAX_PAGE_ERRORS || /^\s*at (?:.+? \()?[\w-]+-extension:/.test(stack)) return
+  errors.push({ at: Date.now(), message: errorOf(message), type: typeOf(error), stack, page: plainUrl(location.href, location.href) })
 }
 addEventListener('error', (e) => threw(String(e.message || e.error), e.error))
 addEventListener('unhandledrejection', (e) => threw(String(e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : e.reason), e.reason))
