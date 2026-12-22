@@ -24,6 +24,18 @@ export function setProject(id: string | null) {
   else localStorage.removeItem(PROJECT)
   notify()
 }
+// A link into a given project (from an email, such as the weekly report): ?project=<id> picks it, once, and
+// leaves the address. useCurrentProject falls back to the first project when the id is not one of the account's.
+{
+  const url = new URL(location.href)
+  const linked = url.searchParams.get('project')
+  if (linked && /^[A-Za-z0-9-]{1,64}$/.test(linked)) {
+    localStorage.setItem(PROJECT, linked)
+    url.searchParams.delete('project')
+    history.replaceState(history.state, '', url)
+  }
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => listeners.delete(listener)
