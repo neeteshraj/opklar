@@ -288,6 +288,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/alerts?create=true&query=${encodeURIComponent(JSON.stringify({ source: 'replays', measure: 'clicks', kind: 'rage', element: 'button#pay', page: '/checkout' }))}`, '[role=dialog] input[aria-label="Element"]'],
       [`/alerts/${rageId}`, `a[href*="/replays/${replayId}?at="]`], // the replay to watch, once it fires
       [`/exceptions/${fingerprint}?range=1h`, `a[href*="/replays/${replayId}?at="]`],
+      [`/people/maya_${run}`, `a[href*="/replays/${replayId}?at="]`],
       ['/dead-letters', 'h1'],
     ]
     for (const [path, selector] of pages) {

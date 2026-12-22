@@ -516,6 +516,9 @@ ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_target Array(Stri
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_text Array(String);
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_url Array(String);
 ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS frust_at Array(DateTime64(3, 'UTC'));
+-- Errors thrown in the page, for the person's timeline: the first few of a chunk, cut short. The rest are in the payload.
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS error_message Array(String);
+ALTER TABLE oriel.replay_chunks ADD COLUMN IF NOT EXISTS error_at Array(DateTime64(3, 'UTC'));
 
 -- Deployments reported by CI: a service's version, when, and where it came from. Deploys are also found from the
 -- versions spans report; a reported one adds its commit, link and environment.

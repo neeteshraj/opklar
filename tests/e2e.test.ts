@@ -1353,3 +1353,34 @@ test('an exception shows replays of the people it happened to, joined by trace',
   assert.deepEqual(await touched({ source: 'replays', kind: 'rage', page: `/watch-${run}` }), [`with rage clicks at /watch-${run}`, [['bo', 1]]])
   assert.equal((await read('/v1/incidents/nope/replays')).status, 404)
 })
+
+test("a person's timeline has what their replays noted: rage and dead clicks and page errors, and nobody else's", async () => {
+  const at = Date.now() - 60_000
+  const device = `device_${run}`
+  const record = async (n: number, user: string, noted: { clicks?: string[]; errors?: string[] }) => {
+    const body = {
+      session_id: `timeline_${run}_${n}`, chunk: 0, started_at: at + n * 1000, ended_at: at + n * 1000 + 500, url: 'https://shop.test/pay?card=1', user_id: user, anonymous_id: device, clicks: 1, requests: [],
+      frustrations: (noted.clicks ?? []).map((kind) => ({ at: at + n * 1000 + 100, kind, target: 'button#pay', text: kind === 'rage' ? 'Pay' : '', url: 'https://shop.test/pay?card=1' })),
+      errors: (noted.errors ?? []).map((message) => ({ at: at + n * 1000 + 200, message })),
+      events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }],
+    }
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    assert.ok(res.ok, `the recording was refused: ${res.status}`)
+  }
+  // The device is Ann's: signed out on it is still her; Bo, who signed in on it later, is not.
+  assert.equal((await post(batch([event('$identify', { anonymous_id: device, user_id: `ann_${run}` })]))).status, 202)
+  await record(0, '', { errors: ['TypeError: before signing in'] })
+  await record(1, `ann_${run}`, { clicks: ['rage', 'dead'] })
+  await record(2, `bo_${run}`, { errors: ["TypeError: bo's"] })
+  await eventually(async () => {
+    const { counts, items } = (await read(`/v1/people/ann_${run}?range=1h`)).body
+    assert.deepEqual([counts.clicks, counts.page_errors], [2, 1])
+    const noted = items.filter((i: any) => i.session_id).map((i: any) => [i.kind, i.title, i.detail, i.session_id, i.failed]).sort()
+    assert.deepEqual(noted, [
+      ['click', 'Dead click on button#pay', '/pay', `timeline_${run}_1`, false],
+      ['click', 'Rage clicks on “Pay”', '/pay', `timeline_${run}_1`, false],
+      ['page_error', 'TypeError: before signing in', '/pay', `timeline_${run}_0`, true],
+    ])
+  })
+  assert.equal((await read(`/v1/people/bo_${run}?range=1h`)).body.counts.page_errors, 1)
+})

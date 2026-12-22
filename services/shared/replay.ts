@@ -8,6 +8,9 @@ import { z } from 'zod'
 export const MAX_CHUNK_BYTES = 512 * 1024
 /** And unpacked, against a small upload that expands enormously. */
 const MAX_UNPACKED = 16 * 1024 * 1024
+/** Page errors kept beside the payload, and how much of each: the row must still fit in a Kafka message. */
+const MAX_ERRORS = 50
+const MAX_ERROR = 300
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
 const traceId = z.string().regex(/^[0-9a-f]{32}$/)
@@ -55,6 +58,8 @@ export const replaySchema = z.object({
   frust_text: z.array(z.string()).default([]),
   frust_url: z.array(z.string()).default([]),
   frust_at: z.array(z.string()).default([]),
+  error_message: z.array(z.string()).default([]),
+  error_at: z.array(z.string()).default([]),
   bytes: z.number().int(),
   payload: z.string(),
 })
@@ -97,6 +102,8 @@ export function toReplayRow(project: string, gz: Buffer, userAgent: string): Rep
     frust_text: c.frustrations.map((f) => f.text),
     frust_url: c.frustrations.map((f) => f.url),
     frust_at: c.frustrations.map((f) => iso(Math.min(f.at, now))),
+    error_message: c.errors.slice(0, MAX_ERRORS).map((e) => e.message.slice(0, MAX_ERROR)),
+    error_at: c.errors.slice(0, MAX_ERRORS).map((e) => iso(Math.min(e.at, now))),
     bytes: gz.length,
     payload: gz.toString('base64'),
   }

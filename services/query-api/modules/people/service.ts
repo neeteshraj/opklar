@@ -15,7 +15,8 @@ export class PeopleService extends BaseService<PeopleRepository> {
 
   /**
    * One person across everything: product events, the requests and logs their services recorded for them
-   * (enduser.id or user.id), and the exceptions they hit, newest first. An anonymous id linked to a user
+   * (enduser.id or user.id), the exceptions they hit, and from their replays the rage and dead clicks and page
+   * errors, newest first. An anonymous id linked to a user
    * opens that user, with all their devices.
    */
   async timeline(project: string, id: string, w: Window) {
@@ -26,13 +27,13 @@ export class PeopleService extends BaseService<PeopleRepository> {
       .map((i: Item) => ({ ...i, status: Number(i.status), duration_ms: Math.round(Number(i.duration_ms) * 100) / 100, failed: !!Number(i.failed) }))
       .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
     if (!items.length && user === id && ids.length === 1) throw fail(404, 'nothing recorded for this person in the window')
-    const [events, requests, logs, exceptions] = kinds.map((k) => k.length)
+    const [events, requests, logs, exceptions, clicks, page_errors] = kinds.map((k) => k.length)
     return {
       id: user,
       devices: ids.filter((x) => x !== user),
       first_seen: items.at(-1)?.at ?? null,
       last_seen: items[0]?.at ?? null,
-      counts: { events, requests, logs, exceptions },
+      counts: { events, requests, logs, exceptions, clicks, page_errors },
       // A kind at its limit: older items of it exist and were left out.
       truncated: kinds.some((k) => k.length >= PER_KIND),
       items,

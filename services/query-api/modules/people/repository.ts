@@ -11,7 +11,7 @@ const ISO = (col: string) => `formatDateTime(${col}, '%FT%T.%fZ', 'UTC')`
 const LINKED = `ids AS (SELECT anonymous_id, argMax(user_id, seen_at) AS linked FROM identities WHERE project_id = {project:String} GROUP BY anonymous_id)`
 
 export type PersonRow = { person: string; events: number; first_seen: string; last_seen: string; devices: number; last_event: string }
-export type Item = { kind: 'event' | 'request' | 'log' | 'exception'; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: number }
+export type Item = { kind: 'event' | 'request' | 'log' | 'exception' | 'click' | 'page_error'; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: number; session_id?: string }
 
 @Repository(DB)
 export class PeopleRepository extends BaseRepository {
@@ -52,6 +52,10 @@ export class PeopleRepository extends BaseRepository {
   timeline(project: string, ids: string[], w: Window, limit: number) {
     const params = { project, ids, limit, from: w.from / 1000, to: w.to / 1000 }
     const empty = `'' AS service, '' AS trace_id, '' AS span_id, '' AS level, toUInt16(0) AS status, toFloat64(0) AS duration_ms, '' AS fingerprint, toUInt8(0) AS failed`
+    // Theirs: signed in as them, or nobody signed in on a device of theirs. A device can have had someone else since.
+    // A chunk holds a few seconds: an hour either side finds everything in the window.
+    const recorded = `project_id = {project:String} AND (user_id IN {ids:Array(String)} OR (user_id = '' AND anonymous_id IN {ids:Array(String)}))
+           AND started_at >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND started_at < toDateTime64({to:Float64} + 3600, 3, 'UTC')`
     return Promise.all([
       this.rows<Item>(
         `SELECT 'event' AS kind, ${ISO('timestamp')} AS at, event_name AS title, properties AS detail, ${empty}
@@ -79,6 +83,20 @@ export class PeopleRepository extends BaseRepository {
          FROM exceptions WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)}
            AND coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)}
          ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      // From session replays: what they clicked in anger or in vain, and errors the page threw.
+      this.rows<Item>(
+        `SELECT 'click' AS kind, ${ISO('f_at')} AS at, concat(if(f_kind = 'rage', 'Rage clicks on ', 'Dead click on '), if(f_text != '', concat('“', f_text, '”'), f_target)) AS title,
+                if(path(f_url) = '', '/', path(f_url)) AS detail, ${empty}, session_id
+         FROM replay_chunks FINAL ARRAY JOIN frust_kind AS f_kind, frust_target AS f_target, frust_text AS f_text, frust_url AS f_url, frust_at AS f_at
+         WHERE ${recorded} AND ${BETWEEN('f_at')} ORDER BY f_at DESC LIMIT {limit:UInt32}`,
+        params,
+      ),
+      this.rows<Item>(
+        `SELECT 'page_error' AS kind, ${ISO('e_at')} AS at, e_message AS title, if(path(url) = '', '/', path(url)) AS detail, ${empty.replace('toUInt8(0) AS failed', 'toUInt8(1) AS failed')}, session_id
+         FROM replay_chunks FINAL ARRAY JOIN error_message AS e_message, error_at AS e_at
+         WHERE ${recorded} AND ${BETWEEN('e_at')} ORDER BY e_at DESC LIMIT {limit:UInt32}`,
         params,
       ),
     ])

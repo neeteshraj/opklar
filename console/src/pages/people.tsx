@@ -16,15 +16,17 @@ import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 type Person = { person: string; events: number; first_seen: string; last_seen: string; devices: number; last_event: string }
-type Kind = 'event' | 'request' | 'log' | 'exception'
-type Item = { kind: Kind; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: boolean }
-type Timeline = { id: string; devices: string[]; first_seen: string | null; last_seen: string | null; counts: { events: number; requests: number; logs: number; exceptions: number }; truncated: boolean; items: Item[] }
+type Kind = 'event' | 'request' | 'log' | 'exception' | 'click' | 'page_error'
+type Item = { kind: Kind; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: boolean; session_id?: string }
+type Timeline = { id: string; devices: string[]; first_seen: string | null; last_seen: string | null; counts: { events: number; requests: number; logs: number; exceptions: number; clicks: number; page_errors: number }; truncated: boolean; items: Item[] }
 
 const KINDS: { kind: Kind; label: string; count: keyof Timeline['counts']; color: string }[] = [
   { kind: 'event', label: 'Events', count: 'events', color: 'var(--s1)' },
   { kind: 'request', label: 'Requests', count: 'requests', color: 'var(--s2)' },
   { kind: 'log', label: 'Logs', count: 'logs', color: 'var(--faint)' },
   { kind: 'exception', label: 'Errors', count: 'exceptions', color: 'var(--error)' },
+  { kind: 'page_error', label: 'Page errors', count: 'page_errors', color: 'var(--s4)' },
+  { kind: 'click', label: 'Rage, dead clicks', count: 'clicks', color: 'var(--warn)' },
 ]
 const colorOf = (i: Item) => (i.kind === 'log' ? (LEVEL_COLOR[i.level] ?? 'var(--faint)') : i.kind === 'request' && i.failed ? 'var(--error)' : KINDS.find((k) => k.kind === i.kind)!.color)
 /** Items further apart than this start a new session. */
@@ -88,7 +90,7 @@ export function PeoplePage() {
   )
 }
 
-/** One person: their events, requests, logs and errors, in one timeline split into sessions. */
+/** One person: their events, requests, logs and errors, and what their replays noted, in one timeline split into sessions. */
 export function PersonPage() {
   const { id } = useParams({ from: '/people/$id' })
   const search = useSearch({ from: '/people/$id' })
@@ -253,7 +255,7 @@ function Row({ item: i }: { item: Item }) {
       <span className="relative z-10 mt-1 size-2.5 shrink-0 rounded-full ring-4 ring-card" style={{ background: colorOf(i) }} />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
-          <span className="shrink-0 text-[10.5px] tracking-wide text-faint uppercase">{i.kind === 'exception' ? 'error' : i.kind}</span>
+          <span className="shrink-0 text-[10.5px] tracking-wide text-faint uppercase">{i.kind === 'exception' ? 'error' : i.kind === 'page_error' ? 'page error' : i.kind}</span>
           <span className={cn('min-w-0 truncate', i.kind === 'event' ? 'font-medium' : 'num', i.failed && 'text-error')}>{i.kind === 'request' && i.detail ? i.detail : i.title}</span>
           {i.kind === 'request' && (
             <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
@@ -263,7 +265,7 @@ function Row({ item: i }: { item: Item }) {
           )}
         </span>
         <span className="truncate text-[11.5px] text-muted-foreground">
-          {i.kind === 'event' ? properties(i.detail) : i.kind === 'request' ? `${i.service} · ${i.title}` : i.kind === 'exception' ? `${i.service} · ${i.detail}` : i.service}
+          {i.kind === 'event' ? properties(i.detail) : i.kind === 'request' ? `${i.service} · ${i.title}` : i.kind === 'exception' ? `${i.service} · ${i.detail}` : i.session_id ? `${i.detail} · watch the replay` : i.service}
         </span>
       </span>
     </>
@@ -271,6 +273,8 @@ function Row({ item: i }: { item: Item }) {
   const cls = 'flex items-start gap-3 rounded-[4px] px-3 py-1.5'
   if (i.kind === 'exception' && i.fingerprint)
     return <li><Link to="/exceptions/$fingerprint" params={{ fingerprint: i.fingerprint }} className={cn(cls, 'hover:bg-row-hover')}>{body}</Link></li>
+  if (i.session_id)
+    return <li><Link to="/replays/$id" params={{ id: i.session_id }} search={{ at: i.at }} className={cn(cls, 'hover:bg-row-hover')}>{body}</Link></li>
   if (i.trace_id)
     return <li><Link to="/traces/$traceId" params={{ traceId: i.trace_id }} search={{ span: i.span_id || undefined }} className={cn(cls, 'hover:bg-row-hover')}>{body}</Link></li>
   return <li className={cls}>{body}</li>
@@ -287,7 +291,7 @@ function properties(json: string) {
   }
 }
 
-const WHERE: Record<string, string> = { raw_events: 'product events', identities: 'device links', spans: 'requests', logs: 'log lines', exceptions: 'exceptions' }
+const WHERE: Record<string, string> = { raw_events: 'product events', identities: 'device links', spans: 'requests', logs: 'log lines', exceptions: 'exceptions', replay_chunks: 'parts of session replays' }
 
 /** A right-to-erasure request: everything stored about the person, under every id linked to them, gone. */
 function ErasePerson({ id }: { id: string }) {

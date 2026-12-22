@@ -29,6 +29,10 @@ test('a chunk becomes a row: counts, unique trace ids, the body kept as sent', (
   assert.deepEqual(r.frust_target, ['form#pay > button.primary', 'div.promo'])
   assert.deepEqual(r.frust_text, ['Pay', ''])
   assert.equal(r.frust_at[0], '2026-12-21 10:00:02.000')
+  assert.deepEqual([r.error_message, r.error_at], [['TypeError: x is undefined'], ['1970-01-01 00:00:00.003']])
+  // A page failing in a loop: all counted, a few kept, each cut short.
+  const loop = toReplayRow('p', gzipSync(JSON.stringify(chunk({ errors: Array.from({ length: 900 }, () => ({ at: 3, message: 'x'.repeat(2000) })) }))), '')
+  assert.deepEqual([loop.errors, loop.error_message.length, loop.error_at.length, loop.error_message[0]!.length], [900, 50, 50, 300])
   assert.equal(Buffer.from(r.payload, 'base64').equals(gz), true)
 })
 

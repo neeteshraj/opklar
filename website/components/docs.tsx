@@ -956,7 +956,7 @@ service:
             <strong>Retention</strong>: who comes back, week by week.
           </li>
           <li>
-            <strong>People</strong>: one person&apos;s events, requests, logs, exceptions and replays in a single timeline, under every id linked to them.
+            <strong>People</strong>: one person&apos;s events, requests, logs and exceptions in a single timeline, under every id linked to them, with the rage clicks, dead clicks and page errors from their replays, each opening the replay at that moment.
           </li>
         </ul>
         <H2 id="erasure">Erasing a person</H2>
