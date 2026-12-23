@@ -17,16 +17,33 @@ export function Side({ label, groups }: { label: string; groups: SideGroup[] }) 
   const items = groups.flatMap((g) => g.items)
   const here = items.find((i) => i.href === seen || i.href === path)
 
-  // Parts of this page: the last one to begin in the upper quarter of the screen, or above it, is being read.
+  // Parts of this page: the last one to begin in the upper quarter of the screen, or above it, is being read. Parts that
+  // stand side by side are read one after the other, each for its share of their row; one that was asked for keeps the mark.
   useEffect(() => {
     const parts = groups.flatMap((g) => g.items).filter((i) => i.href.startsWith('#')).flatMap((i) => document.getElementById(i.href.slice(1)) ?? [])
-    const mark = () => setSeen(`#${parts.findLast((p) => p.getBoundingClientRect().top <= innerHeight / 4 + 1)?.id ?? ''}`)
-    const o = new IntersectionObserver(mark, { rootMargin: '0px 0px -75% 0px' })
-    for (const p of parts) o.observe(p)
-    if (parts.length) addEventListener('scrollend', mark)
+    if (!parts.length) return
+    let asked = location.hash.slice(1), found = false
+    const mark = () => {
+      const at = parts.map((p) => p.getBoundingClientRect()), line = innerHeight / 4 + 1
+      const last = at.findLastIndex((r) => r.top <= line)
+      if (last < 0) return setSeen('')
+      const { top } = at[last]!, first = at.findIndex((r) => Math.abs(r.top - top) < 1), row = at.slice(first, last + 1)
+      const read = Math.min(row.length - 1, Math.floor(((line - top) / Math.max(...row.map((r) => r.height))) * row.length))
+      const wanted = parts.slice(first, last + 1).findIndex((p) => p.id === asked)
+      if (wanted >= 0) found = true
+      else if (found) asked = ''
+      setSeen(`#${parts[first + Math.max(read, wanted)]!.id}`)
+    }
+    const ask = () => {
+      asked = location.hash.slice(1)
+      mark()
+    }
+    mark()
+    addEventListener('scroll', mark, { passive: true })
+    addEventListener('hashchange', ask)
     return () => {
-      o.disconnect()
-      removeEventListener('scrollend', mark)
+      removeEventListener('scroll', mark)
+      removeEventListener('hashchange', ask)
     }
   }, [groups])
 
