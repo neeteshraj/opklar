@@ -6,7 +6,7 @@ Open, self-hosted observability for any application. Opklar takes OpenTelemetry 
 
 The name is Danish for “clear it up”. Commands, settings, file names and this repository still use the project's first name, `oriel`.
 
-![Services, the OpenTelemetry Collector and apps send OTLP and product events to the ingestion API, which checks keys and limits in Redis and queues them in Redpanda. The stream worker batches them into ClickHouse, with retries and a dead-letter topic. The query API reads ClickHouse and Redis, serves the console, evaluates alerts and SLOs, and sends notifications.](docs/architecture.png)
+![Your services, Collectors, browsers and apps send to the ingestion API, which checks the key and the limits and queues everything in Redpanda or Kafka. The stream worker runs log pipelines, finds the exceptions and writes to ClickHouse in batches, with retries and a queue for what cannot be read. The query API reads ClickHouse and Redis, serves the console, checks alerts, uptime and SLOs, and tells whoever is on call. Probe agents run uptime checks from other places.](docs/architecture.svg)
 
 ## Quick start
 
@@ -159,7 +159,7 @@ Each pod first runs an idempotent setup step that creates the topics, the ClickH
 ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
 ```
 
-Any language works the same way: point its OpenTelemetry SDK at Opklar with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect your app shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
+Any language works the same way: point its OpenTelemetry SDK at Opklar with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect data shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
 
 ## Benchmarks
 

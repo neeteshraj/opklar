@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 652" role="img" aria-label="How Opklar is put together">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 14px; fill: #525863 }
+    .t { font-size: 17px; font-weight: 650; fill: #0c0e12 }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px }
+    .own { fill: #fff; stroke: #d2d6db }
+    .data { fill: #e9ebee }
+    .out { fill: #f6f7f8 }
+    .line { fill: none; stroke: #9aa1ac; stroke-width: 2 }
+  </style>
+  <defs>
+    <marker id="to" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M1 1 9 5 1 9z" fill="#6a707b"/></marker>
+  </defs>
+
+  <rect width="1200" height="652" rx="20" fill="#fff"/>
+  <rect x="300" y="28" width="876" height="448" rx="22" fill="#f6f7f8"/>
+  <g transform="translate(330 48)"><circle cx="4.6" cy="5" r="4" fill="#ff5f57"/><circle cx="13.8" cy="5" r="4" fill="#febc2e"/><circle cx="9.2" cy="13" r="4" fill="#28c840"/></g>
+  <text class="t" x="356" y="63">Opklar</text><text x="418" y="63">on your own machines</text>
+
+  <!-- What sends -->
+  <g transform="translate(24 88)"><rect class="out" width="226" height="104" rx="14"/><text class="t" x="18" y="33">Your services</text><text x="18" y="58">any OpenTelemetry SDK:</text><text x="18" y="78">traces, logs, metrics, profiles</text></g>
+  <g transform="translate(24 212)"><rect class="out" width="226" height="104" rx="14"/><text class="t" x="18" y="33">Kubernetes and hosts</text><text x="18" y="58">OpenTelemetry Collector,</text><text x="18" y="78">Prometheus, log shippers</text></g>
+  <g transform="translate(24 336)"><rect class="out" width="226" height="104" rx="14"/><text class="t" x="18" y="33">Browsers and apps</text><text x="18" y="58">session replay, web vitals,</text><text x="18" y="78">product events</text></g>
+
+  <!-- The way in -->
+  <g transform="translate(330 88)"><rect class="own" width="226" height="138" rx="14"/><text class="t" x="18" y="33">Ingestion API</text><text x="18" y="58">checks the key and the limits,</text><text x="18" y="78">queues what came in</text><text class="code" x="18" y="112">8080 HTTP, 50051 gRPC</text></g>
+  <g transform="translate(622 88)"><rect class="data" width="226" height="138" rx="14"/><text class="t" x="18" y="33">Redpanda or Kafka</text><text x="18" y="58">a queue for each kind of data,</text><text x="18" y="78">with one for retries, and one</text><text x="18" y="98">for what cannot be read</text></g>
+  <g transform="translate(914 88)"><rect class="own" width="232" height="138" rx="14"/><text class="t" x="18" y="33">Stream worker</text><text x="18" y="58">runs log pipelines, finds the</text><text x="18" y="78">exceptions, writes in batches</text></g>
+
+  <!-- The way out -->
+  <g transform="translate(330 308)"><rect class="data" width="226" height="138" rx="14"/><text class="t" x="18" y="33">Redis</text><text x="18" y="58">accounts, sessions, keys,</text><text x="18" y="78">rate limits</text></g>
+  <g transform="translate(622 308)"><rect class="own" width="226" height="138" rx="14"/><text class="t" x="18" y="33">Query API</text><text x="18" y="58">answers every page; checks</text><text x="18" y="78">alerts, uptime and SLOs</text><text class="code" x="18" y="112">8081 HTTP</text></g>
+  <g transform="translate(914 308)"><rect class="data" width="232" height="138" rx="14"/><text class="t" x="18" y="33">ClickHouse</text><text x="18" y="58">all the telemetry; dashboards,</text><text x="18" y="78">rules, SLOs and the audit trail</text></g>
+
+  <!-- Who looks and who is told -->
+  <g transform="translate(330 532)"><rect class="out" width="226" height="96" rx="14"/><text class="t" x="18" y="33">Probe agents</text><text x="18" y="58">uptime checks from the other</text><text x="18" y="78">places you run</text></g>
+  <g transform="translate(622 532)"><rect class="out" width="226" height="96" rx="14"/><text class="t" x="18" y="33">Console</text><text x="18" y="58">in the browser, and the same</text><text x="18" y="78">API for your own scripts</text></g>
+  <g transform="translate(914 532)"><rect class="out" width="232" height="96" rx="14"/><text class="t" x="18" y="33">Whoever is on call</text><text x="18" y="58">email, chat, PagerDuty,</text><text x="18" y="78">Opsgenie, webhooks</text></g>
+
+  <g class="line">
+    <path d="M250 140h74" marker-end="url(#to)"/>
+    <path d="M250 264h14a18 18 0 0 0 18-18v-62a18 18 0 0 1 18-18h24" marker-end="url(#to)"/>
+    <path d="M250 388h14a18 18 0 0 0 18-18V210a18 18 0 0 1 18-18h24" marker-end="url(#to)"/>
+    <path d="M556 157h60" marker-end="url(#to)"/>
+    <path d="M848 157h60" marker-end="url(#to)"/>
+    <path d="M1030 226v76" marker-end="url(#to)"/>
+    <path d="M443 232v70" marker-start="url(#to)" marker-end="url(#to)"/>
+    <path d="M562 377h54" marker-start="url(#to)" marker-end="url(#to)"/>
+    <path d="M854 377h54" marker-start="url(#to)" marker-end="url(#to)"/>
+    <path d="M735 452v74" marker-start="url(#to)" marker-end="url(#to)"/>
+    <path d="M443 532v-24a18 18 0 0 1 18-18h204a18 18 0 0 0 18-18v-20" marker-end="url(#to)"/>
+    <path d="M787 446v26a18 18 0 0 0 18 18h207a18 18 0 0 1 18 18v18" marker-end="url(#to)"/>
+  </g>
+</svg>
