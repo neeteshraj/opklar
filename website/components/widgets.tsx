@@ -17,7 +17,7 @@ const PLACES: [string, number][] = [['Oslo', 41], ['Frankfurt', 38], ['Virginia'
 const BUDGETS: [string, number][] = [['Checkout', 62], ['Search', 9], ['Sign-in', 97], ['Mail', 88]]
 // Tokens in each hour of the last day, the newest at the end: two before assistant 4.0, and the rest since.
 const HOURS = [21, 20, 86, 88, 84, 89, 85, 87, 90, 86, 84, 88, 87, 85, 89, 86, 88, 84, 87, 86, 88, 85, 89, 87]
-const RELEASES: [string, string, string][] = [['mail 2.2.0', 'watching', 'amber'], ['search 3.2.0', 'watching', 'amber'], ['images 2.1.0', 'slower', 'red'], ['web 5.0.0', 'faster', 'green']]
+const RELEASES: [string, string, string][] = [['mail 2.2.0', 'watching', 'amber'], ['search 3.2.0', 'watching', 'amber'], ['images 2.1.0', 'worse', 'red'], ['web 5.0.0', 'better', 'green']]
 const PODS = Array.from({ length: 48 }, (_, i) => i === 30)
 
 // The map: [name, x, y, icon, broken], then which calls which.

@@ -6,6 +6,7 @@
   .in { container-type: inline-size; padding: 10px 28px 24px; }
   b { font-weight: 600; color: var(--fg); }
   .bad b, b.bad, .bad { color: var(--err); }
+  b.warn { color: var(--warn); }
   p { margin: 0; }
 
   /* Rows of cells: every row shares the columns of the table */
@@ -110,19 +111,21 @@
   .funnel > div > span:nth-child(2) { height: 38px; }
   .funnel i { display: block; height: 100%; border-radius: 9px; background: var(--fg); }
   .funnel .end { text-align: right; }
-  .weeks { display: grid; grid-template-columns: 9em repeat(6, 1fr); gap: 5px; align-items: center; padding-top: 18px; border-top: 1px solid var(--line); }
+  /* Its strip begins where the bars above it do. */
+  .weeks { display: grid; grid-template-columns: calc(9em + 13px) repeat(6, 1fr); gap: 5px; align-items: center; padding-top: 18px; border-top: 1px solid var(--line); }
   .weeks span { display: grid; padding: 9px 12px; border-radius: 9px; font-size: 13px; color: #17331d; }
   .weeks span b { color: #0d2412; font-size: 16px; }
 
   .replay { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px; margin: 0 -28px; }
-  .stage { display: grid; place-items: center; min-height: 316px; background: var(--bg-3); }
+  .stage { display: grid; place-items: center; min-height: 316px; border-radius: 12px; background: var(--bg-3); }
   .stage > div { position: relative; display: grid; gap: 6px; width: min(74%, 330px); padding: 24px 24px 18px; border-radius: 12px; background: #fff; box-shadow: var(--far); color: var(--muted); font-size: 13.5px; }
   .stage > div > b { font-size: 17px; }
   .field { display: grid; gap: 4px; margin-top: 10px; font-size: 12.5px; }
   .field em { padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-2); font-style: normal; letter-spacing: .08em; color: var(--faint); }
   .pay { margin-top: 6px; padding: 12px; border-radius: 8px; background: var(--fg); color: #fff; font-weight: 600; text-align: center; }
   .stage .bad { text-align: center; font-weight: 550; }
-  .pointer { position: absolute; right: 24%; bottom: 40px; width: 26px; height: 26px; fill: var(--fg); stroke: #fff; stroke-width: 14; paint-order: stroke; }
+  /* Its tip on the button, the rest on the white below: an arrow is black, and so is the button. */
+  .pointer { position: absolute; right: 24%; bottom: 29px; width: 26px; height: 26px; fill: var(--fg); stroke: #fff; stroke-width: 28; stroke-linejoin: round; paint-order: stroke; }
   .replay ol { list-style: none; margin: 0; padding: 14px 28px 10px 0; }
   .replay li { display: grid; grid-template-columns: 3em 1fr; align-items: center; min-height: 46px; color: var(--fg); }
   .replay li + li { border-top: 1px solid var(--line); }

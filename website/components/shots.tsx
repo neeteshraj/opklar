@@ -28,6 +28,7 @@ function Table({ cols, head, rows, right = 0, few }: { cols: string; head: strin
 
 const Lamp = ({ light = 'green', children }: { light?: Light; children: Node }) => <span className="named"><i className={`lamp ${light}`} /><b>{children}</b></span>
 const Bad = ({ children }: { children: Node }) => <b className="bad">{children}</b>
+const Warn = ({ children }: { children: Node }) => <b className="warn">{children}</b>
 
 /** Numbers that waver the same way every time the page is built. */
 function waver(n: number, seed: number, f: (i: number) => number, noise = 0.12) {
@@ -44,7 +45,7 @@ export const Services = () => (
       head={['Service', 'Requests', 'Rate', 'Errors', 'p95', 'Apdex']}
       rows={[
         [<Lamp key="n" light="red">search</Lamp>, <Spark key="s" seed={11} />, '234/min', '0%', <Bad key="p">2.41 s</Bad>, <Bad key="a">0.57</Bad>],
-        [<Lamp key="n" light="red">images</Lamp>, <Spark key="s" seed={23} />, '96/min', <Bad key="e">3.1%</Bad>, '640 ms', '0.93'],
+        [<Lamp key="n" light="amber">images</Lamp>, <Spark key="s" seed={23} />, '96/min', <Warn key="e">3.1%</Warn>, '640 ms', '0.93'],
         [<Lamp key="n">checkout</Lamp>, <Spark key="s" seed={37} />, '31/min', '0.1%', '640 ms', '0.98'],
         [<Lamp key="n">payment</Lamp>, <Spark key="s" seed={41} />, '9.4/min', '0.2%', '612 ms', '0.99'],
         [<Lamp key="n">auth</Lamp>, <Spark key="s" seed={59} />, '188/min', '0%', '31 ms', '1.00'],
