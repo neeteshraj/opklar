@@ -47,6 +47,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
     title: 'Running it',
     items: [
       ['What do I need?', 'For one machine, Docker with about 6 GB of memory. The installer brings ClickHouse, Redpanda and Redis, checks the ports it needs, and prints the console’s address when everything is healthy.'],
+      ['How much disk will it use?', 'Less than you might expect, because ClickHouse compresses telemetry well. On a real system we measured about 60 bytes on disk for a log line, 80 for a span and 9 for a metric point. Ten million log lines and ten million spans a day, kept for the default 15 days, come to about 21\u00a0GB. The Usage page shows how much you send each day.'],
       ['How do I upgrade?', <>Run the installer again: it keeps your settings and data. Or pin <code>ORIEL_VERSION</code> to a release, change it, and run <code>docker compose up -d</code>. The schema migrates on start.</>],
       ['How do I back it up?', 'Back up both stores. ClickHouse holds the telemetry and your dashboards, alerts, SLOs and pipelines: use its own backup tools. Redis holds accounts, projects, members and API keys: keep its persistence on and copy its snapshots. Losing Redis means signing everyone up again and issuing new keys.'],
       ['Who can see and change what?', 'Everyone in a project reads everything in it. Roles decide who may change things: viewers change nothing, editors work with dashboards, alerts, SLOs and service settings, admins manage keys, members and roles. You can define your own roles.'],
