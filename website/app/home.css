@@ -152,7 +152,8 @@
   /* The visitor's own visit */
   .you .bar span:last-child, .follow .bar span:last-child { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .you .bar b, .follow .bar b { margin-left: 8px; white-space: nowrap; }
-  .you .screen { position: relative; aspect-ratio: 16 / 10; max-height: calc(100dvh - 190px); overflow: hidden; background: var(--bg-3); border-block: 1px solid var(--line); }
+  .you { --shape: 1.6; max-width: calc((100svh - 190px) * var(--shape)); margin-inline: auto; }
+  .you .screen { position: relative; aspect-ratio: var(--shape); overflow: hidden; background: var(--bg-3); box-shadow: 0 -1px var(--line), 0 1px var(--line); }
   .you .replayer-wrapper { position: absolute; left: 50%; top: 50%; background: #fff; }
   .you iframe { display: block; border: 0; }
   /* The pointer of the replay is drawn at the size of a real one, though the page around it is small. */
@@ -280,10 +281,6 @@
     .releases span { gap: 7px; }
     .service-map text { font-size: 18px; transform: translateY(2px); }
   }
-  /* A tall screen makes a tall replay */
-  @media (max-width: 1000px) and (orientation: portrait) {
-    .you .screen { aspect-ratio: 1; }
-  }
   @media (max-width: 640px) {
     .with ul { grid-template-columns: repeat(2, auto); justify-content: space-evenly; gap: 24px 16px; }
     .with li { font-size: 16px; }
@@ -303,7 +300,6 @@
     .releases em { grid-column: 2; }
     .face .line { font-size: 13px; white-space: nowrap; }
     .face .line .i { display: none; }
-    .you .screen { aspect-ratio: 4 / 5; }
     .follow ol { padding: 10px 16px 16px; }
     .follow .bar b { display: none; }
     .follow li { grid-template-columns: minmax(0, 1fr) 4.4em; gap: 4px 10px; height: auto; padding: 7px 0; font-size: 13px; }

@@ -52,6 +52,8 @@ export function You() {
         sampling: { mousemove: 50, scroll: 100 },
       })
       document.addEventListener('click', pressed, true)
+      // The window takes the shape of the visitor's own, so that the picture fills it.
+      screen.current!.parentElement!.style.setProperty('--shape', String(innerWidth / innerHeight))
       // Whoever comes back to this part of the page finds it in view at once, when there is nothing to show yet.
       wait = window.setTimeout(() => o.observe(screen.current!), 2000)
     }
