@@ -139,6 +139,7 @@ Open `ORIEL_PUBLIC_URL/console` and sign up: the first account owns the server, 
 The Helm chart in [charts/oriel](charts/oriel) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
 
 ```sh
+git clone https://github.com/neeteshraj/oriel && cd oriel
 helm install oriel charts/oriel \
   --set kafka.brokers=redpanda:9092 \
   --set clickhouse.url=http://user:password@clickhouse:8123/oriel \

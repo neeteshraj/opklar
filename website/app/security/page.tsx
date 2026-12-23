@@ -102,7 +102,7 @@ export default function Security() {
         <div className="wrap">
           <h2 className="rise">The controls are built in</h2>
           <dl>
-            {CONTROLS.map((c) => <div key={c.title} className="rise"><dt><Icon name={c.icon} />{c.title}</dt><dd>{c.text}<small>{c.refs}</small></dd></div>)}
+            {CONTROLS.map((c) => <div key={c.title} className="rise"><dt><Icon name={c.icon} />{c.title}</dt><dd>{c.text}<small>{c.refs.split(', ').map((r) => <span key={r}>{r}</span>)}</small></dd></div>)}
           </dl>
         </div>
       </section>

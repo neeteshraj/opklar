@@ -52,14 +52,13 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="split">
+      <section className="visit">
         <div className="wrap">
-          <div className="say rise">
+          <div className="rise">
             <h2>Watch what your users saw</h2>
             <p>Play back any visit: the page, the pointer, every press. This one is yours. It was recorded in this tab and stays in it.</p>
-            <Points of={['What people type is masked in their browser', 'Every request opens the trace behind it', 'Errors and rage clicks are found for you']} />
           </div>
-          <div className="rise"><You /></div>
+          <You />
         </div>
       </section>
 

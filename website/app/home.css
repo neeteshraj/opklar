@@ -152,29 +152,115 @@
   /* The visitor's own visit */
   .you .bar span:last-child, .follow .bar span:last-child { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .you .bar b, .follow .bar b { margin-left: 8px; white-space: nowrap; }
-  .you { --shape: 1.6; max-width: calc((100svh - 190px) * var(--shape)); margin-inline: auto; }
-  .you .screen { position: relative; aspect-ratio: var(--shape); overflow: hidden; background: var(--bg-3); box-shadow: 0 -1px var(--line), 0 1px var(--line); }
-  .you .replayer-wrapper { position: absolute; left: 50%; top: 50%; background: #fff; }
+  .visit { padding: clamp(84px, 9.5vw, 164px) 0 0; }
+  .visit .wrap > div:first-child { text-align: center; }
+  .visit .wrap > div:first-child p { margin: 20px auto 0; max-width: 34em; font-size: 18px; color: var(--muted); text-wrap: balance; }
+  /* The stage has the shape of the browser window that was recorded, so that the picture fills it. Until the player knows
+     that shape, it is worked out here. Where the stage would be too high for the screen the whole window is narrower. */
+  .visit { --shape: 1.8; --side: clamp(270px, 24vw, 320px); --high: max(280px, 100svh - 246px); }
+  @supports (aspect-ratio: tan(atan2(1vw, 1svh))) { .visit { --shape: tan(atan2(100vw, 100svh)); } }
+  .you, .tries { max-width: min(1320px, var(--high) * var(--shape) + var(--side) + 24px); }
+  .you { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: 0 8px; margin: 48px auto 0; padding: 0 8px; }
+  .you .bar { grid-column: 1 / -1; padding: 0 12px; }
+  .you .player { grid-area: 3 / 1 / auto / -1; }
+
+  /* The page as it was */
+  .you .stage, .you .side { scroll-margin: 60px 0 90px; }
+  .you .stage { position: relative; aspect-ratio: var(--shape); border-radius: 14px; background: #fff; overflow: hidden; }
+  .you .stage:empty { background: #f3f4f6; }
+  .you .stage::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+  /* Until the player is there. And in the picture itself, where this window is left empty. */
+  .you .stage:empty::before { content: 'Your visit plays here'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; color: var(--faint); }
+  .you .replayer-wrapper { position: absolute; transform: scale(var(--fit)); transform-origin: 0 0; }
   .you iframe { display: block; border: 0; }
   /* The pointer of the replay is drawn at the size of a real one, though the page around it is small. */
   .you .replayer-mouse { z-index: 1; }
   .you .replayer-mouse:not([style*='left']) { display: none; }
-  .you .replayer-mouse:not(.touch-device) { width: 44px; height: 44px; margin: -6px 0 0 -6px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 16 224 224'%3E%3Cpath stroke='%23fff' stroke-width='16' paint-order='stroke' stroke-linejoin='round' d='M220.49,207.8,207.8,220.49a12,12,0,0,1-17,0l-56.57-56.57L115,214.08l-.13.33A15.84,15.84,0,0,1,100.26,224l-.78,0a15.82,15.82,0,0,1-14.41-11L32.8,52.92A15.95,15.95,0,0,1,52.92,32.8L213,85.07a16,16,0,0,1,1.41,29.8l-.33.13-50.16,19.27,56.57,56.56A12,12,0,0,1,220.49,207.8Z'/%3E%3C/svg%3E"); }
-  .you .replayer-mouse:not(.touch-device)::after { width: 64px; height: 64px; margin: 6px 0 0 6px; background: var(--fg); opacity: 0; }
-  .you .replayer-mouse.active:not(.touch-device)::after { animation: press .5s ease-out 1; }
+  .you .replayer-mouse:not(.touch-device) { width: calc(22px / var(--fit)); height: calc(22px / var(--fit)); margin: calc(-3px / var(--fit)) 0 0 calc(-3px / var(--fit)); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 16 224 224'%3E%3Cpath stroke='%23fff' stroke-width='16' paint-order='stroke' stroke-linejoin='round' d='M220.49,207.8,207.8,220.49a12,12,0,0,1-17,0l-56.57-56.57L115,214.08l-.13.33A15.84,15.84,0,0,1,100.26,224l-.78,0a15.82,15.82,0,0,1-14.41-11L32.8,52.92A15.95,15.95,0,0,1,52.92,32.8L213,85.07a16,16,0,0,1,1.41,29.8l-.33.13-50.16,19.27,56.57,56.56A12,12,0,0,1,220.49,207.8Z'/%3E%3C/svg%3E"); }
+  .you .replayer-mouse::after { position: absolute; left: 6px; top: 6px; width: 64px; height: 64px; background: var(--fg); opacity: 0; }
+  .you .replayer-mouse.touch-device::after { left: 50%; top: 50%; }
+  .you .replayer-mouse.active::after { animation: press .5s ease-out 1; }
   .you .replayer-mouse.touch-active { border-color: rgb(12 14 18 / .55); }
-  .player { display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 20px 0 14px; }
-  .player button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--fg); color: #fff; cursor: pointer; }
-  .player button:hover { background: #2a2e36; }
-  .player .i { width: 16px; height: 16px; }
-  .player time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5.6em; text-align: right; }
-  .track { position: relative; flex: 1; height: 24px; }
-  .track i { position: absolute; top: 3px; width: 2px; height: 18px; border-radius: 1px; background: var(--line-2); }
-  .track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
-  .track input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--fg) var(--at, 0%), var(--line-2) var(--at, 0%)); }
-  .track input::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--fg) var(--at, 0%), var(--line-2) var(--at, 0%)); }
-  .track input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgb(12 14 18 / .2), 0 2px 5px rgb(12 14 18 / .28); }
-  .track input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgb(12 14 18 / .2), 0 2px 5px rgb(12 14 18 / .28); }
+
+  /* What was done, as the list of the window at the top of the page */
+  .you .side { grid-area: 2 / 2; position: relative; contain: size; display: flex; flex-direction: column; padding: 8px 0 0; border-radius: 14px; background: #f3f4f6; box-shadow: inset 0 0 0 .5px rgb(12 14 18 / .1); }
+  .you .side .seg { margin: 0 8px 8px; background: rgb(12 14 18 / .065); }
+  .you .side .seg button { flex: 1; }
+  .you .seg small { margin-left: 4px; font-size: 12.5px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .you ol, .you ul { position: relative; flex: 1; min-height: 0; list-style: none; margin: 0; padding: 0 8px 8px; overflow-y: auto; scrollbar-width: thin; }
+  @media (prefers-reduced-motion: no-preference) { .you ol { scroll-behavior: smooth; } }
+  .you li + li { margin-top: 2px; }
+  .you li button {
+    display: grid; grid-template-columns: 18px 1fr auto; gap: 11px; align-items: start;
+    width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; cursor: pointer;
+    font: 400 13.5px/1.4 var(--ui); color: var(--fg); text-align: left; text-wrap: pretty; transition: background .15s, color .15s;
+  }
+  .you li .i { width: 18px; height: 18px; }
+  .you li time { font-size: 12.5px; line-height: 19px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  @media (hover: hover) { .you li button:hover { background: rgb(12 14 18 / .045); } }
+  .you li:has([aria-current]) ~ li button { color: var(--faint); }
+  .you li button.bad, .you li:has([aria-current]) ~ li button.bad { color: var(--err); }
+  .you li button[aria-current] { background: #fff; box-shadow: 0 0 0 .5px rgb(12 14 18 / .1), 0 2px 5px rgb(12 14 18 / .07); }
+  .you li button:focus-visible, .you ul:focus-visible { outline-offset: -2px; border-radius: 10px; }
+  .you ul li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; padding: 9px 12px; font-size: 13px; line-height: 1.4; }
+  .you ul span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .you ul time { line-height: inherit; }
+  .you ul i { grid-column: 1 / -1; height: 4px; min-width: 4px; border-radius: 2px; background: #c9ced6; }
+
+  .player { display: flex; align-items: center; gap: 18px; height: 78px; padding: 0 8px; }
+  .player > button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--fg); color: #fff; cursor: pointer; }
+  .player > button:hover { background: #2a2e36; }
+  .player .i { width: 17px; height: 17px; }
+  .player time { font-size: 13.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .player time b { display: inline-block; font-weight: 500; color: var(--fg); text-align: right; }
+  .player .seg { margin: 0; }
+  .player .seg button { padding: 0 11px; font-size: 13px; }
+  .track { --at: 0; position: relative; flex: 1; height: 40px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+  .track svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 30px; overflow: visible; }
+  .track path { fill: none; stroke: #c9ced6; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .track svg.past { clip-path: inset(-2px calc(100% - var(--at) * 100%) -2px -2px); }
+  .track svg.past path { stroke: var(--fg); }
+  .track i { position: absolute; top: 0; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #c9ced6; }
+  .track i.past { background: var(--fg); }
+  .track i.bad { background: var(--red); }
+  .track::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg); }
+  .track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+  .track:has(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 6px; border-radius: 6px; }
+
+  /* The claims, to be tried */
+  .tries { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(32px, 4vw, 64px); margin: 56px auto 0; padding: 0 20px; }
+  .tries > div { display: grid; grid-row: span 4; grid-template-rows: subgrid; justify-items: start; }
+  .tries h3 { font-size: 20px; letter-spacing: -.02em; }
+  .tries p { margin: 6px 0 0; max-width: 100%; font-size: 15px; color: var(--muted); text-wrap: pretty; }
+  .tries > div > button, .tries input { margin: 18px 0 6px; }
+  .tries input { width: 100%; max-width: 320px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-2); font: 400 16px/1 var(--ui); color: var(--fg); }
+  .tries input::placeholder { color: var(--faint); opacity: 1; }
+  .tries p:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .tries p b { font-weight: 500; letter-spacing: .08em; color: var(--fg); }
+  .tries p button { padding: 0; border: 0; background: none; font: inherit; font-weight: 550; color: var(--fg); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+
+  @media (max-width: 1000px) {
+    .you { grid-template-columns: minmax(0, 1fr); max-width: calc(var(--high) * var(--shape) + 16px); }
+    .tries { max-width: none; }
+    .you .player { grid-area: auto; }
+    .you .side { grid-area: auto; height: 230px; margin-bottom: 8px; }
+    /* So that the last step, too, can come to the top of the list, which may be all of it that is in sight. */
+    .you ol { padding-bottom: 130px; }
+  }
+  /* What was recorded is higher than wide here: a phone or a tablet, which stands in the middle of the window as one. */
+  @media (max-width: 1000px) and (orientation: portrait) {
+    .visit { --high: max(380px, 100svh - 440px); }
+    .you { max-width: none; }
+    .you .stage { width: min(100% - 12px, var(--high) * var(--shape)); margin: 6px auto; border-radius: 22px; box-shadow: 0 0 0 6px #101216; }
+  }
+  @media (max-width: 640px) {
+    .you .player { gap: 14px; height: auto; padding: 14px 6px; flex-wrap: wrap; }
+    .you .track { order: -1; flex: 1 0 100%; }
+    .player .seg { margin-left: auto; }
+    .tries { grid-template-columns: minmax(0, 1fr); margin-top: 48px; }
+    .tries > div + div { margin-top: 40px; }
+    .tries input { max-width: none; }
+  }
 
   /* A request, its log and its line */
   .follow { padding-bottom: 8px; }

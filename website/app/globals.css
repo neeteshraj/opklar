@@ -250,20 +250,20 @@ footer .legal-line { grid-column: 1 / -1; margin-top: 32px; display: flex; justi
 
 /* Without scripts nothing can be copied by a button, and no visit is recorded to be played. */
 @media (scripting: none) {
-  .copy, .split:has(.you) { display: none; }
+  .copy, .visit { display: none; }
 }
 
 /* The contrast themes of Windows take away every background. What is chosen, how it stands and what is drawn must stay. */
 @media (forced-colors: active) {
-  .win, .btn, .face, .dock, .seg, .group, .copy, .menu, .player button, .pods i { border: 1px solid; }
-  [aria-selected='true'], [aria-pressed='true'], [aria-current], [aria-selected='true'] > :not(.lamp) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
-  .lamp, .lights i, .days i, .pods .red, .podset i, .strip i, .lane i, .meter i, .share i, .columns i, .flame span, .switch { forced-color-adjust: none; }
+  .win, .btn, .face, .dock, .seg, .group, .copy, .menu, .you .stage, .you .side, .win.you .player > button, .pods i { border: 1px solid; }
+  [aria-selected='true'], [aria-pressed='true'], [aria-current], [aria-selected='true'] > :not(.lamp), .you [aria-current] > *, .you [aria-pressed='true'] > * { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+  .lamp, .lights i, .days i, .pods .red, .podset i, .strip i, .lane i, .meter i, .share i, .columns i, .flame span, .switch, .you ul i { forced-color-adjust: none; }
   .cubes i, .nights i, .flames i, .talk i, .each .other { forced-color-adjust: none; }
   .hours i, .each i:not(.other) { forced-color-adjust: none; background: CanvasText !important; }
   .plot g:not(.bad, .ok) .line { stroke: CanvasText !important; }
   .service-map text { fill: CanvasText !important; }
-  .track input::-webkit-slider-runnable-track { border: 1px solid; }
-  .track input::-webkit-slider-thumb { border: 9px solid; }
-  .track input::-moz-range-track { border: 1px solid; }
-  .track input::-moz-range-thumb { border: 9px solid; }
+  .track path { stroke: GrayText !important; }
+  .track .past path { stroke: CanvasText !important; }
+  .track i, .track::after { forced-color-adjust: none; background: CanvasText !important; }
+  .track .bad { background: var(--red) !important; }
 }
