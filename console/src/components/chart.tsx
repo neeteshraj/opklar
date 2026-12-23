@@ -70,7 +70,8 @@ export function TimeSeries({
       stroke: axisText,
       grid: { stroke: grid, width: 1 },
       ticks: { show: false },
-      font: '10.5px "JetBrains Mono Variable", ui-monospace, monospace',
+      // Whole pixels only: uPlot reads the digits just before "px", and took 10.5 for 5.
+      font: '11px "JetBrains Mono Variable", ui-monospace, monospace',
     }
     const opts: uPlot.Options = {
       width: el.clientWidth,
@@ -83,10 +84,13 @@ export function TimeSeries({
         const zone = displayZone()
         return zone ? uPlot.tzDate(new Date(ts * 1000), zone) : new Date(ts * 1000)
       },
-      fmtDate: (tpl) => uPlot.fmtDate(displayHour12() ? tpl : tpl.replace('{h}', '{HH}').replace(/\{(aa|AA|a|A)\}/g, '')),
+      fmtDate: (tpl) => {
+        const day = tpl.replace(/\{M\}\/\{D\}(\/\{YY\})?/, '{D} {MMM}')
+        return uPlot.fmtDate(displayHour12() ? day : day.replace('{h}', '{HH}').replace(/\{(aa|AA|a|A)\}/g, ''))
+      },
       scales: { x: { time: true }, y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.1 : 1] } },
       axes: [
-        { ...axis, space: 70 },
+        { ...axis, space: 70, size: 40 },
         {
           ...axis,
           values: (_u, ticks) => ticks.map((t) => formatRef.current(t)),

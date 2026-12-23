@@ -112,7 +112,7 @@ export function SettingsPage() {
         <nav aria-label="Settings" className="px-4 py-6 lg:sticky lg:top-16">
           <div className="mb-5 grid gap-1 px-2">
             <span className="truncate text-[14px] font-semibold tracking-[-0.01em]">{project?.name ?? 'No project'}</span>
-            <span className="text-[12px] text-muted-foreground">{project?.role ? `You are ${/^[aeiou]/i.test(project.role) ? 'an' : 'a'} ${project.role}` : self ? 'Oriel\u2019s own telemetry' : ''}</span>
+            <span className="text-[12px] text-muted-foreground">{project?.role ? `You are ${/^[aeiou]/i.test(project.role) ? 'an' : 'a'} ${project.role}` : self ? 'Opklar\u2019s own telemetry' : ''}</span>
           </div>
           {SECTIONS.map((g) => (
             <div key={g.group} className="mb-5">

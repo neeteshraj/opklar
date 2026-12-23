@@ -71,12 +71,10 @@ export function PreferencesPage() {
           <Choice label="Accent" hint="The colour of buttons, links, selections and focus rings.">
             <div className="flex flex-wrap gap-3">
               {(Object.keys(ACCENTS) as Accent[]).map((a) => {
-                const on = (p.accent ?? 'violet') === a
+                const on = (p.accent ?? 'ink') === a
                 return (
-                  <button key={a} type="button" aria-pressed={on} aria-label={a} title={a} onClick={() => set({ accent: a === 'violet' ? null : a })} className="group grid justify-items-center gap-1.5">
-                    <span className={cn('grid size-10 place-items-center rounded-full ring-offset-2 ring-offset-background transition-transform group-hover:scale-105', on && 'ring-2 ring-foreground')} style={{ background: `linear-gradient(135deg, ${ACCENTS[a][0]} 50%, ${ACCENTS[a][1]} 50%)` }}>
-                      {on && <span className="size-2.5 rounded-full bg-white" />}
-                    </span>
+                  <button key={a} type="button" aria-pressed={on} aria-label={a} title={a} onClick={() => set({ accent: a === 'ink' ? null : a })} className="group grid justify-items-center gap-1.5">
+                    <span className={cn('grid size-10 place-items-center rounded-full ring-offset-2 ring-offset-background transition-transform group-hover:scale-105', on && 'ring-2 ring-foreground')} style={{ background: `linear-gradient(135deg, ${ACCENTS[a][0]} 50%, ${ACCENTS[a][1]} 50%)` }} />
                     <span className={cn('text-[11.5px] capitalize', on ? 'text-foreground' : 'text-muted-foreground')}>{a}</span>
                   </button>
                 )
@@ -251,7 +249,7 @@ function Tile({ on, onClick, label, children }: { on: boolean; onClick: () => vo
     <button type="button" aria-pressed={on} onClick={onClick} className="group grid gap-2 text-left">
       <span className={cn('grid h-24 place-items-center overflow-hidden rounded-lg border bg-background transition-all group-hover:border-primary/40', on && 'border-primary ring-2 ring-primary/30')}>{children}</span>
       <span className={cn('flex items-center gap-2 text-[12.5px]', on ? 'text-foreground' : 'text-muted-foreground')}>
-        <i className={cn('grid size-3.5 place-items-center rounded-full border', on && 'border-primary bg-primary')}>{on && <i className="size-1.5 rounded-full bg-white" />}</i>
+        <i className={cn('grid size-3.5 place-items-center rounded-full border', on && 'border-primary bg-primary')}>{on && <i className="size-1.5 rounded-full bg-primary-foreground" />}</i>
         {label}
       </span>
     </button>
@@ -269,16 +267,16 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 /** A small picture of the console in a theme; "system" shows both, split. */
 function ThemePreview({ theme }: { theme: 'system' | 'light' | 'dark' }) {
   const page = (dark: boolean) => (
-    <div className={cn('flex h-full w-full flex-col gap-1.5 p-2.5', dark ? 'bg-[#0c0d10]' : 'bg-[#f6f5f1]')}>
+    <div className={cn('flex h-full w-full flex-col gap-1.5 p-2.5', dark ? 'bg-[#0c0d10]' : 'bg-[#f6f7f8]')}>
       <div className="flex items-center gap-1">
-        <i className="size-2 rounded-sm bg-[#7262ff]" />
+        <i className="size-2 rounded-sm bg-[#8d8f98]" />
         <i className={cn('h-1.5 w-8 rounded-full', dark ? 'bg-white/20' : 'bg-black/15')} />
       </div>
       <div className="grid flex-1 grid-cols-3 gap-1">
         {[0, 1, 2].map((i) => (
           <div key={i} className={cn('rounded-[3px] border p-1', dark ? 'border-white/10 bg-[#121318]' : 'border-black/10 bg-white')}>
             <i className={cn('block h-1 w-3/4 rounded-full', dark ? 'bg-white/25' : 'bg-black/20')} />
-            <i className="mt-1 block h-2 w-1/2 rounded-sm bg-[#7262ff]/60" />
+            <i className="mt-1 block h-2 w-1/2 rounded-sm bg-[#8d8f98]/60" />
           </div>
         ))}
       </div>

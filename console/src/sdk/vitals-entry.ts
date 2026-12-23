@@ -1,4 +1,4 @@
-// Oriel web vitals, for your own web pages, without session replay: built to /console/oriel-vitals.js.
+// Opklar web vitals, for your own web pages, without session replay: built to /console/oriel-vitals.js.
 //
 //   <script src="https://oriel.example.com/console/oriel-vitals.js"
 //           data-key="<ingest key>" data-endpoint="https://ingest.oriel.example.com" defer></script>

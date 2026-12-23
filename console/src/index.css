@@ -7,44 +7,43 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
-  Oriel's look. Ink and paper rather than navy: warm off-white by day, near-black ink by night. One violet for
-  everything you can act on. The mark's cyan-to-violet gradient lives in the logo only: no gradient edges,
-  glows or washes. Colour otherwise means something: error, warning, healthy, or a series.
+  The look, shared with the website: ink on white by day, white on near-black by night. What you can act on is ink
+  too, so colour always means something: broken, watch it, working, or a series. No gradients, glows or washes.
   IBM Plex Sans for words, JetBrains Mono for numbers, ids and times.
 */
 :root {
-  --background: #f6f6f3;
-  --foreground: #15161a;
-  --chrome: #fbfbf9;
+  --background: #f6f7f8;
+  --foreground: #0c0e12;
+  --chrome: #fcfcfd;
   --card: #ffffff;
-  --card-foreground: #15161a;
+  --card-foreground: #0c0e12;
   --popover: #ffffff;
-  --popover-foreground: #15161a;
-  --panel: #f1f1ed;
-  --primary: #5a49ee;
+  --popover-foreground: #0c0e12;
+  --panel: #f1f2f5;
+  --primary: #0c0e12;
   --primary-foreground: #ffffff;
-  --secondary: #ededea;
-  --secondary-foreground: #15161a;
-  --muted: #ededea;
-  --muted-foreground: #5b5e67;
-  --faint: #8a8d96;
-  --accent: #eeebff;
-  --accent-foreground: #4636d4;
+  --secondary: #eceef1;
+  --secondary-foreground: #0c0e12;
+  --muted: #eceef1;
+  --muted-foreground: #525863;
+  --faint: #6a707b;
+  --accent: #e6e8ec;
+  --accent-foreground: #0c0e12;
   --destructive: #d0304b;
-  --border: #e2e2dd;
-  --input: #d4d4ce;
-  --ring: #5a49ee;
-  --row-hover: #f3f3f0;
+  --border: #e3e5e9;
+  --input: #d2d6db;
+  --ring: #525863;
+  --row-hover: #f4f5f7;
   --error: #d0304b;
-  --warn: #b26c12;
-  --ok: #0f8f5a;
-  --grid: #ebebe6;
-  --s1: #5a49ee; --s2: #0c9fc4; --s3: #e0701b; --s4: #d23a87; --s5: #23955a; --s6: #b98f00; --s7: #3f7ad6; --s8: #8b5d3b;
+  --warn: #9a5c08;
+  --ok: #0b7d4d;
+  --grid: #eceef1;
+  --s1: #0c0e12; --s2: #0c9fc4; --s3: #e0701b; --s4: #d23a87; --s5: #23955a; --s6: #b98f00; --s7: #3f7ad6; --s8: #8b5d3b;
   --radius: 0.375rem;
   --sidebar: var(--chrome);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: var(--secondary);
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
@@ -60,29 +59,29 @@
   --popover: #17181e;
   --popover-foreground: #e9e9ee;
   --panel: #101116;
-  --primary: #7262ff;
-  --primary-foreground: #ffffff;
+  --primary: #f1f1f4;
+  --primary-foreground: #0c0d10;
   --secondary: #1b1c23;
   --secondary-foreground: #e9e9ee;
   --muted: #18191f;
   --muted-foreground: #9c9eaa;
-  --faint: #6c6f7b;
-  --accent: #1d1a3a;
-  --accent-foreground: #bdb4ff;
+  --faint: #80848f;
+  --accent: #22242b;
+  --accent-foreground: #f1f1f4;
   --destructive: #ff6b81;
   --border: #23252d;
   --input: #2d2f39;
-  --ring: #7262ff;
+  --ring: #9c9eaa;
   --row-hover: #16171d;
   --error: #ff6b81;
   --warn: #f3b546;
   --ok: #3fd59b;
   --grid: #1c1e25;
-  --s1: #8b7cff; --s2: #22c3ff; --s3: #ff9b4a; --s4: #f472b6; --s5: #4ade80; --s6: #facc15; --s7: #60a5fa; --s8: #c9a27e;
+  --s1: #e9e9ee; --s2: #22c3ff; --s3: #ff9b4a; --s4: #f472b6; --s5: #4ade80; --s6: #facc15; --s7: #60a5fa; --s8: #c9a27e;
   --sidebar: var(--chrome);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: var(--secondary);
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
@@ -255,6 +254,9 @@
 @media (prefers-reduced-motion: reduce) {
   .journey-ring { animation: none; }
 }
+
+/* Links are ink like the text around them, so they carry a line under them. */
+:root:not([data-accent='custom']) :is(a, button).text-primary { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 
 /* An accent chosen in preferences: the main colour, in its light or dark shade. */
 :root[data-accent='custom'] { --primary: var(--accent-light); --ring: var(--accent-light); --sidebar-primary: var(--accent-light); --accent: color-mix(in oklab, var(--accent-light) 11%, #fff); --accent-foreground: color-mix(in oklab, var(--accent-light) 85%, #000); }

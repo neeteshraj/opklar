@@ -1,6 +1,6 @@
 # Examples: a shop in five languages
 
-Each example is one service of a small shop. They call each other over HTTP and are traced with OpenTelemetry, so one request is one trace across languages. Oriel draws the system on its service map, with the gateway, the databases, the Redis cache and the card network outside.
+Each example is one service of a small shop. They call each other over HTTP and are traced with OpenTelemetry, so one request is one trace across languages. Opklar draws the system on its service map, with the gateway, the databases, the Redis cache and the card network outside.
 
 ```
 shopper (Swift) ──> gateway (Node) ──> catalog (Python) ──> Redis, catalog-db
@@ -21,7 +21,7 @@ What you will see: traces through four services, `PaymentDeclined` exceptions fr
 
 ## Run it
 
-Start Oriel first (`make up` in the repository root), then take an ingest key from Settings → API keys:
+Start Opklar first (`make up` in the repository root), then take an ingest key from Settings → API keys:
 
 ```sh
 ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
@@ -33,7 +33,7 @@ Every service reads only the standard variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, 
 
 ## On Kubernetes
 
-`examples/kubernetes/up.sh` starts a three-node cluster (k3s, in Docker) and runs the shop in it with the OpenTelemetry Collector, the way a real cluster would: an agent on every node collecting node, pod and container metrics and tagging the apps' telemetry with their pod, deployment, namespace and node, and one collector for what the API server knows (pod phases, restarts, deployments, node readiness and capacity). Oriel's Infrastructure page then shows the cluster.
+`examples/kubernetes/up.sh` starts a three-node cluster (k3s, in Docker) and runs the shop in it with the OpenTelemetry Collector, the way a real cluster would: an agent on every node collecting node, pod and container metrics and tagging the apps' telemetry with their pod, deployment, namespace and node, and one collector for what the API server knows (pod phases, restarts, deployments, node readiness and capacity). Opklar's Infrastructure page then shows the cluster.
 
 ```sh
 docker compose -f examples/docker-compose.yml build   # the images the cluster runs
@@ -41,11 +41,11 @@ ORIEL_API_KEY=<your ingest key> examples/kubernetes/up.sh
 examples/kubernetes/down.sh                           # removes the cluster
 ```
 
-It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touches your kubectl context. [collector.yaml](kubernetes/collector.yaml) works on any cluster: apply it with your Oriel URL and an ingest key in a Secret named `oriel`.
+It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touches your kubectl context. [collector.yaml](kubernetes/collector.yaml) works on any cluster: apply it with your Opklar URL and an ingest key in a Secret named `oriel`.
 
 ## The event clients
 
-The `oriel` files in each directory are small clients for Oriel's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.
+The `oriel` files in each directory are small clients for Opklar's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.
 
 ## Dashboards
 

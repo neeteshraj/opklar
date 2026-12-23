@@ -114,6 +114,8 @@ function Player({ recording, session, startAt }: { recording: Recording; session
       skipInactive: true,
       mouseTail: false,
       showWarning: false,
+      // The keyboard stays with the viewer. Otherwise a field focused in the recording takes it, and space and the arrows stop working.
+      triggerFocus: false,
       UNSAFE_replayCanvas: false,
       // What was left out of the recording reads as left out, not as an empty box.
       insertStyleRules: ['.oriel-block, .rr-block { background: repeating-linear-gradient(135deg, #8883 0 6px, #8881 6px 12px) !important; }'],
@@ -211,7 +213,7 @@ function Player({ recording, session, startAt }: { recording: Recording; session
             {MASKED_AS[privacy?.masking ?? 'fields']}
           </button>
         </div>
-        <div ref={stage} className="relative h-[52vh] min-h-0 overflow-hidden bg-secondary/40 xl:h-auto xl:flex-1" />
+        <div ref={stage} inert className="relative h-[52vh] min-h-0 overflow-hidden bg-secondary/40 xl:h-auto xl:flex-1" />
         <Timeline crumbs={crumbs} idle={idle} start={start} total={total} time={time} onSeek={seekTo} />
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2">
           <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title="Space" className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -518,7 +520,7 @@ function Details({ session, recording, total }: { session: Session; recording: R
           <h3 className="flex items-center gap-1.5 text-[13px] font-medium">
             <ShieldCheck className="size-4 text-ok" /> What this recording hides
           </h3>
-          <p className="text-[12px] text-muted-foreground">Masking happens in the visitor&apos;s browser, before anything is sent: what is hidden never reached Oriel and cannot be shown. Set it with <Code>data-masking</Code> on the script tag (<Code>strict</Code>, <Code>fields</Code> or <Code>off</Code>). Changes apply to new recordings.</p>
+          <p className="text-[12px] text-muted-foreground">Masking happens in the visitor&apos;s browser, before anything is sent: what is hidden never reached Opklar and cannot be shown. Set it with <Code>data-masking</Code> on the script tag (<Code>strict</Code>, <Code>fields</Code> or <Code>off</Code>). Changes apply to new recordings.</p>
         </div>
         <ul className="grid gap-2.5">
           {hidden.map(([what, on, how]) => (

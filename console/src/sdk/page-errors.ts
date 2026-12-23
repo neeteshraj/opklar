@@ -1,4 +1,4 @@
-// An error the page threw, as sent with the recording: grouped on Oriel's Exceptions page like the backend's.
+// An error the page threw, as sent with the recording: grouped on Opklar's Exceptions page like the backend's.
 import { plainUrl } from './privacy.ts'
 
 export type PageError = { at: number; message: string; type: string; stack: string; page: string }

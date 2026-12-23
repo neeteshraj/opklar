@@ -1,63 +1,57 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
-import { GITHUB } from '@/components/links'
-import * as Shot from '@/components/feature-shots'
-import { Site } from '@/components/site'
+
+import { NAME } from '@/components/brand'
+import { Points } from '@/components/mac'
+import * as Shot from '@/components/shots'
+import { Side } from '@/components/side'
+import { End, Site, Top } from '@/components/site'
 
 export const metadata: Metadata = {
-  title: 'Features · Oriel',
-  description: 'Everything in Oriel, area by area as the console has it: services, traces, logs, metrics, exceptions, profiles and LLM calls; the service map, infrastructure, dependencies and deployments; dashboards, alerts, incidents and on-call, SLOs, uptime and synthetic checks and status pages; product analytics; log pipelines and the event stream.',
+  title: `Features · ${NAME}`,
+  description: `Everything in ${NAME}: traces, logs, metrics, exceptions, profiles, LLM calls, alerts, on-call, uptime, SLOs, session replay, web vitals and funnels.`,
 }
 
-type Feature = { title: string; text: string; points: string[]; shot: React.ReactNode }
-type Area = { name: string; line: string; features: Feature[] }
+type Feature = { title: string; short?: string; icon: string; text: string; points: string[]; Shot: () => React.ReactNode }
 
-const AREAS: Area[] = [
+const AREAS: { name: string; line: string; features: Feature[] }[] = [
   {
     name: 'Observe',
     line: 'What your services are doing, request by request.',
     features: [
       {
-        title: 'Services and APM',
-        text: 'Every service with its rate, errors and latency, measured on the requests it receives, so a slow dependency shows where callers feel it.',
-        points: ['p50, p90, p95 and p99 per service and operation', 'Apdex, with a threshold you set per service', 'Star the key operations to keep them in view', 'Releases compared side by side'],
-        shot: <Shot.ServicesShot />,
+        title: 'Services and APM', short: 'Services', icon: 'squares-four', Shot: Shot.Services,
+        text: 'Every service with its rate, errors and speed, measured on the requests it receives. A slow dependency shows where callers feel it.',
+        points: ['p50, p90, p95 and p99 for each service and operation', 'Apdex, with a threshold you set for each service', 'Star the operations that matter to keep them in view', 'Releases compared side by side'],
       },
       {
-        title: 'Traces',
-        text: 'One request across every service it touched, as a waterfall or a flame graph, with the critical path it waited on.',
-        points: ['Zoom into any span; find spans by name, service or id', 'Time spent per service, and each span’s logs beside it', 'Compare what sets slow or failed requests apart', 'Concurrent calls kept on their own rows'],
-        shot: <Shot.TraceShot />,
+        title: 'Traces', icon: 'tree-structure', Shot: Shot.Trace,
+        text: 'One request through every service it touched, as a waterfall or a flame graph, with the path it waited on.',
+        points: ['Zoom into any span, or find spans by name, service or id', 'Time spent in each service, and the logs of each span', 'What sets slow or failed requests apart from the rest', 'Calls made at the same time kept on their own rows'],
       },
       {
-        title: 'Logs',
-        text: 'Search, filter and tail logs live. Every line carries its trace, one click from the request that wrote it.',
-        points: ['Filter by service, level and any attribute', 'Live tail, as lines land', 'Pipelines shape them before they are stored', 'From Filebeat, Vector, Fluent Bit or OTLP'],
-        shot: <Shot.LogsShot />,
+        title: 'Logs', icon: 'text-align-left', Shot: Shot.Logs,
+        text: 'Search, filter and follow logs live. Every line carries its trace, one click from the request that wrote it.',
+        points: ['Filter by service, level and any attribute', 'Lines that say the same thing folded into one pattern', 'Live tail, as lines land', 'From Filebeat, Logstash, Vector, Fluent Bit or OpenTelemetry'],
       },
       {
-        title: 'Metrics',
-        text: 'Any metric you send, any aggregation, grouped by any attribute, with runtime and connection-pool views that need no setup.',
-        points: ['Gauges, counters and histograms keep their types', 'Group by route, status, pod or anything you tag', 'CPU, memory and pools per service', 'Prometheus remote write, unchanged'],
-        shot: <Shot.MetricsShot />,
+        title: 'Metrics', icon: 'chart-line', Shot: Shot.Metrics,
+        text: 'Any metric you send, any aggregation, grouped by any attribute. Runtimes and connection pools have views that need no setup.',
+        points: ['OpenTelemetry gauges, counters and histograms keep their types', 'Group by route, status, pod or anything you tag', 'CPU, memory and pools of each service', 'Prometheus remote write, unchanged'],
       },
       {
-        title: 'Exceptions',
+        title: 'Exceptions', icon: 'bug', Shot: Shot.Exceptions,
         text: 'Failures grouped by cause, with the service where each one started and the release that brought it back.',
-        points: ['Resolve or ignore; a regression reopens it', 'The service that threw first, not just the one that failed', 'Source maps turn minified frames into your code', 'Errors thrown in the browser too, one group across builds', 'Users affected, first and last seen', 'Replays of the people it happened to, a click away'],
-        shot: <Shot.ExceptionShot />,
+        points: ['Resolve or ignore; one that comes back opens again', 'The service that threw first, not only the one that failed', 'Source maps turn minified frames into your code', 'Errors thrown in the browser too, one group across builds', 'How many people it hit, first and last seen', 'Replays of the people it happened to, one click away'],
       },
       {
-        title: 'Profiles',
-        text: 'Which functions your services spend their CPU and memory on, as flame graphs, from the Pyroscope SDKs or OpenTelemetry profiles, eBPF included.',
-        points: ['CPU time, allocations and memory in use', 'Go, Java, Python, Ruby, .NET, Node.js and Rust', 'Click to zoom, search to find a function', 'One trace’s own profile, from its page'],
-        shot: <Shot.ProfilesShot />,
+        title: 'Profiles', icon: 'fire', Shot: Shot.Profiles,
+        text: 'Which functions use the CPU and memory of your services, as flame graphs, from the Pyroscope SDKs or OpenTelemetry profiles, eBPF included.',
+        points: ['CPU time, allocations and memory in use', 'Go, Java, Python, Ruby, .NET, Node.js and Rust', 'Click to zoom, search to find a function', 'The profile of a single trace, from its page'],
       },
       {
-        title: 'LLM calls',
-        text: 'Every model call your services make, read from the OpenTelemetry GenAI conventions: tokens, latency, failures and cost.',
+        title: 'LLM calls', icon: 'sparkle', Shot: Shot.Llm,
+        text: 'Every call your services make to a language model, read from the OpenTelemetry GenAI conventions: tokens, time and failures. Cost too, when your instrumentation reports it, as OpenLIT and OpenLLMetry do.',
         points: ['Tokens by model or by kind, with prompt caching', 'Failures by type, and the model they hit', 'Compared with the period before', 'Each call linked to its trace'],
-        shot: <Shot.LlmShot />,
       },
     ],
   },
@@ -66,28 +60,24 @@ const AREAS: Area[] = [
     line: 'How the pieces fit, and what they run on.',
     features: [
       {
-        title: 'Service map',
-        text: 'What calls what, drawn from the spans themselves: services, gateways, databases, caches, queues and outside APIs.',
-        points: ['Highlight by kind, health or protocol', 'gRPC, Kafka, SQL and HTTP edges, each labelled', 'Rates, errors and latency on every edge', 'Nothing to configure'],
-        shot: <Shot.MapShot />,
+        title: 'Service map', icon: 'graph', Shot: Shot.Map,
+        text: 'What calls what, drawn from the traces themselves: services, gateways, databases, caches, queues and outside APIs.',
+        points: ['Highlight by kind, health or protocol', 'gRPC, Kafka, SQL and HTTP calls, each labelled', 'Rate, errors and latency of every call', 'Nothing to configure'],
       },
       {
-        title: 'Kubernetes and hosts',
-        text: 'Nodes, pods and hosts with CPU, memory, disk and network, linked to the services that run on them.',
-        points: ['Pods by node, with phase and restarts', 'Hosts from the Collector’s host metrics', 'From a service to the pods behind it', 'Cluster events alongside'],
-        shot: <Shot.InfraShot />,
+        title: 'Kubernetes and hosts', short: 'Kubernetes', icon: 'cube', Shot: Shot.Kubernetes,
+        text: 'Nodes, pods and hosts with their CPU, memory, disk and network, linked to the services that run on them.',
+        points: ['Pods by node, with phase and restarts', 'Hosts, from the host metrics of the Collector', 'From a service to the pods behind it', 'Cluster events alongside'],
       },
       {
-        title: 'Datastores and external calls',
-        text: 'Every database query and outgoing call, by system, operation and table, including third-party APIs that send no spans of their own.',
-        points: ['Postgres, MySQL, MongoDB, Redis, ClickHouse and more', 'Kafka and other brokers, by topic', 'Outside APIs by endpoint', 'p50, p95, p99 and error rates'],
-        shot: <Shot.DepsShot />,
+        title: 'Datastores and external calls', short: 'Datastores', icon: 'database', Shot: Shot.Datastores,
+        text: 'Every database query and outgoing call, by system, operation and table, including outside APIs that send no traces of their own.',
+        points: ['Postgres, MySQL, MongoDB, Redis, ClickHouse and more', 'Kafka and other brokers, by topic', 'Outside APIs, by endpoint', 'p50, p95, p99 and error rates'],
       },
       {
-        title: 'Deployments',
-        text: 'Every deploy judged on its first half hour against the half hour before, so a release that made things worse is named before anyone has to guess.',
-        points: ['Worse, better or no change, by errors and p95', 'Found on their own from the version services report, or sent from CI', 'Markers on charts at each deploy', 'Alerts when a deploy makes things worse'],
-        shot: <Shot.DeploysShot />,
+        title: 'Deployments', icon: 'rocket-launch', Shot: Shot.Deployments,
+        text: 'Every deployment judged on its first half hour against the half hour before. A release that made things worse is named before anyone has to guess.',
+        points: ['Worse, better or the same, by errors and p95', 'Found from the version your services report, or sent from CI', 'Marked on the charts, at the minute it went out', 'An alert when a deployment makes things worse'],
       },
     ],
   },
@@ -96,40 +86,29 @@ const AREAS: Area[] = [
     line: 'Know before your users tell you.',
     features: [
       {
-        title: 'Dashboards',
+        title: 'Dashboards', icon: 'gauge', Shot: Shot.Dashboards,
         text: 'Line, bar, stat, pie, top-list and table panels over metrics, traces, logs and exceptions, with variables that filter every panel at once.',
-        points: ['Panels on any source: uptime checks, rage clicks and error-free visits included', 'Eight presets to start from', 'A project’s whole setup as one JSON file, for a repository and CI, with a dry run first', 'Variables for environment, service, namespace', 'Live mode, refreshing on its own', 'JSON import and export'],
-        shot: <Shot.DashboardShot />,
+        points: ['Panels on uptime checks, rage clicks and error-free visits too', 'Eight presets to start from', 'Variables for environment, service and namespace', 'Live mode, refreshing on its own', 'The whole setup of a project as one JSON file, for a repository and CI', 'A dry run that says what the file would change'],
       },
       {
-        title: 'Alerts',
+        title: 'Alerts', icon: 'bell', Shot: Shot.Alerts,
         text: 'Rules on metrics, traces, logs and exceptions, sent where your team already looks.',
-        points: ['Thresholds and anomalies', 'New exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram', 'Rules on uptime results too: slow checks, failure rates, browser vitals', 'Rules on rage clicks, dead clicks and the share of visits free of errors, with a replay to watch in the notification', 'Replay a rule on past data before you save it', 'Silences planned ahead for a migration or a deploy, or every week', 'Rules exported and imported as JSON', 'Who changed a rule, check or dashboard, and what, field by field; any version restored', 'Noisy rules found (flapping, always firing, ignored) and fixed in one step'],
-        shot: <Shot.AlertsShot />,
+        points: ['Thresholds, anomalies, new exceptions and regressions', 'Email, Slack, PagerDuty, Opsgenie, Teams, Discord, Telegram and webhooks', 'Rules on uptime too: slow checks, failure rates, browser vitals', 'Rules on rage clicks, dead clicks and visits free of errors, with a replay in the message', 'Try a rule on past data before you save it', 'Silences planned ahead, once or every week', 'Every change kept, field by field, and any version restored', 'Noisy rules found, and fixed in one step'],
       },
       {
-        title: 'Incidents and on-call',
-        text: 'Rotations say who answers; routes bring each alert to them by severity and service, and escalate when nobody says they are on it. Every firing, and every uptime outage, becomes an incident with its timeline and review.',
-        points: ['Daily or weekly rotations, escalation to the next person, covers for a swap or a day off, and shifts in your own calendar', 'A timeline of alerts, acknowledgements, deploys and new exceptions', 'Reviews drafted from the timeline, action items tracked', 'Replays of the people it touched, picked by what the rule watches', 'A weekly reliability report by email'],
-        shot: <Shot.IncidentShot />,
+        title: 'Incidents and on-call', short: 'On-call', icon: 'siren', Shot: Shot.Incidents,
+        text: 'Rotations say who answers. Routes bring each alert to them by severity and service, and go on to the next person when nobody says they are on it.',
+        points: ['Daily or weekly rotations, covers for a day off, and shifts in your own calendar', 'Every firing and every outage becomes an incident', 'A timeline of alerts, acknowledgements, deployments and new exceptions', 'Reviews drafted from the timeline, action items tracked', 'Replays of the people it touched', 'A weekly reliability report by email'],
       },
       {
-        title: 'Uptime and synthetics',
+        title: 'Uptime and synthetics', short: 'Uptime', icon: 'heartbeat', Shot: Shot.Uptime,
         text: 'Check your sites, APIs, ports and jobs from your server and from places you choose, and publish their state on status pages.',
-        points: [
-          'HTTP with TLS certificate warnings, multi-step API checks, TCP ports and DNS records',
-          'Browser checks in a real Chrome: journeys you write or record by clicking, with web vitals and a screenshot when they fail',
-          'Heartbeats from cron jobs and backups: late, failed, and how long runs take',
-          'Probe agents in other regions; secrets kept encrypted; tags to filter and pause together; export and import as JSON',
-          'Public status pages, on your own domain too, with incidents, maintenance and email subscribers',
-        ],
-        shot: <Shot.UptimeShot />,
+        points: ['HTTP with certificate warnings, API checks in several steps, TCP ports and DNS records', 'Journeys in a real Chrome, written or recorded by clicking, with a screenshot when they fail', 'Heartbeats from cron jobs and backups: late, failed, and how long they take', 'Status pages on your own domain, with incidents, maintenance and email subscribers', 'Probe agents in other regions, and secrets kept encrypted', 'Tags to filter and pause together, import and export as JSON'],
       },
       {
-        title: 'SLOs',
+        title: 'SLOs', icon: 'target', Shot: Shot.Slos,
         text: 'Promise that requests succeed, finish in time, or that an uptime check passes, over 1 to 30 days, and see how much room is left.',
-        points: ['Availability, latency or uptime-check objectives', 'Error budget left, in time and requests', 'Burn rate over the last hour and six', 'Flagged when it burns fast'],
-        shot: <Shot.SloShot />,
+        points: ['Availability, latency or uptime checks', 'Error budget left, in time and in requests', 'Burn rate over the last hour and the last six', 'Flagged when it burns fast'],
       },
     ],
   },
@@ -138,100 +117,70 @@ const AREAS: Area[] = [
     line: 'What people did, next to what the system did.',
     features: [
       {
-        title: 'Events, funnels and retention',
-        text: 'Count or measure any event and split it by any property. Funnels show where people drop; retention shows who comes back.',
+        title: 'Events, funnels and retention', short: 'Funnels', icon: 'funnel', Shot: Shot.Funnel,
+        text: 'Count or measure any event and split it by any property. Funnels show where people drop out, retention shows who comes back.',
         points: ['A small HTTP API for any client', 'Anonymous visits joined to signed-in users', 'Drop-off at each step', 'Cohorts, week by week'],
-        shot: <Shot.ProductShot2 />,
       },
       {
-        title: 'Session replay',
-        text: 'Watch what someone saw and did in your web app, with every request they made beside it, each one a click away from its backend trace.',
-        points: ['Masking in the browser, before anything is sent: strict, form fields only, or off', 'Breadcrumbs, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Each request carries the trace the backend continues', 'Rage clicks and dead clicks found for you, by element, with alerts and panels on them', 'Clicks in anger and page errors on each person’s timeline, a click from the replay', 'Error-free visits and people for each release, against the one before, and an alert when a release breaks'],
-        shot: <Shot.ReplayShot />,
+        title: 'Session replay', icon: 'monitor-play', Shot: Shot.Replay,
+        text: 'Watch what someone saw and did in your web app, with every request they made beside it, each one a click away from its trace.',
+        points: ['Masked in the browser before anything is sent: strict, form fields only, or off', 'Steps, console, network and errors that follow the playback', 'One person to a recording: signing out begins another', 'Every request carries the trace your backend continues', 'Rage clicks and dead clicks found for you, by element', 'Rage clicks and page errors on the timeline of each person', 'Error-free visits and people for each release, against the one before', 'An alert when the share of error-free visits falls'],
       },
       {
-        title: 'Web vitals',
-        text: 'How fast each page loads, answers and settles for the people who use it: Core Web Vitals from real visits, page by page.',
-        points: ['LCP, INP, CLS, FCP and TTFB at the 75th percentile', "Judged by Google's own thresholds", 'Per page, with ids folded: /orders/:id', 'Mobile, tablet and desktop apart', 'Browser checks’ own measurements beside real visits'],
-        shot: <Shot.VitalsShot />,
+        title: 'Web vitals', icon: 'timer', Shot: Shot.Vitals,
+        text: 'How fast each page loads, answers and settles for the people who use it, measured on real visits, page by page.',
+        points: ['LCP, INP, CLS, FCP and TTFB at the 75th percentile, judged by Google’s own thresholds', 'By page, with ids folded into one: /orders/:id', 'Mobile, tablet and desktop apart', 'What browser checks measure, beside real visits'],
       },
     ],
   },
   {
     name: 'Pipeline',
-    line: 'What arrives, how it is shaped, and nothing lost.',
+    line: 'What arrives, how it is shaped, and what could not be stored.',
     features: [
       {
-        title: 'Log pipelines',
+        title: 'Log pipelines', icon: 'flow-arrow', Shot: Shot.Pipelines,
         text: 'Rules that run on logs before they are stored: parse, extract, rename, mask or drop, with a preview on your own recent logs.',
         points: ['Parse JSON or a pattern into attributes', 'Take level, message or service from a field', 'Mask emails, tokens and card numbers', 'Drop the noise before it costs space'],
-        shot: <Shot.PipelineShot />,
       },
       {
-        title: 'Event stream and dead letters',
-        text: 'Watch events arrive as they are ingested. Anything that cannot be stored is kept with its reason, never dropped in silence.',
-        points: ['Live view of what each project receives', 'Every batch written to all replicas before it is acknowledged', 'Dead letters with the reason they failed', 'Usage per project'],
-        shot: <Shot.StreamShot />,
+        title: 'Event stream and dead letters', short: 'Event stream', icon: 'broadcast', Shot: Shot.Stream,
+        text: 'Watch events arrive. Anything that cannot be stored is kept with its reason, never dropped in silence.',
+        points: ['Live view of what each project receives', 'Every batch written to all replicas before it is accepted', 'Dead letters, with the reason they failed', 'Usage of each project'],
       },
     ],
   },
 ]
 
-export default function Features() {
-  let n = 0
-  return (
-    <Site>
-      <section className="block page-top">
-        <div className="wrap">
-          <div className="page-head reveal">
-            <h1>Everything your system says, in one place.</h1>
-            <p>Five areas, as the console has them. Each view is joined to the others by trace, service and release, so one question leads straight to the next answer.</p>
-          </div>
-          <ol className="areas reveal">
-            {AREAS.map((a, i) => (
-              <li key={a.name}>
-                <b>{a.name}</b>
-                <span>{a.features.map((f) => f.title).join(' · ')}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
+const id = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
-      {AREAS.map((a, i) => (
-        <section key={a.name} className="block area">
-          <div className="wrap">
-            <div className="area-head reveal">
+export default function Features() {
+  return (
+    <Site list>
+      <Top title="Everything in one place.">
+        Every view leads to the next one by trace, service and release, so one question takes you straight to its answer.
+      </Top>
+      <div className="wrap beside">
+        <Side label="Features" groups={AREAS.map((a) => ({ name: a.name, items: a.features.map((f) => ({ href: `#${id(f.title)}`, title: f.short ?? f.title, icon: f.icon })) }))} />
+        <div id="content">
+          {AREAS.map((a) => (
+            <section key={a.name} className="area">
               <h2>{a.name}</h2>
               <p>{a.line}</p>
-            </div>
-            {a.features.map((f) => {
-              n += 1
-              return (
-                <article key={f.title} id={f.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')} className={`ft reveal${n % 2 === 0 ? ' flip' : ''}`}>
-                  <div className="ft-text">
-                    <h3>{f.title}</h3>
-                    <p>{f.text}</p>
-                    <ul>{f.points.map((p) => <li key={p}>{p}</li>)}</ul>
+              {a.features.map((f) => (
+                <article key={f.title} id={id(f.title)} className="feature">
+                  <h3>{f.title}</h3>
+                  <p>{f.text}</p>
+                  <div>
+                    <f.Shot />
+                    <Points of={f.points} />
                   </div>
-                  <div className="ft-shot">{f.shot}</div>
                 </article>
-              )
-            })}
-          </div>
-        </section>
-      ))}
-
-      <section className="closing">
-        <div className="wrap">
-          <h2 className="reveal">All of it, on your servers.</h2>
-          <p className="reveal">Every feature here is in the MIT-licensed repository. Nothing is held back for a paid edition, because there is none.</p>
-          <div className="ctas reveal">
-            <Link className="btn primary" href="/self-host">Self-host Oriel</Link>
-            <a className="btn" href={GITHUB} rel="noopener">Read the source</a>
-          </div>
+              ))}
+            </section>
+          ))}
         </div>
-      </section>
+      </div>
+      <End>See it with your own data.</End>
     </Site>
   )
 }

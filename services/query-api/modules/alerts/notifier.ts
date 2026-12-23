@@ -27,7 +27,7 @@ export function emailBody(headline: string, state: Pick<State, 'state' | 'messag
 <p style="margin:0 0 4px;font-weight:600;color:${color}">${esc(headline)}</p>
 <p style="margin:0 0 12px">${esc(state.message)}</p>
 ${rows.length ? `<table style="border-collapse:collapse;font:13px ui-monospace,Menlo,monospace">${rows.map(([l, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#5b5f6b">${esc(l!)}</td><td style="padding:2px 0">${esc(v!)}</td></tr>`).join('')}</table>` : ''}
-<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Oriel</a>` : ''}${replay ? ` · <a href="${esc(replay)}" style="color:#4e74f8">Watch a replay</a>` : ''}</p>
+<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Opklar</a>` : ''}${replay ? ` · <a href="${esc(replay)}" style="color:#4e74f8">Watch a replay</a>` : ''}</p>
 </div>`
   return { text, html }
 }
@@ -40,7 +40,7 @@ export class Notifier {
 
   constructor(config: NotifierConfig) {
     this.mailer = config.smtpUrl ? createTransport({ url: config.smtpUrl, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10_000 }) : null
-    this.from = config.emailFrom || 'Oriel alerts <alerts@oriel.localhost>'
+    this.from = config.emailFrom || 'Opklar alerts <alerts@oriel.localhost>'
     this.publicUrl = config.publicUrl || undefined
   }
 

@@ -4,7 +4,7 @@
 //   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8080
 //   OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<your ingest key>
 //   OTEL_SERVICE_NAME=node-shop
-// Nothing here is specific to Oriel: point the same variables at any OTLP backend.
+// Nothing here is specific to Opklar: point the same variables at any OTLP backend.
 import { register } from 'node:module'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto'

@@ -24,7 +24,7 @@ const JSON_TYPE = { 'content-type': 'application/json' }
 const COLOUR = { firing: 0xe5484d, resolved: 0x30a46c, test: 0x7262ff }
 
 export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): Outgoing {
-  const links = [...(m.link ? [{ text: 'Open in Oriel', url: m.link }] : []), ...(m.replay ? [{ text: 'Watch a replay', url: m.replay }] : [])]
+  const links = [...(m.link ? [{ text: 'Open in Opklar', url: m.link }] : []), ...(m.replay ? [{ text: 'Watch a replay', url: m.replay }] : [])]
   switch (ch.type) {
     case 'webhook':
       return {
@@ -34,7 +34,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
       }
     case 'slack': {
       const icon = m.kind === 'test' ? ':test_tube:' : m.kind === 'firing' ? ':red_circle:' : ':large_green_circle:'
-      return { url: ch.url, headers: JSON_TYPE, body: { text: `${icon} *${m.headline}*\n${m.message}${m.link ? `\n<${m.link}|Open in Oriel>` : ''}${m.replay ? `\n<${m.replay}|Watch a replay>` : ''}` } }
+      return { url: ch.url, headers: JSON_TYPE, body: { text: `${icon} *${m.headline}*\n${m.message}${m.link ? `\n<${m.link}|Open in Opklar>` : ''}${m.replay ? `\n<${m.replay}|Watch a replay>` : ''}` } }
     }
     case 'pagerduty': {
       const url = `https://events.${ch.region === 'eu' ? 'eu.' : ''}pagerduty.com/v2/enqueue`
@@ -55,7 +55,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
             custom_details: { message: m.message, value: m.value, breaches: m.breaches.slice(0, 20) },
           },
           ...(links.length ? { links: links.map((l) => ({ href: l.url, text: l.text })) } : {}),
-          client: 'Oriel',
+          client: 'Opklar',
           ...(m.link ? { client_url: m.link } : {}),
         },
       }
@@ -64,7 +64,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
       const api = `https://api.${ch.region === 'eu' ? 'eu.' : ''}opsgenie.com/v2/alerts`
       const headers = { ...JSON_TYPE, authorization: `GenieKey ${ch.api_key}` }
       const alias = incidentKey(m)
-      if (m.kind === 'resolved') return { url: `${api}/${encodeURIComponent(alias)}/close?identifierType=alias`, headers, body: { source: 'Oriel', note: m.message.slice(0, 25000) } }
+      if (m.kind === 'resolved') return { url: `${api}/${encodeURIComponent(alias)}/close?identifierType=alias`, headers, body: { source: 'Opklar', note: m.message.slice(0, 25000) } }
       const priority = m.kind === 'test' ? 'P5' : { critical: 'P1', warning: 'P3', info: 'P5' }[m.rule.severity ?? 'warning']
       return {
         url: api,
@@ -72,9 +72,9 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
         body: {
           message: m.headline.slice(0, 130),
           alias,
-          description: `${m.message}${m.link ? `\n\nOpen in Oriel: ${m.link}` : ''}${m.replay ? `\nWatch a replay: ${m.replay}` : ''}`.slice(0, 15000),
+          description: `${m.message}${m.link ? `\n\nOpen in Opklar: ${m.link}` : ''}${m.replay ? `\nWatch a replay: ${m.replay}` : ''}`.slice(0, 15000),
           priority,
-          source: 'Oriel',
+          source: 'Opklar',
           tags: ['oriel', ...(m.rule.severity ? [m.rule.severity] : [])],
           details: { rule: m.rule.name, ...(m.value !== null ? { value: String(m.value) } : {}), ...(m.link ? { link: m.link } : {}) },
         },
@@ -108,7 +108,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
         url: ch.url,
         headers: JSON_TYPE,
         body: {
-          username: 'Oriel',
+          username: 'Opklar',
           // Plain text only: no one gets pinged by a metric label that happens to say @everyone.
           allowed_mentions: { parse: [] },
           embeds: [{ title: m.headline.slice(0, 256), description: `${m.message.slice(0, 3000)}${m.replay ? `\n[Watch a replay](${m.replay})` : ''}`, color: COLOUR[m.kind], timestamp: m.at, ...(m.link ? { url: m.link } : {}) }],

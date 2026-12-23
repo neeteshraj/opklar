@@ -1,4 +1,4 @@
-// A small client for Oriel's product event API. Uses only web standard APIs: works in Node 20+,
+// A small client for Opklar's product event API. Uses only web standard APIs: works in Node 20+,
 // Next.js edge, Deno, Bun and browsers.
 
 export type Event = {

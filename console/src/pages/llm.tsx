@@ -307,12 +307,12 @@ function Instrument() {
   return (
     <Panel bodyClassName="grid gap-4 p-6">
       <Empty icon={<Bot className="size-5" />} title="No language-model calls in this range">
-        Oriel reads the OpenTelemetry GenAI conventions from spans: the model, the tokens in and out, how long it took and whether it failed. Any instrumentation that follows them shows up here, with the trace each call belongs to.
+        Opklar reads the OpenTelemetry GenAI conventions from spans: the model, the tokens in and out, how long it took and whether it failed. Any instrumentation that follows them shows up here, with the trace each call belongs to.
       </Empty>
       <div className="mx-auto grid w-full max-w-2xl gap-3">
         <p className="text-[12.5px] text-muted-foreground">Python, with OpenAI: the official instrumentation, then the same exporter variables as any service (Settings, Connect data).</p>
         <CodeBlock code={'pip install opentelemetry-instrumentation-openai-v2\nopentelemetry-instrument python app.py'} />
-        <p className="text-[12.5px] text-muted-foreground">OpenLIT and OpenLLMetry instrument Anthropic, OpenAI, Bedrock, LangChain, LlamaIndex and vector databases the same way, and report cost (gen_ai.usage.cost), which Oriel shows as reported.</p>
+        <p className="text-[12.5px] text-muted-foreground">OpenLIT and OpenLLMetry instrument Anthropic, OpenAI, Bedrock, LangChain, LlamaIndex and vector databases the same way, and report cost (gen_ai.usage.cost), which Opklar shows as reported.</p>
       </div>
     </Panel>
   )

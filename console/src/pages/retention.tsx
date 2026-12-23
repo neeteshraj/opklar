@@ -71,7 +71,7 @@ export function RetentionPage() {
                         if (r === null) return <td key={k} />
                         const share = c.people ? r / c.people : 0
                         return (
-                          <td key={k} title={`${fmt(r)} of ${fmt(c.people)}`} className="num h-7 min-w-12 rounded-[3px] text-center" style={{ background: `color-mix(in oklab, var(--primary) ${Math.round(6 + Math.min(1, share) ** 0.6 * 70)}%, transparent)` }}>
+                          <td key={k} title={`${fmt(r)} of ${fmt(c.people)}`} className="num h-7 min-w-12 rounded-[3px] text-center" style={{ background: `color-mix(in oklab, var(--ok) ${Math.round(6 + Math.min(1, share) ** 0.6 * 54)}%, transparent)` }}>
                             {percent(share)}
                           </td>
                         )

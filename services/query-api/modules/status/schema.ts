@@ -13,7 +13,7 @@ export const pageSchema = z.object({
     .max(30),
   /**
    * A host name of your own that serves this page at its root (status.example.com), once its DNS points at
-   * Oriel; HTTPS for it is your proxy's. Empty: only /status/<slug>.
+   * Opklar; HTTPS for it is your proxy's. Empty: only /status/<slug>.
    */
   domain: z
     .string()

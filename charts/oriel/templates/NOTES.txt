@@ -1,4 +1,4 @@
-Oriel is starting. Each pod first runs setup (topics, schema, API keys).
+Opklar is starting. Each pod first runs setup (topics, schema, API keys).
 
 Ingestion (REST, OTLP/HTTP at /v1/logs): http://{{ include "oriel.fullname" . }}-ingestion-api:{{ .Values.ingestionApi.service.httpPort }}
 Ingestion (gRPC, OTLP/gRPC):            {{ include "oriel.fullname" . }}-ingestion-api:{{ .Values.ingestionApi.service.grpcPort }}

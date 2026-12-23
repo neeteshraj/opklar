@@ -1,4 +1,4 @@
-# The example shop: five services in five languages, traced with OpenTelemetry, sending to an Oriel
+# The example shop: five services in five languages, traced with OpenTelemetry, sending to an Opklar
 # started with `make up` from the repository root.
 #
 #   ORIEL_API_KEY=<an ingest key from Settings> docker compose -f examples/docker-compose.yml up -d --build
@@ -7,7 +7,7 @@
 #                                     -> orders (.NET) -> catalog (Python)
 #                                                      -> payments (Java)
 #
-# Every service reads the same standard OpenTelemetry variables; nothing in them is specific to Oriel.
+# Every service reads the same standard OpenTelemetry variables; nothing in them is specific to Opklar.
 name: oriel-examples
 
 x-telemetry: &telemetry
@@ -74,7 +74,7 @@ services:
     depends_on: [gateway, catalog, orders, payments]
     restart: unless-stopped
 
-# Oriel's own network, so the services reach ingestion-api by name.
+# Opklar's own network, so the services reach ingestion-api by name.
 networks:
   default:
     name: oriel_default

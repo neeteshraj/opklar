@@ -54,7 +54,7 @@ export function calendar(saved: Schedule, who?: string, now = Date.now()) {
   // Schedules saved before covers existed have none.
   const s = { ...saved, overrides: saved.overrides ?? [] }
   const mine = who?.toLowerCase()
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Oriel//On-call//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${plain(`On call: ${s.name}`)}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Opklar//On-call//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${plain(`On call: ${s.name}`)}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
   for (const x of shifts(s, now - BACK, now + AHEAD)) {
     if (mine && x.who.toLowerCase() !== mine) continue
     lines.push(

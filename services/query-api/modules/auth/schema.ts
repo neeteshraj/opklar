@@ -12,7 +12,7 @@ export type AuthConfig = {
   grpcUrl: string
   /** Origins allowed to make cookie-authenticated changes, besides this server's own. */
   trustedOrigins: string[]
-  /** The project Oriel's own telemetry goes to, and who sees it: the first account, or every account. */
+  /** The project Opklar's own telemetry goes to, and who sees it: the first account, or every account. */
   selfProject?: { id: string; access: 'first' | 'all' }
   /** Per client address: sign-ups an hour, sign-in attempts a minute. */
   limits: { signupsPerHour: number; signinsPerMinute: number }
@@ -116,7 +116,7 @@ export const projectBody = z.strictObject({ name })
 /** A person. `avatar` is the version of their picture, when they have one: it changes with each upload. */
 /** deactivated: by the identity provider, through SCIM; shown in member lists. */
 export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean; deactivated?: boolean }
-/** kind self: Oriel's own telemetry, shared with the accounts the server chooses. */
+/** kind self: Opklar's own telemetry, shared with the accounts the server chooses. */
 export type Project = { id: string; name: string; created_at: string; kind?: 'self'; role?: Role; scopes?: Scope[] }
 /** An invitation to join a project, for one email address. */
 export type Invite = { project: string; email: string; invited_by: string; created_at: string; role?: Role }

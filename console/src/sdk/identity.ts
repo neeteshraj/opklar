@@ -1,5 +1,5 @@
 // Who a page's recording is about: the signed-in person, and an anonymous id for the browser. The anonymous id
-// belongs to one person at most: Oriel links it to whoever signs in, so when they leave, a new one begins.
+// belongs to one person at most: Opklar links it to whoever signs in, so when they leave, a new one begins.
 const DEVICE = 'oriel.anonymous_id'
 const USER = 'oriel.replay.user'
 const TAB = 'oriel.replay.anonymous'

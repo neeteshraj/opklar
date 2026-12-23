@@ -114,7 +114,7 @@ export class TraceService extends BaseService<TraceRepository> {
   async service(project: string, service: string, w: Window) {
     const step = stepFor(w)
     const settings = await this.settings(project, service)
-    const [{ series, operations, spoke, entry }, scores] = await Promise.all([
+    const [{ series, operations, spoke, entry, q }, scores] = await Promise.all([
       this.repo.service(project, service, w, step),
       // Entry spans first; a service without any is re-read on all its spans below.
       this.repo.apdexForService(project, service, w, step, settings.apdex_ms, true),
@@ -131,6 +131,9 @@ export class TraceService extends BaseService<TraceRepository> {
       interval_seconds: step,
       apdex: apdex(total),
       apdex_threshold_ms: settings.apdex_ms,
+      p50_ms: ms(q[0]),
+      p95_ms: ms(q[2]),
+      p99_ms: ms(q[3]),
       key_operations: settings.key_operations,
       series: series.map((r) => ({
         time: r.time,

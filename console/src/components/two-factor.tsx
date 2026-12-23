@@ -28,7 +28,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
   return (
     <div className="grid gap-3">
       <p className="text-[12.5px]">
-        <strong>Save these recovery codes now.</strong> <span className="text-muted-foreground">Each signs you in once if you lose your phone. They are not shown again; Oriel keeps only their hashes.</span>
+        <strong>Save these recovery codes now.</strong> <span className="text-muted-foreground">Each signs you in once if you lose your phone. They are not shown again; Opklar keeps only their hashes.</span>
       </p>
       <ol className="num grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg border bg-background px-4 py-3 text-[13px] sm:grid-cols-5">
         {codes.map((c) => (
@@ -42,7 +42,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
           variant="outline"
           className="h-8"
           onClick={() => {
-            const url = URL.createObjectURL(new Blob([`Oriel recovery codes for ${location.host}\n\n${text}\n`], { type: 'text/plain' }))
+            const url = URL.createObjectURL(new Blob([`Opklar recovery codes for ${location.host}\n\n${text}\n`], { type: 'text/plain' }))
             Object.assign(document.createElement('a'), { href: url, download: `oriel-recovery-codes-${location.hostname}.txt` }).click()
             URL.revokeObjectURL(url)
           }}

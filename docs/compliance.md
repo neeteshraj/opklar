@@ -1,13 +1,13 @@
-# HIPAA and SOC 2 with Oriel
+# HIPAA and SOC 2 with Opklar
 
-Oriel is open-source software that you run on your own infrastructure. This guide is for the people who
+Opklar is open-source software that you run on your own infrastructure. This guide is for the people who
 answer for that infrastructure: security engineers, compliance leads and auditors. It explains which
-controls Oriel gives you, how they map to the HIPAA Security Rule and the SOC 2 Trust Services Criteria,
+controls Opklar gives you, how they map to the HIPAA Security Rule and the SOC 2 Trust Services Criteria,
 and what remains yours to do.
 
-**Oriel is not "HIPAA compliant" or "SOC 2 certified", and no software can be.** HIPAA compliance belongs
+**Opklar is not "HIPAA compliant" or "SOC 2 certified", and no software can be.** HIPAA compliance belongs
 to a covered entity or business associate and the way it runs its systems. A SOC 2 report is an auditor's
-opinion about an organisation's controls over a period of time. Oriel is built to help you meet both: the
+opinion about an organisation's controls over a period of time. Opklar is built to help you meet both: the
 controls an auditor will ask about are in the product, and this guide shows where to find them and how to
 turn them on.
 
@@ -21,12 +21,12 @@ turn them on.
 
 ## Who is responsible for what
 
-Oriel's maintainers never receive, store or process your data. There is no hosted Oriel and no telemetry
+Opklar's maintainers never receive, store or process your data. There is no hosted Opklar and no telemetry
 sent to the project, so the project is not a business associate and has no business associate agreement
-(BAA) to sign. Where a BAA is needed, it is with whoever hosts the machines Oriel runs on, such as your
+(BAA) to sign. Where a BAA is needed, it is with whoever hosts the machines Opklar runs on, such as your
 cloud provider.
 
-| Area | Oriel provides | You provide |
+| Area | Opklar provides | You provide |
 | --- | --- | --- |
 | Identity and access | Accounts, single sign-on, roles and permissions, API keys, two-factor sign-in, session limits | Deciding who gets access, and reviewing it |
 | Audit | A record of every change, sign-in and refusal, and optionally every read | Reviewing it, and keeping it as long as your policy requires |
@@ -75,7 +75,7 @@ Do these before any regulated data arrives:
    Keep admins few. Use separate projects to keep data apart.
 9. **Back up ClickHouse and Redis**, encrypt the backups, and test a restore (see
    [Availability](#availability-and-backups)).
-10. **Keep the audit trail beyond Oriel.** Export it regularly, or ship it to a store that people with
+10. **Keep the audit trail beyond Opklar.** Export it regularly, or ship it to a store that people with
    ClickHouse access cannot change (see [Known limits](#known-limits)).
 
 ## HIPAA Security Rule: technical safeguards
@@ -87,15 +87,15 @@ or its alternative documented.
 | Standard | Specification | How it is met |
 | --- | --- | --- |
 | §164.312(a)(1) Access control | Unique user identification (required) | Every person has their own account, identified by a unique email address. API keys are per project, named, and listed with who created them. |
-| | Emergency access procedure (required) | Your procedure. Oriel supplies the means: the server owner and project admins always keep full access, and a password reset by email works when SMTP is configured. |
+| | Emergency access procedure (required) | Your procedure. Opklar supplies the means: the server owner and project admins always keep full access, and a password reset by email works when SMTP is configured. |
 | | Automatic logoff (addressable) | Settings → Security: sign-out after a period unused (from 15 minutes) and a maximum session lifetime (up to 7 days). |
 | | Encryption and decryption (addressable) | Encrypted volumes or ClickHouse encrypted disks, which you provide (step 3 above). |
-| §164.312(b) Audit controls | (required) | The audit trail records every change, sign-in, failed sign-in and refused request, and optionally every read. Entries cannot be changed or deleted through Oriel. |
-| §164.312(c)(1) Integrity | Mechanism to authenticate ePHI (addressable) | Telemetry cannot be edited through Oriel, only erased under the `people:erase` permission, and each erasure is audited. TLS protects data in transit; ClickHouse checksums every data part on disk. |
+| §164.312(b) Audit controls | (required) | The audit trail records every change, sign-in, failed sign-in and refused request, and optionally every read. Entries cannot be changed or deleted through Opklar. |
+| §164.312(c)(1) Integrity | Mechanism to authenticate ePHI (addressable) | Telemetry cannot be edited through Opklar, only erased under the `people:erase` permission, and each erasure is audited. TLS protects data in transit; ClickHouse checksums every data part on disk. |
 | §164.312(d) Person or entity authentication | (required) | Single sign-on through your identity provider, or passwords of at least 12 characters hashed with scrypt. Two-factor sign-in with an authenticator app, which the server can require. Lockouts after repeated failures. API keys are stored only as hashes. |
 | §164.312(e)(1) Transmission security | Integrity controls; encryption (addressable) | HTTPS to the console and API, with HSTS. TLS to ClickHouse, Redis, Kafka and SMTP (step 2 above). |
 
-Related rules that Oriel helps with:
+Related rules that Opklar helps with:
 
 - **Minimum necessary (§164.502(b)):** roles limit who may change what, projects separate data, log
   pipelines mask or drop fields before storage, and retention limits how long anything is kept.
@@ -105,24 +105,24 @@ Related rules that Oriel helps with:
   trail, which the server owner can read.
 
 The administrative (§164.308) and physical (§164.310) safeguards are about your organisation and your
-facilities: risk analysis, workforce training, contingency planning, facility access. Oriel cannot meet them
+facilities: risk analysis, workforce training, contingency planning, facility access. Opklar cannot meet them
 for you.
 
 ## SOC 2 Trust Services Criteria
 
-How Oriel supports the 2017 Trust Services Criteria (revised 2022) that bear on a system like it. Your
-auditor tests your controls; these are the parts Oriel supplies.
+How Opklar supports the 2017 Trust Services Criteria (revised 2022) that bear on a system like it. Your
+auditor tests your controls; these are the parts Opklar supplies.
 
-| Criterion | What it asks | What Oriel supplies |
+| Criterion | What it asks | What Opklar supplies |
 | --- | --- | --- |
 | CC6.1 | Logical access security over protected information | Accounts, single sign-on with your identity provider, project roles with named permissions, custom roles, API keys stored as hashes, two-factor sign-in |
 | CC6.2 | Registering and authorising new users | Invitation by email to a single address, with a one-use link and a chosen role; sign-up closed or limited to the first account |
 | CC6.3 | Changing and removing access | Role changes and member removal by admins; a person can end their own sessions; changes take effect at the next request |
 | CC6.6 | Protection against threats from outside the system | Origin checks on every change (CSRF), a strict Content-Security-Policy on the console, rate limits on sign-in and sign-up, lockouts |
 | CC6.7 | Restricting and protecting information in transmission | HTTPS with HSTS; TLS to every store and broker |
-| CC7.2 | Monitoring for anomalies and security events | The audit trail; Oriel's own telemetry in the "Oriel (this server)" project; alert rules on any signal |
+| CC7.2 | Monitoring for anomalies and security events | The audit trail; Opklar's own telemetry in the "Opklar (this server)" project; alert rules on any signal |
 | CC7.3 and CC7.4 | Evaluating and responding to incidents | Alerts with severities, on-call schedules and escalation, acknowledgement, and who an incident affected |
-| CC8.1 | Authorising and controlling changes | Your change process. Oriel's releases are versioned and published with their source; pin a version and upgrade deliberately. |
+| CC8.1 | Authorising and controlling changes | Your change process. Opklar's releases are versioned and published with their source; pin a version and upgrade deliberately. |
 | A1.2 | Recovery infrastructure and backups | Stateless services in replicas; ClickHouse and Redis backups, which you run |
 | C1.1 | Identifying and keeping confidential information | Projects separate data; roles limit who reads it |
 | C1.2 | Disposing of confidential information | Retention applied by ClickHouse; erasure of one person's data |
@@ -154,7 +154,7 @@ auditor tests your controls; these are the parts Oriel supplies.
   - People can see where they are signed in and end any session.
 - **Single sign-on:** OpenID Connect's authorization code flow with PKCE, a nonce, and a state value bound to
   the browser by a short-lived cookie, so nobody can sign someone else in to an account of their own.
-  Oriel checks the ID token itself: its signature against the provider's published keys (RS256, PS256,
+  Opklar checks the ID token itself: its signature against the provider's published keys (RS256, PS256,
   ES256 and related; never unsigned or shared-secret tokens), its issuer, audience, expiry and nonce. The
   email address must be verified by the provider, or belong to a domain the server names. New accounts are
   made only for those domains (`OIDC_ALLOWED_DOMAINS`), in a set project and role, or in a project of
@@ -252,7 +252,7 @@ Who reads it:
 - **In transit:** see step 2 of the setup. The console and API also send `X-Content-Type-Options`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a strict Content-Security-Policy, and API
   responses are not cached.
-- **At rest:** Oriel writes to ClickHouse, Redis and Kafka and relies on their storage being encrypted (see
+- **At rest:** Opklar writes to ClickHouse, Redis and Kafka and relies on their storage being encrypted (see
   step 3 of the setup).
 
 ### Availability and backups
@@ -273,12 +273,12 @@ Test a restore at least once a year, and record that you did.
 
 These are what an auditor should hear from you before finding them.
 
-- **Oriel does not encrypt data at rest itself.** It relies on encrypted volumes, ClickHouse encrypted disks
+- **Opklar does not encrypt data at rest itself.** It relies on encrypted volumes, ClickHouse encrypted disks
   and bucket encryption.
 - **Authenticator secrets are stored unencrypted in Redis**, as are password hashes and session hashes.
   Anyone who can read Redis could make valid codes, but would still need the password to sign in. Restrict
-  Redis to Oriel's services, require a password, and encrypt its disk.
-- **The audit trail lives in the same ClickHouse as the telemetry.** Oriel cannot change or delete entries,
+  Redis to Opklar's services, require a password, and encrypt its disk.
+- **The audit trail lives in the same ClickHouse as the telemetry.** Opklar cannot change or delete entries,
   but anyone with direct write access to ClickHouse can. Give that access to as few people as possible, and
   regularly copy the trail somewhere they cannot reach:
   - a scheduled CSV export;
@@ -297,8 +297,8 @@ These are what an auditor should hear from you before finding them.
     that matters to you.
 - **Without SCIM, removing someone from your identity provider only stops new sign-ins;** a session already
   open runs until it ends. Set `SCIM_TOKEN` and provisioning in your provider, so that deactivating someone
-  there deactivates the Oriel account and ends its sessions at once; otherwise keep the session lifetime
-  short and remove the account in Oriel too (Settings → Members, per project).
+  there deactivates the Opklar account and ends its sessions at once; otherwise keep the session lifetime
+  short and remove the account in Opklar too (Settings → Members, per project).
 - **Sign-up should be closed on a regulated server.** Leave it at `first`, so only the first account signs
   itself up and everyone else is invited.
 

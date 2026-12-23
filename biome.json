@@ -4,7 +4,8 @@
       "services/**",
       "tests/**",
       "load-tests/**",
-      "examples/node-server/**"
+      "examples/node-server/**",
+      "!!**/dist"
     ]
   },
   "formatter": {

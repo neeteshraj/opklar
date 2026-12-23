@@ -125,7 +125,7 @@ function setup(over: Partial<AuthConfig> = {}) {
   const repo = memoryRepo()
   repo.projects.set('p1', { project: { id: 'p1', name: 'Clinic', created_at: '' }, members: new Map() })
   repo.projects.set('p2', { project: { id: 'p2', name: 'Lab', created_at: '' }, members: new Map() })
-  const config: AuthConfig = { signup: 'first', secureCookies: true, ingestUrl: '', grpcUrl: '', trustedOrigins: [], limits: { signupsPerHour: 10, signinsPerMinute: 20 }, scim: { token: 'scim-token-123', project: 'p1', role: 'editor', groups: { 'oriel admins': [{ project: 'p2', role: 'admin' }], 'lab staff': [{ project: 'p2', role: 'viewer' }] } }, ...over }
+  const config: AuthConfig = { signup: 'first', secureCookies: true, ingestUrl: '', grpcUrl: '', trustedOrigins: [], limits: { signupsPerHour: 10, signinsPerMinute: 20 }, scim: { token: 'scim-token-123', project: 'p1', role: 'editor', groups: { 'opklar admins': [{ project: 'p2', role: 'admin' }], 'lab staff': [{ project: 'p2', role: 'viewer' }] } }, ...over }
   const auth = new AuthService(repo as never, config, {} as never)
   return { repo, auth, scim: new ScimService(repo as never, config, auth, memoryGroups() as never) }
 }
@@ -222,7 +222,7 @@ test('groups: mapped names grant project roles, the strongest wins, and sync tak
   await assert.rejects(scim.createGroup({ displayName: 'lab staff' }, BASE), /exists/)
 
   // Okta: add members by value; the strongest of a person's groups wins.
-  const admins = await scim.createGroup({ displayName: 'Oriel Admins' }, BASE)
+  const admins = await scim.createGroup({ displayName: 'Opklar Admins' }, BASE)
   await scim.patchGroup(admins.id, [{ op: 'add', path: 'members', value: [{ value: bo }, { value: cy }, { value: di }] }], BASE)
   assert.deepEqual([p2().get(bo), p2().get(cy), p2().get(di)], ['admin', 'admin', 'admin'])
 
@@ -240,7 +240,7 @@ test('groups: mapped names grant project roles, the strongest wins, and sync tak
   assert.equal('members' in found.Resources[0]!, false)
 
   // PUT replaces members; deleting a group takes away its roles.
-  await scim.replaceGroup(admins.id, { displayName: 'Oriel Admins', members: [{ value: cy }] }, BASE)
+  await scim.replaceGroup(admins.id, { displayName: 'Opklar Admins', members: [{ value: cy }] }, BASE)
   assert.equal(p2().get(cy), 'admin')
   await scim.removeGroup(admins.id)
   assert.equal(p2().has(cy), false)
@@ -255,15 +255,15 @@ test('groups: mapped names grant project roles, the strongest wins, and sync tak
 test('groups never take the owner out of a project', async () => {
   const { scim, repo } = setup()
   repo.users.set('owner', { id: 'owner', email: 'own@acme.example', name: 'Owner', created_at: '' })
-  const g = await scim.createGroup({ displayName: 'Oriel Admins', members: [{ value: 'owner' }] }, BASE)
+  const g = await scim.createGroup({ displayName: 'Opklar Admins', members: [{ value: 'owner' }] }, BASE)
   assert.equal(repo.projects.get('p2')!.members.get('owner'), 'admin')
   await scim.removeGroup(g.id)
   assert.equal(repo.projects.get('p2')!.members.has('owner'), true)
 })
 
 test('SCIM_GROUPS: names to project roles', () => {
-  assert.deepEqual(parseScimGroups('Oriel Admins=p1:admin,p2:editor; Lab=p2:viewer'), {
-    'oriel admins': [
+  assert.deepEqual(parseScimGroups('Opklar Admins=p1:admin,p2:editor; Lab=p2:viewer'), {
+    'opklar admins': [
       { project: 'p1', role: 'admin' },
       { project: 'p2', role: 'editor' },
     ],

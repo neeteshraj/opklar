@@ -29,13 +29,13 @@ apiKeys: ""
 smtpUrl: ""
 
 # Single sign-on with an OpenID Connect provider (Okta, Entra ID, Google Workspace, Keycloak, Auth0...).
-# Register Oriel with it as a web application whose redirect URI is https://<your host>/v1/auth/sso/callback.
+# Register Opklar with it as a web application whose redirect URI is https://<your host>/v1/auth/sso/callback.
 oidc:
   issuer: "" # empty: no single sign-on. e.g. https://acme.okta.com or https://login.microsoftonline.com/<tenant>/v2.0
   clientId: ""
   clientSecret: "" # kept in the Secret (key OIDC_CLIENT_SECRET)
   name: "" # the button says "Continue with <name>"
-  redirectUrl: "" # only when the callback address differs from the one Oriel sees
+  redirectUrl: "" # only when the callback address differs from the one Opklar sees
   allowedDomains: "" # comma-separated: people at these domains get an account on first sign-in
   defaultProject: "" # where new accounts join; empty: each gets a project of its own
   defaultRole: viewer
@@ -49,7 +49,7 @@ saml:
   idpCert: "" # the provider's signing certificate, PEM or its base64 body
   idpEntityId: "" # checked when set
   spEntityId: "" # this server's entity id; default: its metadata URL
-  acsUrl: "" # only when the answer address differs from the one Oriel sees
+  acsUrl: "" # only when the answer address differs from the one Opklar sees
   name: ""
   allowedDomains: ""
   defaultProject: ""
@@ -69,7 +69,7 @@ scim:
   token: "" # kept in the Secret (key SCIM_TOKEN)
   defaultProject: "" # where provisioned accounts join; empty: the single sign-on project, or one of their own
   defaultRole: viewer
-  groups: "" # pushed groups as project roles: "Oriel Admins=<project id>:admin;Engineers=<project id>:editor"
+  groups: "" # pushed groups as project roles: "Opklar Admins=<project id>:admin;Engineers=<project id>:editor"
 
 # Sent to any OTLP endpoint, e.g. an OpenTelemetry Collector. Empty: no traces or metrics are exported.
 otel:
@@ -82,7 +82,7 @@ ingestionApi:
   service:
     type: ClusterIP
     httpPort: 8080 # REST and OTLP/HTTP (/v1/logs)
-    grpcPort: 50051 # Oriel gRPC and OTLP/gRPC
+    grpcPort: 50051 # Opklar gRPC and OTLP/gRPC
   resources:
     requests: { cpu: 500m, memory: 256Mi }
     limits: { memory: 768Mi }
@@ -101,7 +101,7 @@ queryApi:
   # Where people open the console, for links in alert notifications (e.g. https://oriel.example.com).
   publicUrl: ""
   # A Chrome DevTools endpoint for browser checks, e.g. http://headless-chrome:9222 (a headless Chrome you run
-  # beside Oriel, such as chromedp/headless-shell). Empty: browser checks fail, saying so.
+  # beside Opklar, such as chromedp/headless-shell). Empty: browser checks fail, saying so.
   browserUrl: ""
   # How often alert rules are evaluated. Replicas share the work through a Redis lock.
   alertEvalSeconds: 60
@@ -114,7 +114,7 @@ queryApi:
   # addresses and ranges (Fastify's trustProxy). The default trusts an in-cluster ingress on private addresses.
   trustProxy: "loopback,linklocal,uniquelocal"
   # The sender of alert emails.
-  alertEmailFrom: "Oriel alerts <alerts@example.com>"
+  alertEmailFrom: "Opklar alerts <alerts@example.com>"
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }

@@ -1,4 +1,4 @@
-// The Oriel gRPC service's messages, mapped to the JSON shape REST clients send.
+// The Opklar gRPC service's messages, mapped to the JSON shape REST clients send.
 import { loadSync } from '@grpc/proto-loader'
 import { fromRoot } from '../../../shared/paths.ts'
 

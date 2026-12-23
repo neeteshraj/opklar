@@ -6,8 +6,8 @@ import { chTime } from './clickhouse.ts'
 
 /** Who is acting in this request, read when a save happens (after sign-in has said who it is). */
 export const requestContext = new AsyncLocalStorage<{ actor: () => string }>()
-/** The person or key behind the current request; Oriel itself outside one (its own runners). */
-export const currentActor = () => requestContext.getStore()?.actor() || 'Oriel'
+/** The person or key behind the current request; Opklar itself outside one (its own runners). */
+export const currentActor = () => requestContext.getStore()?.actor() || 'Opklar'
 
 export const CHANGE_KINDS = ['alert_rule', 'schedule', 'route', 'uptime_check', 'dashboard', 'slo', 'status_page'] as const
 export type ChangeKind = (typeof CHANGE_KINDS)[number]

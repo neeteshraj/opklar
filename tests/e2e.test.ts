@@ -561,6 +561,10 @@ test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one tr
     assert.deepEqual([b.calls, b.errors, b.measured_on], [3, 3, 'entry spans'])
   })
   const detail = (await read(`/v1/services/${back}`)).body
+  // The page of a service gives the percentiles of the whole range, the same as the list of services.
+  const listed = (await read('/v1/services')).body.services.find((s: any) => s.service === back)
+  assert.ok(detail.p95_ms > 0)
+  assert.deepEqual([detail.p50_ms, detail.p95_ms, detail.p99_ms], [listed.p50_ms, listed.p95_ms, listed.p99_ms])
   assert.deepEqual(detail.operations.map((o: any) => [o.name, o.calls, o.errors]).sort(), [['POST /pay', 3, 3], ['SELECT users', 3, 0]])
   const map = (await read('/v1/service-map')).body
   const edge = (s: string, t: string) => map.edges.find((e: any) => e.source === s && e.target === t)

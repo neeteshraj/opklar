@@ -240,7 +240,7 @@ export function UptimePage() {
               empty={
                 all.length ? <Empty title="No checks match">Clear the search or choose another tag.</Empty> :
                 <Empty icon={<Globe className="size-5" />} title="No uptime checks yet">
-                  Oriel probes an address on an interval from this server, records whether it answered and how fast, warns before its TLS certificate expires, and tells your channels when it goes down.
+                  Opklar probes an address on an interval from this server, records whether it answered and how fast, warns before its TLS certificate expires, and tells your channels when it goes down.
                 </Empty>
               }
             />
@@ -454,7 +454,7 @@ function PageDialog({ id, initial, checks, canEmail, onClose }: { id?: string; i
             <Input value={p.domain ?? ''} maxLength={253} placeholder="status.example.com" onChange={(e) => setP({ ...p, domain: e.target.value.trim().toLowerCase() })} className="num h-8 text-[12.5px]" />
             {p.domain && (
               <span className="text-[11.5px] text-faint">
-                Point it at this server (a CNAME to {location.hostname}) and give it HTTPS where Oriel&apos;s own address gets it, at your proxy or load balancer. Visitors there see this page and nothing else of Oriel.
+                Point it at this server (a CNAME to {location.hostname}) and give it HTTPS where Opklar&apos;s own address gets it, at your proxy or load balancer. Visitors there see this page and nothing else of Opklar.
               </span>
             )}
           </Field>
@@ -936,7 +936,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
               <Input value={s.name} onChange={(e) => set({ name: e.target.value, ...(beat && !id ? { url: `heartbeat://${slugOf(e.target.value) || 'job'}` } : {}) })} placeholder={beat ? 'Nightly backup' : 'Checkout API'} maxLength={200} className="h-8 text-[12.5px]" autoFocus />
             </Field>
             {beat ? (
-              <p className="self-end pb-1 text-[11.5px] text-faint">Oriel probes nothing: the job calls this check&apos;s own address when it finishes, shown once it is saved. It is down when a call is late or reports a failure.</p>
+              <p className="self-end pb-1 text-[11.5px] text-faint">Opklar probes nothing: the job calls this check&apos;s own address when it finishes, shown once it is saved. It is down when a call is late or reports a failure.</p>
             ) : (
             <Field label={multi ? 'Address it is known by' : 'Address'}>
               <div className="flex gap-2">
@@ -948,7 +948,7 @@ function CheckDialog({ id, initial, onClose }: { id?: string; initial: Spec; onC
           </div>
           {inBrowser && (
             <div className="grid gap-3 rounded-md border p-3">
-              {!hasBrowser && <p className="text-[12px] text-warn">This server has no browser for these checks: set BROWSER_URL to a Chrome DevTools endpoint (a headless Chrome beside Oriel). Until then they fail, saying so.</p>}
+              {!hasBrowser && <p className="text-[12px] text-warn">This server has no browser for these checks: set BROWSER_URL to a Chrome DevTools endpoint (a headless Chrome beside Opklar). Until then they fail, saying so.</p>}
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_160px]">
                 <Field label="Wait for (CSS selector, optional)">
                   <Input value={s.browser!.wait_for} onChange={(e) => set({ browser: { ...s.browser!, wait_for: e.target.value } })} placeholder="#checkout" className="num h-8 text-[12.5px]" />

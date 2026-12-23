@@ -1,5 +1,5 @@
 // The shopper: stands in for the shop's mobile app. Each visit opens the app, browses products, sometimes
-// checks out, through the gateway. App events go to Oriel with the Swift client, which
+// checks out, through the gateway. App events go to Opklar with the Swift client, which
 // keeps unsent ones on disk the way the app would.
 //   GATEWAY_URL=http://localhost:3000 RATE=3 swift run shopper
 import Foundation

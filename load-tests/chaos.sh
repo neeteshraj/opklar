@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Breaks things under load, then proves that every event arrived exactly once, and that Oriel's own
+# Breaks things under load, then proves that every event arrived exactly once, and that Opklar's own
 # metrics (the oriel-self project) recorded each failure, so an alert rule on them would have fired.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,7 +48,7 @@ seen() {
        AND timestamp > parseDateTime64BestEffort('$start') AND $2"
 }
 while read -r what metric where; do
-  if [ "$(seen "$metric" "$where")" = 1 ]; then echo "recorded: $what"; else echo "FAIL: Oriel's own metrics did not record $what"; fail=1; fi
+  if [ "$(seen "$metric" "$where")" = 1 ]; then echo "recorded: $what"; else echo "FAIL: Opklar's own metrics did not record $what"; fail=1; fi
 done <<'EOF2'
 inserts-retried-while-ClickHouse-was-down oriel.worker.events attributes['outcome'] = 'retried'
 events-dead-lettered oriel.worker.events attributes['outcome'] = 'dead_lettered' AND attributes['signal'] = 'events'

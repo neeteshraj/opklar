@@ -1,5 +1,5 @@
 // What a recording says, apart from its picture: the pages, clicks, errors and console lines, in order.
-// Oriel's script notes them in the recording as custom events; older recordings are read from rrweb's own.
+// Opklar's script notes them in the recording as custom events; older recordings are read from rrweb's own.
 
 export type RecordedEvent = { timestamp: number; type: number; data?: { href?: string; width?: number; height?: number; source?: number; type?: number; tag?: string; payload?: Record<string, string> } }
 export type Request = { at: number; method: string; url: string; status: number; duration_ms: number; trace_id?: string }

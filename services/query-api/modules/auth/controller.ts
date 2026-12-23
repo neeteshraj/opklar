@@ -389,5 +389,5 @@ function onward(reply: FastifyReply, status: number, to: string) {
     .header('content-type', 'text/html; charset=utf-8')
     .header('content-security-policy', "default-src 'none'")
     .header('cache-control', 'no-store')
-    .send(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${href}"><title>Signing in…</title><p><a href="${href}">Continue to Oriel</a></p>`)
+    .send(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${href}"><title>Signing in…</title><p><a href="${href}">Continue to Opklar</a></p>`)
 }

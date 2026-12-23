@@ -7,7 +7,7 @@ import type { Window } from '../../lib/http.ts'
 
 const BETWEEN = (col: string, p = 3) => `${col} >= toDateTime64({from:Float64}, ${p}, 'UTC') AND ${col} < toDateTime64({to:Float64}, ${p}, 'UTC')`
 const ISO = (col: string) => `formatDateTime(${col}, '%FT%T.%fZ', 'UTC')`
-/** Events the app sent, not the ones Oriel's own scripts send about a visit. */
+/** Events the app sent, not the ones Opklar's own scripts send about a visit. */
 const APPS = (name: string) => `${name} NOT IN ('$identify', '$web_vital')`
 // An event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.
 const LINKED = `ids AS (SELECT anonymous_id, argMax(user_id, seen_at) AS linked FROM identities WHERE project_id = {project:String} GROUP BY anonymous_id)`

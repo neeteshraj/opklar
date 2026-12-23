@@ -1,6 +1,6 @@
 name: oriel
 
-# Oriel on one machine, from the published image: copy this file and .env.example (as .env) to a server,
+# Opklar on one machine, from the published image: copy this file and .env.example (as .env) to a server,
 # fill in .env, then `docker compose up -d`. Telemetry goes to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC),
 # with a project's ingest key in x-api-key; the console is on port 8081 at /console. Put a TLS proxy in
 # front of 8081 for anything beyond a trial (see the README).
@@ -14,7 +14,7 @@ x-oriel: &oriel
   depends_on:
     setup: { condition: service_completed_successfully }
 
-# Oriel watches itself: its services send their own traces and metrics, sampled, into the "oriel-self"
+# Opklar watches itself: its services send their own traces and metrics, sampled, into the "oriel-self"
 # project, which the first account to sign up can open.
 x-self: &self
   OTEL_EXPORTER_OTLP_ENDPOINT: http://ingestion-api:8080
@@ -113,7 +113,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
       SELF_PROJECT: oriel-self
       SMTP_URL: ${SMTP_URL:-}
-      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-Oriel alerts <alerts@example.com>}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-Opklar alerts <alerts@example.com>}
       # Single sign-on (OpenID Connect): see .env.example.
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}

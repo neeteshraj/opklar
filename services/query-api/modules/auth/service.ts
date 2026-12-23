@@ -113,9 +113,9 @@ export class AuthService {
       const project = await this.createProject(id, input.project ?? `${input.name}'s project`)
       // The first keys a project needs: one to send telemetry, one to read it programmatically.
       const keys = [await this.createKey(project.id, id, 'Default ingest key', 'ingest'), await this.createKey(project.id, id, 'Default query key', 'query')]
-      // Oriel's own telemetry, live from the start: for the instance's owner (or everyone, where configured).
+      // Opklar's own telemetry, live from the start: for the instance's owner (or everyone, where configured).
       const self = this.config.selfProject
-      if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Oriel (this server)', created_at: user.created_at, kind: 'self' }, id, first ? 'editor' : 'viewer')
+      if (self && (self.access === 'all' || first)) await this.repo.joinProject({ id: self.id, name: 'Opklar (this server)', created_at: user.created_at, kind: 'self' }, id, first ? 'editor' : 'viewer')
       const joined = invited ? await this.useInvite(input.invite!, user) : undefined
       return { user: this.public(user), project, keys, joined, token: await this.startSession(id, userAgent) }
     } catch (err) {
@@ -240,7 +240,7 @@ export class AuthService {
       throw fail(401, `${sso.name} sign-in failed: ${e.message}`)
     })
     const email = claims.email?.trim().toLowerCase()
-    if (!email) throw fail(401, `${sso.name} did not share an email address: allow the email scope for Oriel`)
+    if (!email) throw fail(401, `${sso.name} did not share an email address: allow the email scope for Opklar`)
     const domain = email.split('@')[1] ?? ''
     // An address the provider has not verified is trusted only for the domains the server names.
     const verified = claims.email_verified === true || claims.email_verified === 'true' || sso.domains.includes(domain)
@@ -334,7 +334,7 @@ export class AuthService {
     if (user?.totp) throw fail(409, 'two-factor sign-in is already on')
     const secret = newSecret()
     await this.repo.setPendingTotp(identity.user.id, secret)
-    return { secret, uri: otpauthUri(secret, identity.user.email, 'Oriel') }
+    return { secret, uri: otpauthUri(secret, identity.user.email, 'Opklar') }
   }
 
   /** Turns it on with a first code, and answers with the recovery codes: shown this once, kept only as hashes. */
@@ -486,9 +486,9 @@ export class AuthService {
     const token = randomBytes(32).toString('base64url')
     await this.repo.createLink('reset', sha256(token), userId, RESET_TTL)
     const link = this.mailer.link(`/console/#reset=${token}`)!
-    const text = `Someone asked to reset the password of your Oriel account (${email}).\n\nTo choose a new one, open this link within an hour:\n${link}\n\nIf it was not you, ignore this email: your password stays as it is.`
-    const html = `<p>Someone asked to reset the password of your Oriel account.</p><p><a href="${link}">Choose a new password</a> within an hour.</p><p style="color:#8a8f99">If it was not you, ignore this email: your password stays as it is.</p>`
-    await this.mailer.mail(email, 'Reset your Oriel password', { text, html })
+    const text = `Someone asked to reset the password of your Opklar account (${email}).\n\nTo choose a new one, open this link within an hour:\n${link}\n\nIf it was not you, ignore this email: your password stays as it is.`
+    const html = `<p>Someone asked to reset the password of your Opklar account.</p><p><a href="${link}">Choose a new password</a> within an hour.</p><p style="color:#8a8f99">If it was not you, ignore this email: your password stays as it is.</p>`
+    await this.mailer.mail(email, 'Reset your Opklar password', { text, html })
   }
 
   /** Sets a new password from a reset link: once, within the hour. Every session ends, and the lockout clears. */
@@ -510,9 +510,9 @@ export class AuthService {
     const token = randomBytes(32).toString('base64url')
     await this.repo.createLink('verify', sha256(token), user.id, VERIFY_TTL)
     const link = this.mailer.link(`/console/#verify=${token}`)!
-    const text = `Welcome to Oriel. To confirm that ${user.email} is your address, open this link within 2 days:\n${link}\n\nIf you did not create an account, ignore this email.`
-    const html = `<p>Welcome to Oriel.</p><p><a href="${link}">Confirm your email address</a> within 2 days.</p><p style="color:#8a8f99">If you did not create an account, ignore this email.</p>`
-    await this.mailer.mail(user.email, 'Confirm your Oriel email address', { text, html })
+    const text = `Welcome to Opklar. To confirm that ${user.email} is your address, open this link within 2 days:\n${link}\n\nIf you did not create an account, ignore this email.`
+    const html = `<p>Welcome to Opklar.</p><p><a href="${link}">Confirm your email address</a> within 2 days.</p><p style="color:#8a8f99">If you did not create an account, ignore this email.</p>`
+    await this.mailer.mail(user.email, 'Confirm your Opklar email address', { text, html })
   }
 
   /** Sends a new confirmation link, a few an hour at most. Nothing to do when already confirmed. */
@@ -708,9 +708,9 @@ export class AuthService {
     const who = inviter ? `${inviter.name} (${inviter.email})` : 'Someone'
     const what = project?.name ?? 'a project'
     const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-    const text = `${who} invited you to ${what} on Oriel.\n\nOpen this link within 7 days to join, signing in or creating an account with this address:\n${link}`
-    const html = `<p>${esc(who)} invited you to <b>${esc(what)}</b> on Oriel.</p><p><a href="${link}">Join ${esc(what)}</a> within 7 days, signing in or creating an account with this address.</p>`
-    await this.mailer.mail(email, `${inviter?.name ?? 'Someone'} invited you to ${what} on Oriel`, { text, html })
+    const text = `${who} invited you to ${what} on Opklar.\n\nOpen this link within 7 days to join, signing in or creating an account with this address:\n${link}`
+    const html = `<p>${esc(who)} invited you to <b>${esc(what)}</b> on Opklar.</p><p><a href="${link}">Join ${esc(what)}</a> within 7 days, signing in or creating an account with this address.</p>`
+    await this.mailer.mail(email, `${inviter?.name ?? 'Someone'} invited you to ${what} on Opklar`, { text, html })
   }
 
   async invites(userId: string, projectId: string) {

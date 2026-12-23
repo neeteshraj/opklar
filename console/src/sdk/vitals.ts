@@ -1,4 +1,4 @@
-// Core Web Vitals from real visits (Google's web-vitals library): LCP, INP, CLS, FCP and TTFB, sent to Oriel as
+// Core Web Vitals from real visits (Google's web-vitals library): LCP, INP, CLS, FCP and TTFB, sent to Opklar as
 // $web_vital events with the page's path (ids folded, so /orders/123 and /orders/456 are one page) and the
 // device class. Used by oriel-vitals.js on its own, and by oriel-replay.js.
 import { type Metric, onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals'

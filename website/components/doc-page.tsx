@@ -10,8 +10,7 @@ export function DocPage({ doc }: { doc: Doc }) {
   const prev = DOCS[i - 1]
   const next = DOCS[i + 1]
   return (
-    <article className="doc">
-      <span className="docs-group">{doc.group}</span>
+    <article id="content" className="doc">
       <h1>{doc.title}</h1>
       <p className="doc-lead">{doc.lead}</p>
       <div className="doc-body">{doc.body}</div>

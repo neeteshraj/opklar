@@ -44,10 +44,6 @@ export function ServicePage() {
   // The figures up top use the same requests as the charts (what callers see), not every span recorded.
   const totalCalls = series.reduce((n, p) => n + p.rate_per_second * step, 0)
   const totalErrors = series.reduce((n, p) => n + p.error_rate * p.rate_per_second * step, 0)
-  const last = (k: 'p50_ms' | 'p95_ms' | 'p99_ms') => {
-    const v = series.map((p) => p[k]).filter((x): x is number => x !== null && x > 0)
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
-  }
   const canConfigure = useCan('services:configure')
   const queryClient = useQueryClient()
   const keyOps = ops.filter((o) => o.key)
@@ -90,9 +86,9 @@ export function ServicePage() {
         <StatStrip loading={detail.isLoading}>
           <Stat label="Throughput" value={rate(totalCalls / ((range.to - range.from) / 1000))} hint={`${compact(totalCalls)} requests`} />
           <Stat label="Error rate" value={percent(totalCalls ? totalErrors / totalCalls : 0)} tone={totalCalls && totalErrors / totalCalls >= 0.05 ? 'error' : undefined} hint={`${compact(totalErrors)} errors`} />
-          <Stat label="p50" value={duration(last('p50_ms'))} hint="average over the range" />
-          <Stat label="p95" value={duration(last('p95_ms'))} />
-          <Stat label="p99" value={duration(last('p99_ms'))} />
+          <Stat label="p50" value={duration(detail.data?.p50_ms)} hint="over the whole range" />
+          <Stat label="p95" value={duration(detail.data?.p95_ms)} />
+          <Stat label="p99" value={duration(detail.data?.p99_ms)} />
           <Stat label="Apdex" value={<span className={apdexOf(detail.data?.apdex).tone}>{apdexOf(detail.data?.apdex).text}</span>} hint={detail.data ? `${apdexOf(detail.data.apdex).rating}, T = ${duration(detail.data.apdex_threshold_ms)}` : undefined} />
         </StatStrip>
 

@@ -6,7 +6,7 @@ import { fill } from './template.ts'
 
 // A browser check: a real Chrome (reached over its DevTools protocol at BROWSER_URL) loads the page, waits for
 // what must be there, and reports how long it took, what broke, and a screenshot when it fails. No browser is
-// bundled with Oriel: run one beside it (a headless Chrome container) and point BROWSER_URL at it.
+// bundled with Opklar: run one beside it (a headless Chrome container) and point BROWSER_URL at it.
 
 export type BrowserSpec = {
   url: string
@@ -101,7 +101,7 @@ export async function guardRequests(cdp: Cdp) {
 export async function connect(browserUrl: string, signal: AbortSignal) {
   const base = new URL(browserUrl)
   // Chrome answers DevTools requests only for an IP address or localhost in Host (against DNS rebinding): a
-  // name such as chrome:9222 (a container beside Oriel) is looked up and reached by its address.
+  // name such as chrome:9222 (a container beside Opklar) is looked up and reached by its address.
   if (!isIP(base.hostname.replace(/^\[|\]$/g, '')) && base.hostname !== 'localhost') {
     const { address, family } = await lookup(base.hostname)
     base.hostname = family === 6 ? `[${address}]` : address

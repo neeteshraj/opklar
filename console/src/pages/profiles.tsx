@@ -336,7 +336,7 @@ function Setup() {
   return (
     <Panel bodyClassName="p-0">
       <Empty icon={<Zap className="size-5" />} title="No profiles yet">
-        Oriel takes profiles from the Pyroscope SDKs (Go, Java, Python, Ruby, .NET, Node.js, Rust): point one at this server with an ingest key. In Go:
+        Opklar takes profiles from the Pyroscope SDKs (Go, Java, Python, Ruby, .NET, Node.js, Rust): point one at this server with an ingest key. In Go:
         <div className="mt-3 text-left">
           <CodeBlock
             code={`pyroscope.Start(pyroscope.Config{

@@ -98,7 +98,7 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
       <section className="flex flex-col items-center justify-center px-6 py-10">
         <div className="mb-8 flex items-center gap-2.5 self-start lg:hidden">
           <Logo className="size-7" />
-          <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
+          <span className="text-[16px] font-semibold tracking-[-0.02em]">Opklar</span>
         </div>
         <div className="flex w-full max-w-[400px] flex-col rounded-2xl border bg-card px-8 py-9 shadow-[0_40px_100px_-40px_rgba(0,0,0,0.55)]">
           <p className="num mb-6 inline-flex w-fit items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground">
@@ -267,7 +267,7 @@ function LengthMeter({ length }: { length: number }) {
   )
 }
 
-// ---------- the scene beside the form: Oriel's own pieces, moving as they do with real data ----------
+// ---------- the scene beside the form: Opklar's own pieces, moving as they do with real data ----------
 
 function Scene() {
   return (
@@ -275,7 +275,7 @@ function Scene() {
     <aside aria-hidden inert className="pointer-events-none relative hidden min-w-0 flex-col overflow-hidden px-12 py-8 select-none lg:flex xl:px-16">
       <div className="flex items-center gap-2.5">
         <Logo className="size-7" />
-        <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
+        <span className="text-[16px] font-semibold tracking-[-0.02em]">Opklar</span>
       </div>
       <div className="mt-[4vh] max-w-[640px]">
         <h2 className="text-[clamp(38px,4vw,56px)] leading-[1.02] font-semibold tracking-[-0.045em]">
@@ -301,7 +301,7 @@ const LEAD: Record<Mode, string> = {
   signup: 'You get a project and the keys to send it telemetry from any language.',
   forgot: 'We email a link to choose a new one, if an account uses that address.',
   reset: 'Every other session is signed out once it is changed.',
-  code: 'Open your authenticator app and enter the six-digit code it shows for Oriel.',
+  code: 'Open your authenticator app and enter the six-digit code it shows for Opklar.',
 }
 const SUBMIT: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', forgot: 'Send the link', reset: 'Change password', code: 'Verify and sign in' }
 

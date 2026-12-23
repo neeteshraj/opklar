@@ -49,7 +49,7 @@ async function inbox(to: string, subject?: string) {
   return []
 }
 const mailText = async (id: string) => ((await (await fetch(`${MAIL_URL}/api/v1/message/${id}`)).json()) as any).Text as string
-const CONFIRM = 'Confirm your Oriel email address'
+const CONFIRM = 'Confirm your Opklar email address'
 /** The token in the newest confirmation email sent to an address. */
 async function confirmToken(to: string) {
   const message = (await inbox(to, CONFIRM)).find((m) => m.Subject === CONFIRM)
@@ -499,7 +499,7 @@ test('password reset: the same answer for anyone, a link that works once, ends e
   assert.equal(known.status, 202)
   let message: { ID: string } | undefined
   for (let i = 0; i < 50 && !message; i++) {
-    message = (await mail(ada.email)).find((m) => m.Subject === 'Reset your Oriel password')
+    message = (await mail(ada.email)).find((m) => m.Subject === 'Reset your Opklar password')
     if (!message) await sleep(200)
   }
   assert.ok(message, 'no reset email arrived')
@@ -525,7 +525,7 @@ test('password reset: the same answer for anyone, a link that works once, ends e
   // Nobody's inbox can be flooded: past three an hour, no more mail goes out.
   for (let i = 0; i < 4; i++) await call('POST', '/v1/auth/password/forgot', { body: { email: ada.email } })
   await sleep(1000)
-  assert.equal((await mail(ada.email)).filter((m) => m.Subject === 'Reset your Oriel password').length, 3)
+  assert.equal((await mail(ada.email)).filter((m) => m.Subject === 'Reset your Opklar password').length, 3)
 })
 
 test('one address cannot try sign-ins without limit, and a forged X-Forwarded-For does not reset the count', async () => {

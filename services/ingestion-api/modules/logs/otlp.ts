@@ -60,7 +60,7 @@ function contentId(event: object, nanos: bigint): string {
 }
 
 /**
- * Maps OTLP log records that are events (they have an event name) to Oriel events.
+ * Maps OTLP log records that are events (they have an event name) to Opklar events.
  *
  * - Name: `eventName`, or the `event.name` attribute used before that field existed.
  * - user_id from `user.id`; anonymous_id from `anonymous.id`, else the `device.id` resource attribute.

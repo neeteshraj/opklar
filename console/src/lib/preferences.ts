@@ -55,7 +55,7 @@ export function useApplyPreferences() {
   // The main colour: the theme's own unless one is chosen; each accent has a shade for light and for dark.
   useEffect(() => {
     const root = document.documentElement
-    const a = p.accent && p.accent !== 'violet' ? ACCENTS[p.accent] : null
+    const a = p.accent && p.accent !== 'ink' ? ACCENTS[p.accent] : null
     for (const [name, i] of [['--accent-light', 0], ['--accent-dark', 1]] as const) {
       if (a) root.style.setProperty(name, a[i])
       else root.style.removeProperty(name)
@@ -75,9 +75,10 @@ export function useApplyPreferences() {
   }, [p.live])
 }
 
-export type Accent = 'violet' | 'blue' | 'teal' | 'green' | 'amber' | 'rose'
-/** Each accent's shade on light pages, then on dark ones. */
+export type Accent = 'ink' | 'violet' | 'blue' | 'teal' | 'green' | 'amber' | 'rose'
+/** Each accent's shade on light pages, then on dark ones. Ink is the theme's own, stored as no accent. */
 export const ACCENTS: Record<Accent, [string, string]> = {
+  ink: ['#15161a', '#f1f1f4'],
   violet: ['#5a49ee', '#7262ff'],
   blue: ['#2563eb', '#4f8cff'],
   teal: ['#0d9488', '#2dd4bf'],

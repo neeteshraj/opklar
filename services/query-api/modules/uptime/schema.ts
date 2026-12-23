@@ -28,7 +28,7 @@ const stepSchema = z.strictObject({
 export const checkSchema = z.object({
   name: z.string().trim().min(1).max(200),
   // http(s):// a page or API; tcp://host:port a port that must accept connections; dns://name a name that must resolve;
-  // heartbeat://name a job that calls Oriel (its ping address is made for it), not probed at all.
+  // heartbeat://name a job that calls Opklar (its ping address is made for it), not probed at all.
   url: z.url({ protocol: /^(https?|tcp|dns|heartbeat)$/ }).max(2048),
   method: z.enum(['GET', 'HEAD']).default('GET'),
   /** How often: every 30 seconds to every hour; for a heartbeat, how often its job runs, up to every 30 days. */

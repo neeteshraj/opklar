@@ -136,7 +136,7 @@ export function AuditLog({ owner, project }: { owner: boolean; project: boolean 
         )}
       </Panel>
       <p className="text-[12px] text-muted-foreground">
-        Request bodies are never recorded, only the names of the fields a change set, so passwords, keys and personal data stay out of the trail. Oriel has no way to change or delete entries; they are kept for 400 days.
+        Request bodies are never recorded, only the names of the fields a change set, so passwords, keys and personal data stay out of the trail. Opklar has no way to change or delete entries; they are kept for 400 days.
       </p>
     </div>
   )

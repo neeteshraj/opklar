@@ -52,7 +52,7 @@ export function DashboardsPage() {
         <DashboardJsonDialog
           initial={toJson({ title: 'Imported dashboard', description: '', panels: [] })}
           title="Import a dashboard"
-          description="Paste a dashboard's JSON, or open a file exported from Oriel. It becomes a new dashboard in this project."
+          description="Paste a dashboard's JSON, or open a file exported from Opklar. It becomes a new dashboard in this project."
           saveLabel="Create dashboard"
           onClose={() => setImporting(false)}
           onSave={async (body) => {

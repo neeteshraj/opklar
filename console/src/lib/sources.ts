@@ -22,11 +22,11 @@ export type Source = {
 const env = (t: Target, service = 'my-service') =>
   [`OTEL_EXPORTER_OTLP_ENDPOINT=${t.url}`, 'OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf', `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=${t.key}`, `OTEL_SERVICE_NAME=${service}`]
 const exported = (t: Target) => env(t).map((l) => `export ${l}`).join('\n')
-const configure: Step = { title: 'Point it at Oriel', note: 'Every OpenTelemetry SDK reads these variables. Name the service as you want it to appear.' }
+const configure: Step = { title: 'Point it at Opklar', note: 'Every OpenTelemetry SDK reads these variables. Name the service as you want it to appear.' }
 const run = (t: Target, cmd: string): Step => ({ ...configure, code: `${exported(t)}\n${cmd}` })
 
 
-// The end of every collector config here: send to Oriel over OTLP/HTTP with the key.
+// The end of every collector config here: send to Opklar over OTLP/HTTP with the key.
 const exporter = (t: Target, pipeline: string) =>
   `exporters:\n  otlphttp:\n    endpoint: ${t.url}\n    headers: { x-api-key: ${t.key} }\nservice:\n  pipelines:\n    ${pipeline}`
 const hostPort = (t: Target) => {
@@ -157,7 +157,7 @@ export const SOURCES: Source[] = [
         note: 'One agent per node (kubelet, host and app telemetry) and one for cluster state and events. Name the cluster as you want it shown.',
         code: `curl -sL ${t.consoleUrl}/setup/kubernetes-collector.yaml \\\n  | sed -e '/hostAliases/d' -e 's#ORIEL_OTLP_URL_VALUE#"${t.url}"#' -e 's#oriel-demo#my-cluster#' \\\n  | kubectl apply -f -`,
       },
-      { title: 'Send your apps to the node agent', note: 'In each deployment, instead of Oriel\u2019s address:', code: 'OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-agent.observability.svc.cluster.local:4318' },
+      { title: 'Send your apps to the node agent', note: 'In each deployment, instead of Opklar\u2019s address:', code: 'OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-agent.observability.svc.cluster.local:4318' },
     ],
   },
   {
@@ -277,7 +277,7 @@ export const SOURCES: Source[] = [
     label: 'Session replay',
     category: 'Browser',
     mark: 'Rp',
-    tint: '#7262ff',
+    tint: '#d0304b',
     signals: ['replay'],
     blurb: 'What people saw and did on your web app, played back, with each request linked to its backend trace.',
     steps: (t) => [
@@ -351,11 +351,11 @@ registerInstrumentations({
     mark: 'Fb',
     tint: '#00a9a5',
     signals: ['logs'],
-    blurb: 'Keep your inputs and processors: Oriel answers Filebeat\u2019s Elasticsearch output.',
+    blurb: 'Keep your inputs and processors: Opklar answers Filebeat\u2019s Elasticsearch output.',
     steps: (t) => [
       {
         title: 'In filebeat.yml, replace the output',
-        note: 'Oriel takes the _bulk requests and stores each document as a log; message, @timestamp, log.level and service.name are read as Filebeat writes them.',
+        note: 'Opklar takes the _bulk requests and stores each document as a log; message, @timestamp, log.level and service.name are read as Filebeat writes them.',
         code: `output.elasticsearch:\n  hosts: ["${t.url}"]\n  api_key: "oriel:${t.key}"\nsetup.ilm.enabled: false\nsetup.template.enabled: false`,
       },
     ],
@@ -367,7 +367,7 @@ registerInstrumentations({
     mark: 'Ls',
     tint: '#d7a531',
     signals: ['logs'],
-    blurb: 'Point Logstash\u2019s elasticsearch output at Oriel; filters and inputs stay as they are.',
+    blurb: 'Point Logstash\u2019s elasticsearch output at Opklar; filters and inputs stay as they are.',
     steps: (t) => [
       {
         title: 'Change the output',
@@ -382,7 +382,7 @@ registerInstrumentations({
     mark: 'Vc',
     tint: '#7a5af8',
     signals: ['logs'],
-    blurb: 'An elasticsearch sink pointed at Oriel, for any of Vector\u2019s sources.',
+    blurb: 'An elasticsearch sink pointed at Opklar, for any of Vector\u2019s sources.',
     steps: (t) => [
       {
         title: 'Add a sink',

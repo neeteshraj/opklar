@@ -1,5 +1,6 @@
 // A small syntax highlighter for the snippets on these pages: env files, YAML, TypeScript, shell and Fluent Bit
-// config. One regular expression per language, tried in order at each position; good enough for short snippets.
+// config. It colours what is not the language itself: strings, numbers, variables and comments. Names are found only
+// so that they are not taken for values. One regular expression each, tried in order; good enough for short snippets.
 export type Lang = 'env' | 'yaml' | 'ts' | 'sh' | 'conf' | 'html' | 'json'
 
 type Rule = [cls: string, re: RegExp]
@@ -10,31 +11,15 @@ const HASH_COMMENT: Rule = ['c', /^#.*/]
 
 const RULES: Record<Lang, Rule[]> = {
   env: [HASH_COMMENT, ['k', /^[A-Z_][A-Z0-9_]*(?==)/], ['p', /^=/], VAR, ['s', /^[^\s$#]+/]],
-  yaml: [HASH_COMMENT, ['k', /^[\w./-]+(?=:(?:\s|$))/], STRING, VAR, NUMBER, ['p', /^[{}[\],:]/], ['b', /^\b(?:true|false|null)\b/]],
-  ts: [
-    ['c', /^\/\/.*/],
-    STRING,
-    ['kw', /^\b(?:import|from|export|const|let|new|await|async|return|function|if|else)\b/],
-    ['t', /^\b[A-Z]\w*\b/],
-    ['f', /^\b\w+(?=\()/],
-    NUMBER,
-    ['p', /^[{}()[\],.:;]/],
-  ],
-  sh: [
-    HASH_COMMENT,
-    STRING,
-    VAR,
-    ['kw', /^(?<=^|\s|\|\s?)(?:curl|kubectl|helm|docker|chmod|for|do|done|in|cd)\b/],
-    ['f', /^\s-{1,2}[\w-]+/],
-    ['p', /^(?:\\$|&&|\||;)/],
-    NUMBER,
-  ],
-  conf: [HASH_COMMENT, ['kw', /^\[[A-Z]+\]/], ['k', /^(?<=^\s*)[A-Z][\w]*(?=\s)/], VAR, NUMBER],
-  html: [['c', /^<!--.*?-->/], ['kw', /^<\/?[\w-]+/], ['k', /^[\w-]+(?==)/], STRING, ['p', /^\/?>/]],
-  json: [['k', /^"(?:[^"\\\n]|\\.)*"(?=\s*:)/], STRING, NUMBER, ['b', /^\b(?:true|false|null)\b/], ['p', /^[{}[\],:]/]],
+  yaml: [HASH_COMMENT, ['k', /^[\w./-]+(?=:(?:\s|$))/], STRING, VAR, NUMBER],
+  ts: [['c', /^\/\/.*/], STRING, NUMBER],
+  sh: [HASH_COMMENT, STRING, VAR, NUMBER],
+  conf: [HASH_COMMENT, ['k', /^(?<=^\s*)[A-Z][\w]*(?=\s)/], VAR, NUMBER],
+  html: [['c', /^<!--.*?-->/], ['k', /^[\w-]+(?==)/], STRING],
+  json: [['k', /^"(?:[^"\\\n]|\\.)*"(?=\s*:)/], STRING, NUMBER],
 }
 
-/** The code, as spans with token classes (hl-k, hl-s, ...): styled by .hl in the stylesheet. */
+/** The code, as spans with token classes (hl-k, hl-s, ...), coloured in inner.css. */
 export function Highlight({ code, lang }: { code: string; lang: Lang }) {
   const rules = RULES[lang]
   const out: React.ReactNode[] = []
@@ -69,5 +54,5 @@ export function Highlight({ code, lang }: { code: string; lang: Lang }) {
     }
   }
   flush()
-  return <code className="hl">{out}</code>
+  return <code>{out}</code>
 }

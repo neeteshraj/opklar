@@ -275,16 +275,9 @@ export function Sparkline({ values, color = 'var(--s1)', height = 28, className 
   const span = max - min || 1
   const w = values.length - 1
   const xy = points.map(([i, v]) => `${((i / w) * 100).toFixed(2)},${(100 - ((v - min) / span) * 92 - 4).toFixed(2)}`)
-  const id = `spark-${color.replace(/[^a-z0-9]/gi, '')}`
   return (
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={cn('shrink-0', className)} style={{ height }} aria-hidden="true">
-      <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={`${xy[0]!.split(',')[0]},100 ${xy.join(' ')} ${xy.at(-1)!.split(',')[0]},100`} fill={`url(#${id})`} />
+      <polygon points={`${xy[0]!.split(',')[0]},100 ${xy.join(' ')} ${xy.at(-1)!.split(',')[0]},100`} fill={color} fillOpacity="0.1" />
       <polyline points={xy.join(' ')} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   )
@@ -333,7 +326,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-60', on ? 'bg-primary' : 'bg-muted-foreground/30')}>
-      <i className={cn('absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform', on && 'translate-x-4')} />
+      <i className={cn('absolute top-0.5 left-0.5 size-4 rounded-full shadow transition-transform', on ? 'translate-x-4 bg-primary-foreground' : 'bg-white')} />
     </button>
   )
 }

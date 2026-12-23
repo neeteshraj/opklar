@@ -116,13 +116,13 @@ export class StatusService extends BaseService<StatusRepository> {
     return this.repo.list(project)
   }
 
-  /** Why a page cannot have its address or domain: taken by another page (in any project), or Oriel's own; else null. */
+  /** Why a page cannot have its address or domain: taken by another page (in any project), or Opklar's own; else null. */
   async addressProblem(pages: { id: string; slug: string }[], id: string | null, spec: PageSpec) {
     const taken = await this.repo.bySlug(spec.slug)
     if (taken && taken.id !== id) return `/status/${spec.slug} is already in use; choose another address`
     if (spec.domain) {
       const own = this.mailer.link('/')
-      if (own && new URL(own).hostname === spec.domain) return 'that is Oriel’s own address: give the status page a host name of its own'
+      if (own && new URL(own).hostname === spec.domain) return 'that is Opklar’s own address: give the status page a host name of its own'
       // Taken when it serves a page other than this one (as saved, before any change of address).
       const holder = (await this.repo.domains()).get(spec.domain)
       if (holder && holder !== pages.find((p) => p.id === id)?.slug) return `${spec.domain} already serves another status page`

@@ -53,12 +53,18 @@ export class TraceRepository extends BaseRepository {
     )
   }
 
-  /** One service over time (entry spans when it has any) and per operation. */
+  /** One service over the whole range and over time (entry spans when it has any), and per operation. */
   async service(project: string, service: string, w: Window, step: number) {
     const params = { project, service, step, ...windowParams(w) }
     const scope = `project_id = {project:String} AND service = {service:String} AND minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})`
-    const [hasEntry] = await this.rows<{ n: number }>(`SELECT countIf(${ENTRY}) AS n FROM span_metrics_1m WHERE ${scope}`, params)
-    const kindFilter = hasEntry?.n ? ` AND ${ENTRY}` : ''
+    // The percentiles of the whole range too: those of its parts cannot be averaged into them.
+    const [whole] = await this.rows<{ entries: number; entry_q: number[]; all_q: number[] }>(
+      `SELECT countIf(e) AS entries, ${QUANTILES.replace('Merge', 'MergeIf')}(duration, e) AS entry_q, ${QUANTILES}(duration) AS all_q
+       FROM (SELECT *, ${ENTRY} AS e FROM span_metrics_1m WHERE ${scope})`,
+      params,
+    )
+    const entry = !!whole?.entries
+    const kindFilter = entry ? ` AND ${ENTRY}` : ''
     const [series, operations, spoke] = await Promise.all([
       this.rows(
         `SELECT formatDateTime(toStartOfInterval(minute, toIntervalSecond({step:UInt32})), '%FT%TZ', 'UTC') AS time,
@@ -82,7 +88,7 @@ export class TraceRepository extends BaseRepository {
         params,
       ),
     ])
-    return { series, operations, spoke, entry: !!hasEntry?.n }
+    return { series, operations, spoke, entry, q: (entry ? whole?.entry_q : whole?.all_q) ?? [] }
   }
 
   /**

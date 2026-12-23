@@ -46,19 +46,19 @@ const FROM: { value: ComingFrom; label: string }[] = [
 
 // What moving over looks like from each, in a line: OpenTelemetry is the way in from all of them.
 const MOVING: Partial<Record<ComingFrom, string>> = {
-  datadog: 'Keep your code: point OpenTelemetry SDKs, or the Datadog Agent\u2019s OTLP output, at Oriel.',
+  datadog: 'Keep your code: point OpenTelemetry SDKs, or the Datadog Agent\u2019s OTLP output, at Opklar.',
   'new-relic': 'New Relic agents speak OTLP too: change the endpoint and key, or move service by service.',
   grafana: 'Send what your OpenTelemetry Collector already gathers here as well, and compare side by side.',
   elastic: 'Ship logs with Fluent Bit or the Collector instead of Beats; traces with OpenTelemetry SDKs.',
   signoz: 'Your OpenTelemetry instrumentation works as it is: change the endpoint and add the ingest key.',
-  cloudwatch: 'Run the OpenTelemetry Collector beside your workloads and send to Oriel over OTLP.',
+  cloudwatch: 'Run the OpenTelemetry Collector beside your workloads and send to Opklar over OTLP.',
   honeycomb: 'Your OpenTelemetry exporters work as they are: change the endpoint and the key header.',
 }
 
 // Taken once, when the journey opens after sign-up: a reload must not show them again.
 let freshKeys: FreshKey[] | null = null
 
-/** The first minutes with Oriel: name the project, connect a source and watch data arrive, bring the team. */
+/** The first minutes with Opklar: name the project, connect a source and watch data arrive, bring the team. */
 export function WelcomePage() {
   freshKeys ??= takeFreshKeys()
   const navigate = useNavigate()
@@ -76,7 +76,7 @@ export function WelcomePage() {
       <aside className="hidden border-r bg-card/50 lg:sticky lg:top-0 lg:flex lg:h-svh lg:flex-col lg:px-7 lg:py-7">
         <div className="flex items-center gap-2">
           <Logo className="size-6" />
-          <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
+          <span className="text-[15px] font-semibold tracking-[-0.02em]">Opklar</span>
         </div>
         <ol className="mt-12 grid gap-1" aria-label="Setup steps">
           {STEPS.map((s, i) => (
@@ -106,7 +106,7 @@ export function WelcomePage() {
       <main className="min-w-0 px-6 pt-6 pb-16 sm:px-10 xl:px-16 xl:pt-14">
         <div className="mb-8 flex items-center gap-2 lg:hidden">
           <Logo className="size-6" />
-          <span className="text-[15px] font-semibold tracking-[-0.02em]">Oriel</span>
+          <span className="text-[15px] font-semibold tracking-[-0.02em]">Opklar</span>
           <span className="num ml-auto text-[12px] text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
           <button type="button" onClick={() => finish()} className="ml-3 text-[12.5px] text-muted-foreground hover:text-foreground">Skip</button>
         </div>
@@ -169,7 +169,7 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
   }
   return (
     <section>
-      <Heading title="Welcome to Oriel" lead="A few questions so the next steps fit what you run. Everything here can be changed later." />
+      <Heading title="Welcome to Opklar" lead="A few questions so the next steps fit what you run. Everything here can be changed later." />
       <div className="grid gap-10">
         {canRename && (
           <label className="grid max-w-xl gap-2">
@@ -539,7 +539,7 @@ function ReadyStep({ onDone }: { onDone: (to?: string) => void }) {
       </div>
       <div className="mt-12 flex border-t pt-6">
         <Button onClick={() => onDone()} className="ml-auto h-9 gap-1.5 px-5">
-          Open Oriel <ArrowRight className="size-3.5" />
+          Open Opklar <ArrowRight className="size-3.5" />
         </Button>
       </div>
     </section>

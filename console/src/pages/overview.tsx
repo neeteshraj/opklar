@@ -367,7 +367,7 @@ function Onboarding() {
       </span>
       <h2 className="text-[17px] font-semibold tracking-[-0.01em]">Connect your first service</h2>
       <p className="mt-1.5 max-w-md text-[13px] text-muted-foreground">
-        Point any OpenTelemetry SDK at Oriel with this project's ingest key: traces, logs, metrics and exceptions start arriving within seconds. Every language works.
+        Point any OpenTelemetry SDK at Opklar with this project's ingest key: traces, logs, metrics and exceptions start arriving within seconds. Every language works.
       </p>
       <Button asChild size="sm" className="mt-5 h-8 gap-1.5 rounded-md">
         <Link to="/welcome">

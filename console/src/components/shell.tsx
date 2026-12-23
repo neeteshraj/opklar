@@ -135,7 +135,7 @@ export function Shell() {
         <div className="grid w-full max-w-3xl gap-5">
           <div className="flex items-center gap-2.5">
             <Logo className="size-7" />
-            <span className="text-[16px] font-semibold tracking-[-0.02em]">Oriel</span>
+            <span className="text-[16px] font-semibold tracking-[-0.02em]">Opklar</span>
             <button
               type="button"
               className="ml-auto text-[12.5px] text-muted-foreground hover:text-foreground"
@@ -185,9 +185,9 @@ function SignedIn({ account }: { account: Account }) {
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <header className="relative z-30 flex h-11 shrink-0 items-center gap-1 border-b bg-chrome px-3">
-        <Link to="/" className="mr-1 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Oriel, start page">
+        <Link to="/" className="mr-1 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Opklar, start page">
           <Logo />
-          <span className="text-[14px] font-semibold tracking-[-0.02em]">Oriel</span>
+          <span className="text-[14px] font-semibold tracking-[-0.02em]">Opklar</span>
         </Link>
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />
         <ProjectMenu account={account} />
@@ -338,7 +338,7 @@ function UserMenu({ account }: { account: Account }) {
   )
 }
 
-/** Oriel's mark (public/icon.svg; its source is docs/brand/oriel-mark.svg). */
+/** The mark: a window's three lights, placed as the sign for "because" (public/icon.svg; its source is docs/brand/mark.svg). */
 export function Logo({ className }: { className?: string }) {
   return <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" aria-hidden className={cn('size-5 shrink-0', className)} />
 }

@@ -33,7 +33,7 @@ for f in dist/assets/*.js.map; do
     --data-binary @"$f"
 done`}
         />
-        <p>Keep maps off your public web server: Oriel only needs them here. A query key from API keys works in CI.</p>
+        <p>Keep maps off your public web server: Opklar only needs them here. A query key from API keys works in CI.</p>
       </Panel>
       <Panel title="Uploaded" bodyClassName="p-1">
         <ErrorBox error={error} />

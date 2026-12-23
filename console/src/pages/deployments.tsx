@@ -193,7 +193,7 @@ export function DeploymentsPage() {
               initialSort={{ key: 'when', desc: true }}
               empty={
                 <Empty icon={<GitBranch className="size-5" />} title="No deploys in this period">
-                  Deploys appear on their own when a service reports a new service.version in its traces. To add the commit and a link, tell Oriel from your pipeline:
+                  Deploys appear on their own when a service reports a new service.version in its traces. To add the commit and a link, tell Opklar from your pipeline:
                   <div className="mt-3 text-left">
                     <CodeBlock
                       code={`curl -X POST ${location.origin}/v1/deployments \\

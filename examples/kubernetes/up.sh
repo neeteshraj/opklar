@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # A three-node Kubernetes cluster (k3s, in Docker) running the example shop and the OpenTelemetry Collector,
-# sending to the Oriel on this machine: what the Infrastructure page shows.
+# sending to the Opklar on this machine: what the Infrastructure page shows.
 #   ORIEL_API_KEY=<ingest key> examples/kubernetes/up.sh
 # Uses its own kubeconfig (examples/kubernetes/.kubeconfig); your current kubectl context is never touched.
 # Remove with examples/kubernetes/down.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
-# The same ports Oriel was started with (its .env), if any.
+# The same ports Opklar was started with (its .env), if any.
 [ -f ../../.env ] && set -a && . ../../.env && set +a
 : "${ORIEL_API_KEY:?set ORIEL_API_KEY to an ingest key from Settings}"
 K3S=rancher/k3s:${K3S_VERSION:-v1.34.1-k3s1}
@@ -52,7 +52,7 @@ for node in oriel-k8s-server oriel-k8s-agent-1 oriel-k8s-agent-2; do
 done
 wait
 
-# Pods reach Oriel on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
+# Pods reach Opklar on this machine through Docker's host gateway, by address: pods do not resolve Docker names.
 HOST_IP=$(docker run --rm --network $NET alpine:3 getent ahostsv4 host.docker.internal | awk 'NR==1 {print $1}')
 [ -n "$HOST_IP" ] || { echo "could not find this machine's address from the cluster's network" >&2; exit 1; }
 URL=${ORIEL_OTLP_URL:-http://oriel-ingestion:${ORIEL_INGEST_PORT:-8080}}

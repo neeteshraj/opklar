@@ -97,7 +97,7 @@ ${row('Deploys that made things worse', r.worse_deploys.length ? r.worse_deploys
 ${r.open_actions.length ? `<ul style="margin:0;padding-left:18px">${r.open_actions.slice(0, 15).map((a) => `<li style="margin:4px 0">${esc(a.text)}${a.owner ? ` <span style="color:#6b6e78">(${esc(a.owner)})</span>` : ''}<br><span style="color:#6b6e78;font-size:12px">from ${esc(a.incident)}</span></li>`).join('')}${r.open_actions.length > 15 ? `<li>and ${r.open_actions.length - 15} more</li>` : ''}</ul>` : '<p style="margin:0;color:#6b6e78">None: nothing left to do.</p>'}
 ${r.console ? `<p style="margin:20px 0 0"><a href="${esc(link('/incidents'))}" style="color:#5b4bd5">Incidents</a> &nbsp;·&nbsp; <a href="${esc(link('/incidents?view=actions'))}" style="color:#5b4bd5">Action items</a></p>` : ''}
 </div>
-<p style="max-width:620px;margin:12px auto 0;color:#6b6e78;font-size:12px">Sent by Oriel. Change who gets it under Settings, Weekly report.</p>
+<p style="max-width:620px;margin:12px auto 0;color:#6b6e78;font-size:12px">Sent by Opklar. Change who gets it under Settings, Weekly report.</p>
 </body></html>`
   return { subject, text: lines.join('\n'), html }
 }

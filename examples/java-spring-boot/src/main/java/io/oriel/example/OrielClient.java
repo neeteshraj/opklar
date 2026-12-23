@@ -62,7 +62,7 @@ public final class OrielClient implements AutoCloseable {
         failures = 0;
       }
       if (stopping) {
-        if (!batch.isEmpty()) log.warn("Oriel unreachable at shutdown, events lost");
+        if (!batch.isEmpty()) log.warn("Opklar unreachable at shutdown, events lost");
         return;
       }
     }

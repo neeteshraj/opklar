@@ -149,7 +149,7 @@ ${s.maintenance.length ? `<section class="notices" aria-label="Maintenance">${s.
 ${rows}
 </div>
 ${s.past.length ? `<h3 class="past">Past incidents and maintenance</h3><section class="notices">${s.past.map((n) => notice(n, false)).join('')}</section>` : ''}
-<footer><span>Updated ${esc(s.updated_at.slice(0, 16).replace('T', ' '))} UTC · refreshes when you reload</span><span>Monitored with <a href="https://github.com/neeteshraj/oriel" rel="noopener">Oriel</a></span></footer>
+<footer><span>Updated ${esc(s.updated_at.slice(0, 16).replace('T', ' '))} UTC · refreshes when you reload</span><span>Monitored with <a href="https://github.com/neeteshraj/oriel" rel="noopener">Opklar</a></span></footer>
 </main>
 </body>
 </html>`

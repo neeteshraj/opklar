@@ -11,7 +11,7 @@ const INFO = {
   name: 'oriel',
   cluster_name: 'oriel',
   version: { number: '8.11.0', build_flavor: 'default', lucene_version: '9.8.0', minimum_wire_compatibility_version: '7.17.0', minimum_index_compatibility_version: '7.0.0' },
-  tagline: 'Oriel accepts Elasticsearch _bulk requests for logs',
+  tagline: 'Opklar accepts Elasticsearch _bulk requests for logs',
 }
 
 /**

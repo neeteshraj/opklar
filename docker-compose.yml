@@ -1,9 +1,9 @@
 name: oriel
 
 # Local development and the tests: built from source, single nodes, default credentials, no TLS.
-# To run Oriel on a server, use deploy/ instead (published image, secrets in .env, an installer).
-# Oriel monitors itself: its services send their own traces and metrics to its own ingestion API, into
-# the "Oriel (this server)" project.
+# To run Opklar on a server, use deploy/ instead (published image, secrets in .env, an installer).
+# Opklar monitors itself: its services send their own traces and metrics to its own ingestion API, into
+# the "Opklar (this server)" project.
 x-otel: &otel
   OTEL_EXPORTER_OTLP_ENDPOINT: http://ingestion-api:8080
   OTEL_EXPORTER_OTLP_HEADERS: x-api-key=oriel-self-ingest-key
@@ -125,7 +125,7 @@ services:
       ORIEL_PUBLIC_URL: http://localhost:${ORIEL_PORT:-8081}
       # Accounts: anyone may sign up locally; plain HTTP, so the session cookie cannot be Secure here.
       SIGNUP: open
-      # Every local account sees Oriel's own telemetry; a production chart gives it to the first account only.
+      # Every local account sees Opklar's own telemetry; a production chart gives it to the first account only.
       SELF_PROJECT: oriel-self
       SELF_PROJECT_ACCESS: all
       COOKIE_SECURE: "false"
@@ -136,7 +136,7 @@ services:
       ORIEL_GRPC_URL: localhost:${ORIEL_GRPC_PORT:-50051}
       # Alert emails go to Mailpit, which keeps them for reading at http://localhost:8025.
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
-      ALERT_EMAIL_FROM: Oriel alerts <alerts@oriel.localhost>
+      ALERT_EMAIL_FROM: Opklar alerts <alerts@oriel.localhost>
     # Lets alert webhooks reach a receiver on the host (the tests run one); built in on Docker Desktop.
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["${ORIEL_PORT:-8081}:8081"]
@@ -148,7 +148,7 @@ services:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
   # Host ports come from .env when set (ORIEL_PORT, ORIEL_INGEST_PORT, ORIEL_GRPC_PORT, ORIEL_CLICKHOUSE_PORT,
-  # ORIEL_REDIS_PORT, ORIEL_KAFKA_PORT, ORIEL_MAIL_PORT), so Oriel can run beside a stack using the defaults.
+  # ORIEL_REDIS_PORT, ORIEL_KAFKA_PORT, ORIEL_MAIL_PORT), so Opklar can run beside a stack using the defaults.
   # Catches alert emails locally: nothing leaves the machine. Read them at http://localhost:8025.
   mailpit:
     image: axllent/mailpit:v1.27

@@ -46,7 +46,7 @@ public sealed class OrielClient(IHttpClientFactory http, ILogger<OrielClient> lo
                 failures = 0;
             }
             if (!stopping.IsCancellationRequested) continue;
-            if (batch.Count > 0) logger.LogWarning("Oriel unreachable at shutdown, events lost");
+            if (batch.Count > 0) logger.LogWarning("Opklar unreachable at shutdown, events lost");
             return;
         }
     }

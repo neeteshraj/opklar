@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or upgrades Oriel on this machine with Docker Compose, and says what happened at every step.
+# Installs or upgrades Opklar on this machine with Docker Compose, and says what happened at every step.
 #
 #   ./install.sh            asks before changing anything it needs to (busy ports, missing settings)
 #   ./install.sh --yes      takes every suggestion without asking, for scripts and CI
@@ -32,13 +32,20 @@ docker info >/dev/null 2>&1 || fail "Docker is installed but not running (or thi
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is missing (the 'docker compose' command). Install the compose plugin: https://docs.docker.com/compose/install/"
 ok "$(docker --version | cut -d, -f1), compose $(docker compose version --short)"
 MEM=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
-if ((MEM > 0 && MEM < 4 * 1024 * 1024 * 1024)); then
-  warn "Docker has $((MEM / 1024 / 1024)) MB of memory; Oriel wants about 4 GB (ClickHouse alone takes up to 2.5)."
+# A machine sold with 6 GB reports a little less.
+if ((MEM > 0 && MEM < 5632 * 1024 * 1024)); then
+  warn "Docker has $((MEM / 1024 / 1024)) MB of memory; Opklar wants about 6 GB (ClickHouse takes up to 2.5, Redpanda and Redis up to 1 each)."
 else
   ok "memory: $((MEM / 1024 / 1024 / 1024)) GB available to Docker"
 fi
 
 step "Getting the files"
+# In a folder of another project this would start its containers and write into its settings.
+for f in docker-compose.yml .env; do
+  if [[ -f $f ]] && ! grep -q ORIEL_ "$f"; then
+    fail "The $f in $PWD belongs to something else. Give Opklar a folder of its own: mkdir oriel && mv install.sh oriel/ && cd oriel && ./install.sh"
+  fi
+done
 for f in docker-compose.yml .env.example; do
   if [[ -f $f ]]; then ok "$f is here"; continue; fi
   curl -fsSL "$RAW/$f" -o "$f" || fail "Could not download $f from $RAW. Download it by hand next to this script."
@@ -101,7 +108,7 @@ choose() {
       answer=$(ask "Use $suggestion? Press Enter to accept, or type another port:")
       answer=${answer:-$suggestion}
       if ! valid "$answer"; then warn "'$answer' is not a port (1-65535)."; continue; fi
-      if [[ $taken == *" $answer "* ]]; then warn "$answer is already chosen for another of Oriel's ports."; continue; fi
+      if [[ $taken == *" $answer "* ]]; then warn "$answer is already chosen for another of Opklar's ports."; continue; fi
       if busy "$answer"; then warn "$answer is in use too; pick another."; continue; fi
       ((answer < 1024)) && warn "$answer is below 1024: on Linux that needs root or a Docker configured to allow it."
       break
@@ -117,7 +124,7 @@ choose ORIEL_INGEST_PORT "OTLP over HTTP" 8080
 choose ORIEL_GRPC_PORT "OTLP over gRPC" 50051
 PORT=$(get ORIEL_PORT) INGEST=$(get ORIEL_INGEST_PORT) GRPC=$(get ORIEL_GRPC_PORT)
 
-# The addresses Oriel shows people follow the ports, unless they were set to a real host name.
+# The addresses Opklar shows people follow the ports, unless they were set to a real host name.
 step "Addresses"
 host_of() { sed -E 's#^[a-z]+://##; s#[:/].*$##' <<<"$1"; }
 public=$(get ORIEL_PUBLIC_URL)
@@ -133,11 +140,11 @@ else
 fi
 
 # ---------------------------------------------------------------- start
-step "Starting Oriel"
+step "Starting Opklar"
 docker compose -p "$PROJECT" config -q 2>/tmp/oriel-config.$$ || { cat /tmp/oriel-config.$$ >&2; rm -f /tmp/oriel-config.$$; fail "docker-compose.yml or .env is not valid (above)."; }
 rm -f /tmp/oriel-config.$$
 printf '  %spulling images (the first time takes a few minutes)%s\n' "$D" "$N"
-docker compose -p "$PROJECT" pull --quiet --policy missing || fail "Could not pull the images. If the Oriel image is private, run: docker login ghcr.io"
+docker compose -p "$PROJECT" pull --quiet --policy missing || fail "Could not pull the images. If the Opklar image is private, run: docker login ghcr.io"
 ok "images ready"
 if ! docker compose -p "$PROJECT" up -d --wait --wait-timeout 300; then
   printf '\n%sSome services did not become healthy:%s\n' "$R" "$N" >&2
@@ -147,7 +154,7 @@ if ! docker compose -p "$PROJECT" up -d --wait --wait-timeout 300; then
     printf '\n%s--- last lines from %s ---%s\n' "$B" "$s" "$N" >&2
     docker compose -p "$PROJECT" logs --no-color --tail 25 "$s" >&2
   done
-  fail "Oriel did not start. Fix what the logs above say, then run this script again: it keeps your settings and data."
+  fail "Opklar did not start. Fix what the logs above say, then run this script again: it keeps your settings and data."
 fi
 docker compose -p "$PROJECT" ps --format '  {{.Service}}: {{.Status}}'
 

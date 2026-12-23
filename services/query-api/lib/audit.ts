@@ -1,7 +1,7 @@
 // The audit trail: who did what, to what, from where, and whether it was allowed. Every change through the API is
 // recorded, sign-ins and refusals included; reads of data too when the server asks for them (HIPAA expects access
 // to health data to be logged). Bodies are never stored, only the names of the fields a change set, so passwords,
-// keys and patient data stay out of it. Entries are batched into ClickHouse; nothing in Oriel can edit or delete them.
+// keys and patient data stay out of it. Entries are batched into ClickHouse; nothing in Opklar can edit or delete them.
 import type { ClickHouseClient } from '@clickhouse/client'
 import { log } from '../../shared/runtime.ts'
 import { security } from './security.ts'

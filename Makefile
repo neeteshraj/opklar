@@ -42,7 +42,7 @@ burst: ## Traffic spike past the rate limit
 helm-test: ## Install the Helm chart on a throwaway k3s cluster in Docker and send events through it
 	bash charts/test/run.sh
 
-chaos: ## Kill ClickHouse, stall Redis, inject poison; verify nothing is lost and Oriel recorded each failure
+chaos: ## Kill ClickHouse, stall Redis, inject poison; verify nothing is lost and Opklar recorded each failure
 	$(MAKE) up
 	bash load-tests/chaos.sh
 

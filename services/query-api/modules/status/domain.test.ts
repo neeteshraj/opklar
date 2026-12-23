@@ -13,7 +13,7 @@ test("a status page's own domain serves that page, and only it", () => {
   // The page's own links, as rendered, stay as they are.
   assert.equal(at('/status/acme/subscribe'), '/status/acme/subscribe')
   assert.equal(at('/status/acme'), '/status/acme')
-  // Anything else of Oriel is not reachable there: it lands under the page, where nothing answers.
+  // Anything else of Opklar is not reachable there: it lands under the page, where nothing answers.
   assert.equal(at('/v1/auth/me'), '/status/acme/v1/auth/me')
   assert.equal(at('/console/'), '/status/acme/console/')
   assert.equal(at('/status/other'), '/status/acme/status/other')

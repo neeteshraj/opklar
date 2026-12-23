@@ -52,7 +52,7 @@ async function sendReplay(run: string, traceId: string) {
   const at = Date.now() - 60_000
   const text = (n: number, textContent: string) => ({ type: 3, id: n, textContent })
   const element = (n: number, tagName: string, childNodes: object[]) => ({ type: 2, id: n, tagName, attributes: {}, childNodes })
-  const page = { type: 0, id: 1, childNodes: [element(2, 'html', [element(3, 'head', []), element(4, 'body', [element(5, 'h1', [text(6, 'Checkout')])])])] }
+  const page = { type: 0, id: 1, childNodes: [element(2, 'html', [element(3, 'head', []), element(4, 'body', [element(5, 'h1', [text(6, 'Checkout')]), element(7, 'input', [])])])] }
   const note = (dt: number, tag: string, payload: object) => ({ type: 5, timestamp: at + dt, data: { tag, payload } })
   const body = {
     session_id: id, chunk: 0, started_at: at, ended_at: at + 5000, url: 'https://shop.test/checkout', user_id: `maya_${run}`, anonymous_id: `console_${run}_0`, clicks: 1, frustrations: [{ at: at + 1500, kind: 'rage', target: 'button#pay', text: 'Pay', url: 'https://shop.test/checkout' }],
@@ -63,6 +63,8 @@ async function sendReplay(run: string, traceId: string) {
       { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
       { type: 2, timestamp: at + 1, data: { node: page, initialOffset: { top: 0, left: 0 } } },
       note(2, 'oriel.privacy', { masking: 'strict', text: 'all', mask: '', block: '', console: 'errors' }),
+      // The visitor goes into the field.
+      { type: 3, timestamp: at + 1000, data: { source: 2, type: 5, id: 7 } },
       note(1500, 'oriel.click', { target: 'button#pay', text: '' }),
       note(2500, 'oriel.console', { level: 'warn', message: 'retrying' }),
       note(5000, 'oriel.page', { href: 'https://shop.test/cart' }),
@@ -335,6 +337,15 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     // The recording says what it hides, and lists what happened in it.
     await send('Page.navigate', { url: `${BASE}/replays/${replayId}` })
     await until(`document.body.textContent.includes('Strict masking') && document.body.textContent.includes('/api/pay')`, 'the replay, its masking and its requests')
+
+    // The keyboard stays with the viewer when the visitor's own focus moves: space still pauses after it did.
+    const space = async () => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: type === 'keyDown' ? ' ' : undefined })
+    }
+    await space()
+    await until(`!!document.querySelector('[aria-label="Pause"]') && document.querySelector('[aria-label="Position in the recording"]').value > 1500`, 'the replay, playing past the moment the field was focused')
+    await space()
+    await until(`!!document.querySelector('[aria-label="Play"]')`, 'the replay, paused with the space bar', 1500)
 
     // The incident of the rage click rule, which has fired by now, shows the replay it is about.
     const { incidents } = (await (await fetch(`${QUERY_URL}/v1/incidents`, { headers: { 'x-api-key': keys.query } })).json()) as any

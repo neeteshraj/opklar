@@ -164,7 +164,7 @@ export class ScimService {
         const n = value as ScimUserInput['name']
         change.displayName = displayOf({ name: n }) || change.displayName
       } else if (p === 'externalid') change.externalId = remove ? null : String(value ?? '') || null
-      // Anything else (title, phone numbers, enterprise attributes...) Oriel does not keep: accepted and ignored.
+      // Anything else (title, phone numbers, enterprise attributes...) Opklar does not keep: accepted and ignored.
     }
     for (const op of ops) {
       const kind = (op.op ?? '').toLowerCase()

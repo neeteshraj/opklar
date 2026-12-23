@@ -10,3 +10,5 @@ target/
 dist/
 .next
 next-env.d.ts
+website/AGENTS.md
+*.tsbuildinfo

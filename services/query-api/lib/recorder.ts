@@ -1,4 +1,4 @@
-// Recording a browser journey: a person clicks and types on a picture of the page (Oriel's headless Chrome,
+// Recording a browser journey: a person clicks and types on a picture of the page (Opklar's headless Chrome,
 // screencast), their input goes to the real page, and each step is written down as a journey action with a
 // selector that finds the same element next time.
 import type { Action } from './browser-check.ts'

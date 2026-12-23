@@ -1,5 +1,5 @@
-// Oriel session replay, for your own web pages: records what the page shows (rrweb) and the requests it makes,
-// and sends both to your Oriel server. Built to /console/oriel-replay.js; add it with one tag:
+// Opklar session replay, for your own web pages: records what the page shows (rrweb) and the requests it makes,
+// and sends both to your Opklar server. Built to /console/oriel-replay.js; add it with one tag:
 //
 //   <script src="https://oriel.example.com/console/oriel-replay.js"
 //           data-key="<ingest key>" data-endpoint="https://ingest.oriel.example.com" defer></script>
@@ -60,7 +60,7 @@ const blockSelector = selectorOf(script?.dataset.block, 'data-block')
 const consoleLevels = consoleLevelsOf(script?.dataset.console, strict)
 const propagate = new Set((script?.dataset.propagate ?? location.origin).split(/\s+/).filter(Boolean))
 const target = `${endpoint}/v1/replay`
-/** What Oriel's own scripts send is not the page's traffic. */
+/** What Opklar's own scripts send is not the page's traffic. */
 const ours = (url: string) => url.startsWith(target) || url.startsWith(`${endpoint}/v1/events/batch`)
 
 /** A session lasts until the tab has been left alone for 30 minutes. */

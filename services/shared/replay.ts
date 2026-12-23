@@ -14,7 +14,7 @@ const MAX_ERROR = 300
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
 const traceId = z.string().regex(/^[0-9a-f]{32}$/)
-/** What the page sends, once unpacked. Events are rrweb's; Oriel only counts them. */
+/** What the page sends, once unpacked. Events are rrweb's; Opklar only counts them. */
 export const chunkSchema = z.object({
   session_id: id,
   chunk: z.number().int().min(0).max(100_000),

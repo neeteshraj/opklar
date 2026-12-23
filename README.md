@@ -1,8 +1,10 @@
-<p align="center"><img src="docs/brand/oriel-banner.png" alt="Oriel" width="600"></p>
+<p align="center"><img src="docs/brand/banner.png" alt="Opklar" width="600"></p>
 
-# Oriel
+# Opklar
 
-Open, self-hosted observability for any application. Oriel takes OpenTelemetry traces, logs and metrics, Kubernetes and host data, and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
+Open, self-hosted observability for any application. Opklar takes OpenTelemetry traces, logs and metrics, Kubernetes and host data, and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
+
+The name is Danish for “clear it up”. Commands, settings, file names and this repository still use the project's first name, `oriel`.
 
 ![Services, the OpenTelemetry Collector and apps send OTLP and product events to the ingestion API, which checks keys and limits in Redis and queues them in Redpanda. The stream worker batches them into ClickHouse, with retries and a dead-letter topic. The query API reads ClickHouse and Redis, serves the console, evaluates alerts and SLOs, and sends notifications.](docs/architecture.png)
 
@@ -21,12 +23,12 @@ Open the console at [localhost:8081](http://localhost:8081) and **create an acco
 |---|---|
 | Console | [localhost:8081](http://localhost:8081) |
 | Ingestion: OTLP/HTTP (`/v1/traces`, `/v1/logs`, `/v1/metrics`), events (`/v1/events/batch`) | `localhost:8080` |
-| Ingestion: OTLP/gRPC and Oriel gRPC | `localhost:50051` |
+| Ingestion: OTLP/gRPC and Opklar gRPC | `localhost:50051` |
 | Query API | `localhost:8081/v1/…` |
 
-**Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `ORIEL_PORT` (console and query API), `ORIEL_INGEST_PORT`, `ORIEL_GRPC_PORT`, `ORIEL_CLICKHOUSE_PORT`, `ORIEL_REDIS_PORT`, `ORIEL_KAFKA_PORT`, `ORIEL_MAIL_PORT`. The links Oriel shows and the tests follow them.
+**Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `ORIEL_PORT` (console and query API), `ORIEL_INGEST_PORT`, `ORIEL_GRPC_PORT`, `ORIEL_CLICKHOUSE_PORT`, `ORIEL_REDIS_PORT`, `ORIEL_KAFKA_PORT`, `ORIEL_MAIL_PORT`. The links Opklar shows and the tests follow them.
 
-Oriel watches itself: its services send their own traces and metrics into the **Oriel (this server)** project, which every local account can open. Alert emails are caught by Mailpit at [localhost:8025](http://localhost:8025).
+Opklar watches itself: its services send their own traces and metrics into the **Opklar (this server)** project, which every local account can open. Alert emails are caught by Mailpit at [localhost:8025](http://localhost:8025).
 
 ## Send telemetry
 
@@ -81,13 +83,13 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email with a role: viewer, editor, admin, or one you define by ticking the scopes it allows. Each invitation is a one-use link for that address. New accounts confirm their email address, and forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
-**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Oriel monitors itself: the `oriel-self` project holds its own services' traces and metrics, open to the first account (every account, locally).
+**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Opklar monitors itself: the `oriel-self` project holds its own services' traces and metrics, open to the first account (every account, locally).
 
 Every view's state lives in the URL, so any view can be bookmarked or shared.
 
 ## Roadmap
 
-Oriel aims to cover everything an observability platform should, then go further by joining it with product data.
+Opklar aims to cover everything an observability platform should, then go further by joining it with product data.
 
 | | |
 |---|---|
@@ -120,7 +122,7 @@ make replay-dlq -- --since=1h --error=SchemaError
 
 ## On a server, with Docker Compose
 
-The repository's own `docker-compose.yml` builds from source for development. To run Oriel for real on one machine, take the two files in [deploy/](deploy) instead: they pull the published image, keep every secret in `.env` and run nothing extra.
+The repository's own `docker-compose.yml` builds from source for development. To run Opklar for real on one machine, take the two files in [deploy/](deploy) instead: they pull the published image, keep every secret in `.env` and run nothing extra.
 
 ```sh
 mkdir oriel && cd oriel
@@ -128,7 +130,7 @@ curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/insta
 ./install.sh
 ```
 
-The installer checks Docker and its memory, downloads the compose file, generates the secrets, and checks the three host ports Oriel needs (8081 console, 8080 OTLP/HTTP, 50051 OTLP/gRPC). When one is taken, it names what holds it and suggests free ones, or takes a port you type. It writes your choices to `.env`, starts the stack, waits until every service is healthy, and prints the addresses. If something fails, it shows the failing service's last log lines. Run it again at any time: it keeps your settings and data. `./install.sh --yes` takes every suggestion without asking. Redpanda, ClickHouse and Redis are never published to the host, so they cannot clash with anything already running.
+The installer checks Docker and its memory, downloads the compose file, generates the secrets, and checks the three host ports Opklar needs (8081 console, 8080 OTLP/HTTP, 50051 OTLP/gRPC). When one is taken, it names what holds it and suggests free ones, or takes a port you type. It writes your choices to `.env`, starts the stack, waits until every service is healthy, and prints the addresses. If something fails, it shows the failing service's last log lines. Run it again at any time: it keeps your settings and data. `./install.sh --yes` takes every suggestion without asking. Redpanda, ClickHouse and Redis are never published to the host, so they cannot clash with anything already running.
 
 Open `ORIEL_PUBLIC_URL/console` and sign up: the first account owns the server, and everyone after is invited. Apps send to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC) with their project's ingest key in `x-api-key`. Put a TLS proxy (Caddy, nginx, a cloud load balancer) in front of port 8081 and keep `COOKIE_SECURE=true`. For a plain-HTTP trial on localhost, set it to `false`. Pin `ORIEL_VERSION` to a release, and upgrade by changing it and running `docker compose up -d` again. The setup step migrates the schema on start.
 
@@ -150,13 +152,13 @@ Each pod first runs an idempotent setup step that creates the topics, the ClickH
 
 ## Examples
 
-[examples/](examples) is a small shop in five languages: a Node gateway, a Python catalog with a Redis cache, a .NET orders service, a Java payments service and a Swift app driving traffic. They call each other and are traced with OpenTelemetry, so Oriel shows traces across languages, the service map with its gateway, databases, cache and an outside API, exceptions, logs and metrics from each:
+[examples/](examples) is a small shop in five languages: a Node gateway, a Python catalog with a Redis cache, a .NET orders service, a Java payments service and a Swift app driving traffic. They call each other and are traced with OpenTelemetry, so Opklar shows traces across languages, the service map with its gateway, databases, cache and an outside API, exceptions, logs and metrics from each:
 
 ```sh
 ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
 ```
 
-Any language works the same way: point its OpenTelemetry SDK at Oriel with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect your app shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
+Any language works the same way: point its OpenTelemetry SDK at Opklar with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect your app shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
 
 ## Benchmarks
 
@@ -171,7 +173,7 @@ Measured on an Apple M5 Pro (Docker: 15 CPUs, 7.7 GiB), with k6 on the same mach
 
 Latency is the time to acknowledge a batch of 50 events. Every batch is written to all Kafka replicas before it is acknowledged. After the load stops, storage catches up in 4 seconds. Draining a backlog, the worker stores about 50,000 events/s.
 
-**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic. The test also checks that Oriel's own metrics (the `oriel-self` project) recorded the retried inserts, the dead letters and Redis failing open, which is what an alert rule on them watches.
+**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic. The test also checks that Opklar's own metrics (the `oriel-self` project) recorded the retried inserts, the dead letters and Redis failing open, which is what an alert rule on them watches.
 
 The p99 needs a quiet machine. With a large build running at the same time, it rose to seconds.
 
@@ -182,7 +184,7 @@ The p99 needs a quiet machine. With a large build running at the same time, it r
 | `make test` | Lint, types, unit tests |
 | `make e2e` | The running stack, from request to result, and every console page in headless Chrome |
 | `make bench` / `make burst` | Sustained load / a spike past the rate limit (needs [k6](https://k6.io)) |
-| `make chaos` | No lost events under failure, and each failure visible in Oriel's own metrics |
+| `make chaos` | No lost events under failure, and each failure visible in Opklar's own metrics |
 | `make helm-test` | The Helm chart, installed on a throwaway Kubernetes cluster |
 
 ## Before production
@@ -191,7 +193,7 @@ The root `docker-compose.yml` is for development: default passwords, open sign-u
 
 - **TLS** in front of the console and both ingestion ports. They speak plain HTTP and plaintext gRPC.
 - **Keys.** Each project's keys are made and revoked in Settings. Ingest keys can ship in apps; query keys must stay private.
-- **Replication.** Redpanda runs as one broker without fsync, so a host crash can lose acknowledged events. See [ADR 002](docs/adr/002-redpanda-vs-kafka.md).
+- **Replication.** Redpanda runs as one broker: one copy of what is waiting, on one disk. Lose that disk and you lose what had not reached ClickHouse yet. Three brokers with a replication factor of 3 keep it. See [ADR 002](docs/adr/002-redpanda-vs-kafka.md).
 - **Backups** of ClickHouse (telemetry, dashboards, alert rules, SLOs and saved views) and Redis (accounts, sessions, projects and keys).
 - **Retention.** Traces, logs and exceptions are kept 15 days, metrics 30, alert history 90, by default; the server owner changes it in Settings, Data retention. Product events are kept until you delete them.
 - **Regulated data.** For HIPAA or SOC 2, follow [docs/compliance.md](docs/compliance.md): two-factor sign-in, automatic sign-out, the audit trail, TLS to every store (including `KAFKA_TLS` and SASL for Kafka), encryption at rest, and what remains yours to do.

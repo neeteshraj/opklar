@@ -1,8 +1,8 @@
-// A probe agent: runs a project's uptime checks from wherever it is started, and reports to Oriel.
-//   ORIEL_URL           the address of Oriel's console and API, e.g. https://oriel.example.com
+// A probe agent: runs a project's uptime checks from wherever it is started, and reports to Opklar.
+//   ORIEL_URL           the address of Opklar's console and API, e.g. https://oriel.example.com
 //   ORIEL_PROBE_TOKEN   the token Settings showed when the location was added (Monitor, Uptime, Locations)
 //   BROWSER_URL         optional: a headless Chrome's DevTools address (http://chrome:9222), to run browser checks
-// It needs to reach Oriel and the addresses it checks, nothing else: no database, no queue.
+// It needs to reach Opklar and the addresses it checks, nothing else: no database, no queue.
 import { log } from '../shared/logger.ts'
 import type { ProbeSpec } from '../query-api/lib/probe.ts'
 import { type BrowserOptions, runCheck, type Step } from '../query-api/lib/api-check.ts'
@@ -10,7 +10,7 @@ import type { BrowserTimings } from '../query-api/lib/browser-check.ts'
 import type { DnsOptions } from '../query-api/lib/net-check.ts'
 
 // 2: runs multi-step API checks; 3: with the secrets they use; 4: browser checks, when "+browser" says there is a
-// browser to run them in; 5: TCP ports and DNS names. Oriel sends each only to agents that say so.
+// browser to run them in; 5: TCP ports and DNS names. Opklar sends each only to agents that say so.
 const browserUrl = process.env.BROWSER_URL || undefined
 const VERSION = `oriel-probe/5${browserUrl ? ' +browser' : ''}`
 const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
@@ -35,7 +35,7 @@ async function refresh() {
   try {
     const res = await fetch(`${base}/v1/probe/checks`, { headers, signal: AbortSignal.timeout(15_000) })
     if (res.status === 401) throw new Error('the probe token was not accepted: was the location removed?')
-    if (!res.ok) throw new Error(`Oriel answered ${res.status}`)
+    if (!res.ok) throw new Error(`Opklar answered ${res.status}`)
     const body = (await res.json()) as { location: string; checks: Check[] }
     if (location !== body.location || checks.length !== body.checks.length) log.info({ location: body.location, checks: body.checks.length }, 'checks to run')
     location = body.location
@@ -63,17 +63,17 @@ function tick() {
   }
 }
 
-/** Sends what has been probed; kept for the next try if Oriel cannot be reached, up to a limit. */
+/** Sends what has been probed; kept for the next try if Opklar cannot be reached, up to a limit. */
 async function flush() {
   if (!pending.length) return
-  // Up to 1000 results, and screenshots up to about 8 MB, so a batch stays under what Oriel accepts.
+  // Up to 1000 results, and screenshots up to about 8 MB, so a batch stays under what Opklar accepts.
   let size = 0
   let n = 0
   while (n < Math.min(pending.length, 1000) && (n === 0 || size + (pending[n]!.screenshot?.length ?? 0) < 8_000_000)) size += pending[n++]!.screenshot?.length ?? 0
   const batch = pending.splice(0, n)
   try {
     const res = await fetch(`${base}/v1/probe/results`, { method: 'POST', headers, body: JSON.stringify(batch), signal: AbortSignal.timeout(15_000) })
-    if (!res.ok) throw new Error(`Oriel answered ${res.status}`)
+    if (!res.ok) throw new Error(`Opklar answered ${res.status}`)
   } catch (err) {
     // ponytail: screenshots are dropped from what waits, so an outage cannot fill memory with them.
     pending.unshift(...batch.map((r) => ({ ...r, screenshot: null })))

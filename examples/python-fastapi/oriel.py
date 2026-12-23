@@ -1,4 +1,4 @@
-"""Background batching client for Oriel. Needs httpx."""
+"""Background batching client for Opklar. Needs httpx."""
 
 import asyncio
 import logging

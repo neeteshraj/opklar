@@ -1,3 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Oriel's mark: the letter O drawn in spans, the bars of a trace waterfall. Each span is one piece; together they make the picture. -->
-  <defs><linearGradient id="oriel" gradientUnits="userSpaceOnUse" x1="5" y1="2.5" x2="27" y2="29.5"><stop offset="0" stop-color="#22c3ff"/><stop offset=".5" stop-color="#4e74f8"/><stop offset="1" stop-color="#8b3dff"/></linearGradient></defs><g fill="url(#oriel)"><rect x="10.29" y="2.80" width="11.42" height="3.00" rx="1.50"/><rect x="5.22" y="7.48" width="21.56" height="3.00" rx="1.50"/><rect x="3.41" y="12.16" width="6.15" height="3.00" rx="1.50"/><rect x="22.44" y="12.16" width="6.15" height="3.00" rx="1.50"/><rect x="3.41" y="16.84" width="6.15" height="3.00" rx="1.50"/><rect x="22.44" y="16.84" width="6.15" height="3.00" rx="1.50"/><rect x="5.22" y="21.52" width="21.56" height="3.00" rx="1.50"/><rect x="10.29" y="26.20" width="11.42" height="3.00" rx="1.50"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <circle cx="6.1" cy="7" r="5.1" fill="#ff5f57"/>
+  <circle cx="17.9" cy="7" r="5.1" fill="#febc2e"/>
+  <circle cx="12" cy="17.2" r="5.1" fill="#28c840"/>
+</svg>

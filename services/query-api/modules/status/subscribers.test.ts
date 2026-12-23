@@ -94,7 +94,7 @@ const readable = (raw: string) => {
 before(async () => {
   await new Promise<void>((ok) => smtp.listen(0, '127.0.0.1', ok))
   const port = (smtp.address() as AddressInfo).port
-  const mailer = new Notifier({ smtpUrl: `smtp://127.0.0.1:${port}?ignoreTLS=true`, emailFrom: 'Oriel <status@oriel.example>', publicUrl: 'https://oriel.example' })
+  const mailer = new Notifier({ smtpUrl: `smtp://127.0.0.1:${port}?ignoreTLS=true`, emailFrom: 'Opklar <status@oriel.example>', publicUrl: 'https://oriel.example' })
   service = new StatusService(repo as never, uptime as never, mailer)
 })
 after(() => smtp.close())

@@ -38,7 +38,7 @@ export function NetBackground({ className }: { className?: string }) {
     let pulses: Pulse[] = []
 
     const paint = () => {
-      colors = { fg: css('--foreground') || '#888888', pulse: ['--s1', '--s2', '--s4', '--s5', '--primary'].map((v) => css(v) || '#7262ff') }
+      colors = { fg: css('--foreground') || '#888888', pulse: ['--s1', '--s2', '--s4', '--s5', '--primary'].map((v) => css(v) || '#888888') }
     }
     const spawn = (t = 0): Pulse => ({
       c: 2 + Math.floor(Math.random() * (COLS - 4)),
