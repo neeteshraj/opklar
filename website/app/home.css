@@ -8,8 +8,8 @@
   .hero .note { margin: 26px auto 0; font-size: 15px; color: var(--faint); text-wrap: balance; }
 
   /* The window: what broke, and why. Its height stays the same, whatever it shows. */
-  .why { display: grid; grid-template-columns: 324px minmax(0, 1fr); height: 640px; }
-  .why .side { margin: 8px; padding: 14px 8px 8px; border-radius: 14px; background: #f3f4f6; box-shadow: inset 0 0 0 .5px rgb(12 14 18 / .1); }
+  .why { display: grid; grid-template-columns: 316px minmax(0, 1fr); height: 700px; }
+  .why .side { display: flex; flex-direction: column; margin: 8px; padding: 14px 8px 8px; border-radius: 14px; background: #f3f4f6; box-shadow: inset 0 0 0 .5px rgb(12 14 18 / .1); }
   .why .lights { padding: 0 8px 18px; }
   .why .rows { display: grid; gap: 2px; }
   .why .rows button {
@@ -32,12 +32,73 @@
   .why h2 { margin: 12px 0 0; max-width: 23em; font: 600 clamp(23px, 2.15vw, 31px)/1.18 var(--ui); letter-spacing: -.022em; text-wrap: balance; }
   .why .chart { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .why .plot { flex: 1; min-height: 120px; height: auto; }
-  .why ul { list-style: none; margin: 38px 0 0; padding: 0; }
-  .why li { position: relative; display: grid; grid-template-columns: 20px 1fr auto; gap: 14px; align-items: center; min-height: 44px; font-size: 14.5px; }
-  .why li + li { border-top: 1px solid var(--line); }
-  .why li a { font-size: 13px; color: var(--faint); text-decoration: none; }
-  .why li a::after { content: ''; position: absolute; inset: 0; }
-  .why li:hover a { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+  .duty { display: flex; align-items: center; gap: 11px; margin: auto 0 0; padding: 14px 12px 6px; border-top: 1px solid var(--line-2); font-size: 13px; line-height: 1.35; color: var(--muted); }
+  .duty > b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--fg); color: #fff; font-size: 14px; font-weight: 600; }
+  .duty span b { font-weight: 600; color: var(--fg); }
+
+  /* What it is known from: each piece looks like the view it comes from */
+  .proofs { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 42px -24px 0 -20px; padding: 0; }
+  .proofs li { position: relative; display: flex; flex-direction: column; height: 214px; padding: 14px 18px 15px; border-radius: 14px; background: var(--bg-2); transition: background .15s; }
+  .proofs li:hover { background: var(--bg-3); }
+  .proofs a { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; text-decoration: none; }
+  .proofs a::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
+  .proofs a:focus-visible { outline: 0; }
+  .proofs a:focus-visible::after { outline: 2px solid var(--fg); outline-offset: -2px; }
+  .proofs a .i { width: 17px; height: 17px; }
+  .proofs p { min-height: 2.8em; margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--muted); text-wrap: pretty; }
+  .proof { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 9px; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+  .proof b { font-weight: 550; color: var(--fg); }
+  .proof em { font-style: normal; font-variant-numeric: tabular-nums; }
+  .proof strong { font-size: 34px; font-weight: 600; line-height: 1; letter-spacing: -.035em; color: var(--fg); }
+  .proof strong small { margin-left: 7px; font-size: 14px; font-weight: 450; letter-spacing: 0; color: var(--muted); }
+  .proof code { font: 400 12px/1.6 'SF Mono', ui-monospace, Menlo, 'Mono', monospace; color: var(--muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .proof .lane { grid-column: 1 / -1; position: relative; display: block; height: 9px; border-radius: 3px; overflow: hidden; }
+  .proof .lane i { position: absolute; inset-block: 0; left: 0; border-radius: 3px; background: #c2c8d0; }
+  .proof .span { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; }
+  .proof .bad .lane i { background: var(--red); }
+  .proof .comb .lane i { background: repeating-linear-gradient(90deg, var(--red) 0 2px, #ffc4bf 2px 4px); }
+  .proof .bad em, .proof .comb em { color: var(--err); font-weight: 600; }
+  .watch .proof .bad .lane i { background: var(--amber); }
+  .watch .proof .bad em { color: var(--warn); }
+  .proof[data-kind='versus'] { gap: 13px; }
+  .proof[data-kind='versus'] .lane { height: 12px; }
+  /* Forty lines, and thirty-nine of them the same */
+  .proof .each { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 6px; }
+  .proof .each i { height: 4px; border-radius: 2px; background: var(--fg); }
+  .proof .each .other { width: 62%; background: #b4bbc5; }
+  .proof code u { padding: 1px 4px; border-radius: 4px; background: #e3e6ea; text-decoration: none; }
+  .proof .cubes { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; }
+  .proof .cubes i { height: 23px; border-radius: 4px; background: var(--green); }
+  .proof .cubes .red { background: var(--red); }
+  .proof .flames { display: grid; gap: 2px; }
+  .proof .flames i { padding: 0 8px; border-radius: 5px; background: #dce0e5; font: 500 12px/21px var(--ui); color: var(--fg); }
+  .proof .flames .red { background: var(--red); color: #2b0603; }
+  .proof .lines { display: grid; gap: 2px; margin: 0 -8px; }
+  .proof .lines span { padding: 0 8px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+  .proof .lines .pale { color: var(--muted); }
+  .proof .lines .bad { background: #ffd9d6; color: #5c130c; }
+  .proof .lines .gone { color: var(--muted); text-decoration: line-through; }
+  .proof .seen { position: relative; display: grid; gap: 7px; width: min(100%, 178px); margin: 0 auto; padding: 11px 14px 9px; border-radius: 11px; background: #fff; box-shadow: var(--far); text-align: center; }
+  .proof .seen b { text-align: left; }
+  .proof .seen i { padding: 5px; border-radius: 6px; background: var(--fg); color: #fff; font-style: normal; font-weight: 600; font-size: 12px; }
+  .proof .seen span { font-size: 12px; font-weight: 550; color: var(--err); }
+  .proof .seen svg { position: absolute; right: 38px; bottom: 21px; width: 21px; height: 21px; fill: var(--fg); stroke: #fff; stroke-width: 16; paint-order: stroke; }
+  .proof .nights { display: flex; gap: 4px; }
+  .proof .nights i { flex: 1; height: 38px; border-radius: 4px; background: var(--green); }
+  .proof .nights .red { background: var(--red); }
+  .proof .ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .proof[data-kind='rise'] { gap: 6px; }
+  .proof[data-kind='rise'] strong { font-size: 27px; }
+  .proof[data-kind='rise'] svg { flex: 1; min-height: 0; width: 100%; max-height: 50px; }
+  .proof[data-kind='rise'] path { fill: none; stroke: var(--red); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .proof[data-kind='rise'] .fill { fill: rgb(255 95 87 / .16); stroke: none; }
+  .proof .place { display: grid; grid-template-columns: 9px 1fr auto; gap: 9px; align-items: center; }
+  .proof[data-kind='places'] { gap: 3px; }
+  .proof .place small { margin-right: 9px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  .proof .talk { display: flex; flex-wrap: wrap; gap: 3px; }
+  .proof .talk i { width: 20px; height: 8px; border-radius: 4px; background: #cdd2d9; }
+  .proof .talk i:nth-child(even) { width: 13px; background: #dfe3e8; }
+  .proof .says { align-self: end; padding: 6px 11px; border-radius: 12px 12px 3px 12px; background: var(--fg); color: #fff; font-weight: 500; }
 
   /* A chart */
   .chart { margin: 22px 0 0; }
@@ -55,7 +116,7 @@
   .plot .ok .fill { fill: rgb(40 200 64 / .14); }
   .plot .col { fill: #b9bfc8; }
   .plot .col.bad { fill: var(--red); }
-  .watch .col.bad { fill: var(--amber); }
+  .watch .plot .col.bad { fill: var(--amber); }
   .plot .col.ok { fill: var(--green); }
   .plot .grid { position: absolute; inset-inline: 0; border-top: 1px dashed var(--line-2); }
   .plot em { font: 500 12px/1 var(--ui); font-style: normal; }
@@ -73,9 +134,9 @@
     .why .answer h2 { animation: say .5s cubic-bezier(.2, .7, .2, 1) both; }
     .why .plot svg { animation: draw .9s cubic-bezier(.45, .05, .25, 1) both; }
     .why .plot .mark { animation: say .4s .45s cubic-bezier(.2, .7, .2, 1) both; }
-    .why li { animation: say .45s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(.5s + var(--n, 0) * .08s); }
-    .why li:nth-child(2) { --n: 1; }
-    .why li:nth-child(3) { --n: 2; }
+    .proofs li { animation: say .45s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(.5s + var(--n, 0) * .1s); }
+    .proofs li:nth-child(2) { --n: 1; }
+    .proofs li:nth-child(3) { --n: 2; }
   }
 
   /* The sections below it */
@@ -210,6 +271,10 @@
     .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .widget.large .face { min-height: 400px; }
   }
+  @media (min-width: 1241px) and (max-width: 1320px) {
+    .why { grid-template-columns: 284px minmax(0, 1fr); }
+    .proofs li { padding-inline: 14px; }
+  }
   @media (min-width: 1001px) and (max-width: 1180px) {
     .releases { font-size: 13px; }
     .releases span { gap: 7px; }
@@ -246,7 +311,7 @@
     .follow .log { margin: 0 16px; align-items: start; }
   }
 
-  @media (max-width: 1000px) {
+  @media (max-width: 1240px) {
     .why { grid-template-columns: minmax(0, 1fr); height: auto; }
     .why .side { min-width: 0; padding: 14px 0 8px; }
     .why .lights { padding: 0 16px 14px; }
@@ -254,20 +319,27 @@
     .why .rows { display: flex; gap: 6px; padding: 0 40px 0 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
     .why .rows button { flex: none; width: auto; scroll-snap-align: center; grid-template-columns: 9px auto; padding: 11px 14px; }
     .why .rows time, .why .rows span { display: none; }
-    .why .main { padding: 0 20px 18px; }
+    .why .main { padding: 0 20px 8px; }
+    .why .plot { min-height: 200px; }
+    .duty { display: none; }
+    .proofs { margin-inline: -12px; }
+  }
+  @media (max-width: 960px) {
+    /* One beside the other, to be pushed along: three on top of each other would hide what follows the window. */
+    .proofs { display: flex; margin: 40px -20px 0; padding: 0 20px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 20px; scrollbar-width: none; }
+    .proofs li { flex: none; width: min(86%, 290px); padding-inline: 14px; scroll-snap-align: start; }
   }
   @media (max-width: 640px) {
     .hero .ctas .btn { flex: 1 1 0; padding: 0 14px; }
     .why .main .bar { height: 48px; }
     .why .main .bar b { display: none; }
     .why h2 { margin-top: 2px; min-height: 0; }
-    .why .plot { flex: none; height: 150px; }
+    .why .plot { flex: none; min-height: 0; height: 150px; }
     .chart figcaption { flex-wrap: wrap; gap: 2px 8px; }
     .chart figcaption span { flex-basis: 100%; }
     .chart figcaption b { margin-left: 0; }
-    .why ul { margin-top: 34px; }
-    .why li { min-height: 0; padding: 12px 0; gap: 2px 14px; grid-template-columns: 20px 1fr; align-items: start; }
-    .why li a { grid-column: 2; }
+    .proofs li { height: 236px; }
+    .plot .mark.ok em { left: auto; right: 0; border-radius: 7px 0 7px 7px; }
   }
 }
 @keyframes say { from { opacity: 0; transform: translateY(8px); } }

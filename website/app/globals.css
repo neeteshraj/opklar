@@ -258,7 +258,8 @@ footer .legal-line { grid-column: 1 / -1; margin-top: 32px; display: flex; justi
   .win, .btn, .face, .dock, .seg, .group, .copy, .menu, .player button, .pods i { border: 1px solid; }
   [aria-selected='true'], [aria-pressed='true'], [aria-current], [aria-selected='true'] > :not(.lamp) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
   .lamp, .lights i, .days i, .pods .red, .podset i, .strip i, .lane i, .meter i, .share i, .columns i, .flame span, .switch { forced-color-adjust: none; }
-  .hours i { forced-color-adjust: none; background: CanvasText !important; }
+  .cubes i, .nights i, .flames i, .talk i, .each .other { forced-color-adjust: none; }
+  .hours i, .each i:not(.other) { forced-color-adjust: none; background: CanvasText !important; }
   .plot g:not(.bad, .ok) .line { stroke: CanvasText !important; }
   .service-map text { fill: CanvasText !important; }
   .track input::-webkit-slider-runnable-track { border: 1px solid; }

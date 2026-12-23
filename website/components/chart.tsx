@@ -12,7 +12,7 @@ const label = (v: number, unit: string) => {
 }
 
 /** One series over time: ink while all was well, red (amber for what only wants watching) while it was not, green once it was again. */
-export function Chart({ c, light }: { c: Break['chart']; light: Break['light'] }) {
+export function Chart({ c }: { c: Break['chart'] }) {
   const first = c.points[0]![0]
   const step = c.points[1]![0] - first
   const span = -first + (c.bars ? step : 0)
@@ -37,30 +37,33 @@ export function Chart({ c, light }: { c: Break['chart']; light: Break['light'] }
   const line = (points: Point[]) => points.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v ?? 0).toFixed(2)}`).join('')
   const bar = ([t, v]: Point) => {
     const w = (1000 / span) * step
-    return `M${(x(t) + w * 0.14).toFixed(1)} 100V${Math.min(98.6, y(v ?? 0)).toFixed(2)}h${(w * 0.72).toFixed(1)}V100Z`
+    return v ? `M${(x(t) + w * 0.14).toFixed(1)} 100V${Math.min(98.6, y(v)).toFixed(2)}h${(w * 0.72).toFixed(1)}V100Z` : ''
   }
 
   const [h, m] = c.now.split(':').map(Number) as [number, number]
   const clock = h * 60 + m
   const ticks: number[] = []
   for (let t = Math.ceil((first + clock) / c.step) * c.step - clock; t <= 0; t += c.step) ticks.push(t)
-  const grid = c.limit ?? c.max / 2
+  const [grid, name] = c.limit ?? [c.max / 2]
 
   return (
-    <figure className={light === 'amber' ? 'chart watch' : 'chart'}>
+    <figure className="chart">
       <figcaption>
         <span>{c.name}</span>
         <b>{c.value}</b>
         <small>was {c.was}</small>
       </figcaption>
       <div className="plot" aria-hidden="true">
-        <span className={c.limit ? 'grid limit' : 'grid'} style={{ bottom: `${(grid / c.max) * 100}%` }}>
-          <em>{c.limit ? `limit ${label(grid, c.unit)}` : label(grid, c.unit)}</em>
+        <span className={name ? 'grid limit' : 'grid'} style={{ bottom: `${(grid / c.max) * 100}%` }}>
+          <em>{name ?? label(grid, c.unit)}</em>
         </span>
         <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
           {parts.map((p, i) =>
             c.bars ? (
               <path key={i} className={`col ${p.tone}`} d={p.points.map(bar).join('')} />
+            ) : p.points.at(-1)![1] === null ? (
+              // Nothing answered: no line, only how long it lasted.
+              <g key={i} className={p.tone}><path className="fill" d={`M${x(p.points[0]![0]).toFixed(1)} 0H${x(c.to ?? 0).toFixed(1)}V100H${x(p.points[0]![0]).toFixed(1)}Z`} /></g>
             ) : (
               <g key={i} className={p.tone}>
                 <path className="fill" d={`${line(p.points)}L${x(p.points.at(-1)![0]).toFixed(1)} 100L${x(p.points[0]![0]).toFixed(1)} 100Z`} />
