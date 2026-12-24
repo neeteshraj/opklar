@@ -254,7 +254,7 @@ Each pod first runs an idempotent setup step that creates the topics, the ClickH
 
 ## Set up when it was called Oriel
 
-An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: `ORIEL_*` settings, the image `ghcr.io/neeteshraj/oriel`, `/console/oriel-replay.js` and `oriel-vitals.js`, `window.oriel`, the classes `oriel-block` and `oriel-mask`, the header `x-oriel-project`, the gRPC service `oriel.v1.Oriel`, the storage policy `oriel_tiered`, and Opklar's dashboards and alerts on `oriel.*` metrics.
+An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: `ORIEL_*` settings, `/console/oriel-replay.js` and `oriel-vitals.js`, `window.oriel`, the classes `oriel-block` and `oriel-mask`, the header `x-oriel-project`, the gRPC service `oriel.v1.Oriel`, the storage policy `oriel_tiered`, and Opklar's dashboards and alerts on `oriel.*` metrics.
 
 - **Leave the `ORIEL_*` names in an existing `.env`, and the database in `CLICKHOUSE_URL`, as they are.** Your containers, volumes and data are found by them. Where this page says `OPKLAR_…`, change the `ORIEL_…` setting there: `ORIEL_VERSION` to upgrade.
 - **Upgrade the server before its probe agents.** An older server does not know the new agents.

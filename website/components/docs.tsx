@@ -126,7 +126,7 @@ OPKLAR_VERSION=latest
         </p>
         <H2 id="oriel">Set up when it was called Oriel</H2>
         <p>
-          Versions 0.3 to 0.6.0 were called Oriel. An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: <code>ORIEL_*</code> settings, the image <code>ghcr.io/neeteshraj/oriel</code>, <code>/console/oriel-replay.js</code> and <code>oriel-vitals.js</code>, <code>window.oriel</code>, the classes <code>oriel-block</code> and <code>oriel-mask</code>, the header <code>x-oriel-project</code>, the gRPC service <code>oriel.v1.Oriel</code>, the storage policy <code>oriel_tiered</code>, and {NAME}’s dashboards and alerts on <code>oriel.*</code> metrics.
+          Versions 0.3 to 0.6.0 were called Oriel. An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: <code>ORIEL_*</code> settings, <code>/console/oriel-replay.js</code> and <code>oriel-vitals.js</code>, <code>window.oriel</code>, the classes <code>oriel-block</code> and <code>oriel-mask</code>, the header <code>x-oriel-project</code>, the gRPC service <code>oriel.v1.Oriel</code>, the storage policy <code>oriel_tiered</code>, and {NAME}’s dashboards and alerts on <code>oriel.*</code> metrics.
         </p>
         <ul>
           <li>

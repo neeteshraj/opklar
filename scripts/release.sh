@@ -5,8 +5,6 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(node -p 'require("./package.json").version')
 IMAGE=${IMAGE:-ghcr.io/neeteshraj/opklar}
-# Published by the former name as well: Compose files and charts from before the rename pull that one.
-FORMER=${IMAGE/%opklar/oriel}
 LOGS=$(mktemp -d)
 
 run() {
@@ -35,6 +33,6 @@ wait
 [ "${1:-check}" = release ] || exit 0
 
 [ -z "$(git status --porcelain)" ] || { echo "Uncommitted changes: the image must match a commit."; exit 1; }
-if [ "${PUSH:-}" = 1 ]; then out=(--push -t "$IMAGE:$VERSION" -t "$IMAGE:latest" -t "$FORMER:$VERSION" -t "$FORMER:latest"); else out=(--output type=cacheonly); fi
+if [ "${PUSH:-}" = 1 ]; then out=(--push -t "$IMAGE:$VERSION" -t "$IMAGE:latest"); else out=(--output type=cacheonly); fi
 docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile "${out[@]}" . || exit 1
-[ "${PUSH:-}" = 1 ] && echo "published $IMAGE:$VERSION and :latest, and as $FORMER" || echo "built $VERSION for amd64 and arm64; PUSH=1 publishes it"
+[ "${PUSH:-}" = 1 ] && echo "published $IMAGE:$VERSION and :latest" || echo "built $VERSION for amd64 and arm64; PUSH=1 publishes it"
