@@ -2,7 +2,7 @@ apiVersion: v2
 name: opklar
 description: Open-source, self-hosted observability (traces, logs, metrics, exceptions, alerts, uptime and more) on ClickHouse. Deploys the services; brings no Kafka, ClickHouse or Redis.
 type: application
-version: 0.6.0
-appVersion: "0.6.0"
+version: 0.7.0
+appVersion: "0.7.0"
 home: https://github.com/neeteshraj/opklar
 sources: [https://github.com/neeteshraj/opklar]
