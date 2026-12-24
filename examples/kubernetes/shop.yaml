@@ -14,10 +14,10 @@ spec:
     metadata: { labels: { app: gateway } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: gateway
-          image: oriel-examples-gateway:latest
+          image: opklar-examples-gateway:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 3000 }]
           env:
@@ -27,8 +27,8 @@ spec:
             - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
             - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.ip=$(K8S_POD_IP),deployment.environment.name=kubernetes,service.namespace=shop" }
             - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "10000" }
-            - { name: ORIEL_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: OPKLAR_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
             - { name: CATALOG_URL, value: "http://catalog:8000" }
             - { name: ORDERS_URL, value: "http://orders:8080" }
           resources:
@@ -52,10 +52,10 @@ spec:
     metadata: { labels: { app: catalog } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: catalog
-          image: oriel-examples-catalog:latest
+          image: opklar-examples-catalog:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8000 }]
           env:
@@ -65,8 +65,8 @@ spec:
             - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
             - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.ip=$(K8S_POD_IP),deployment.environment.name=kubernetes,service.namespace=shop" }
             - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "10000" }
-            - { name: ORIEL_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: OPKLAR_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
             - { name: REDIS_URL, value: "redis://cache:6379" }
           resources:
             requests: { cpu: 50m, memory: 96Mi }
@@ -89,10 +89,10 @@ spec:
     metadata: { labels: { app: orders } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: orders
-          image: oriel-examples-orders:latest
+          image: opklar-examples-orders:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8080 }]
           env:
@@ -102,8 +102,8 @@ spec:
             - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
             - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.ip=$(K8S_POD_IP),deployment.environment.name=kubernetes,service.namespace=shop" }
             - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "10000" }
-            - { name: ORIEL_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: OPKLAR_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
             - { name: CATALOG_URL, value: "http://catalog:8000" }
             - { name: PAYMENTS_URL, value: "http://payments:8080" }
             - { name: Logging__LogLevel__Microsoft.AspNetCore, value: "Warning" }
@@ -129,10 +129,10 @@ spec:
     metadata: { labels: { app: payments } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: payments
-          image: oriel-examples-payments:latest
+          image: opklar-examples-payments:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8080 }]
           env:
@@ -142,8 +142,8 @@ spec:
             - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
             - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.ip=$(K8S_POD_IP),deployment.environment.name=kubernetes,service.namespace=shop" }
             - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "10000" }
-            - { name: ORIEL_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: OPKLAR_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 640Mi }
@@ -165,7 +165,7 @@ spec:
     metadata: { labels: { app: cache } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: redis
           image: redis:7-alpine
@@ -193,16 +193,16 @@ spec:
     metadata: { labels: { app: shopper } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: shopper
-          image: oriel-examples-shopper:latest
+          image: opklar-examples-shopper:latest
           imagePullPolicy: Never
           env:
             - { name: GATEWAY_URL, value: "http://gateway:3000" }
             - { name: RATE, value: "3" }
-            - { name: ORIEL_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: OPKLAR_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
           resources:
             requests: { cpu: 20m, memory: 32Mi }
             limits: { memory: 128Mi }
@@ -219,7 +219,7 @@ spec:
     metadata: { labels: { app: report-builder } }
     spec:
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: report-builder
           image: alpine:3

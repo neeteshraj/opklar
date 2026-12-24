@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { confirmation, update } from './emails.ts'
 
 test('confirmation carries the link and says nothing is sent before it is opened', () => {
-  const m = confirmation('Acme <status>', 'https://oriel.example/status/acme/confirm?t=abc')
+  const m = confirmation('Acme <status>', 'https://opklar.example/status/acme/confirm?t=abc')
   assert.equal(m.subject, 'Confirm your subscription to Acme <status>')
-  assert.ok(m.text.includes('https://oriel.example/status/acme/confirm?t=abc'))
+  assert.ok(m.text.includes('https://opklar.example/status/acme/confirm?t=abc'))
   assert.ok(m.html.includes('Acme &#60;status&#62;') && !m.html.includes('<status>'))
 })
 

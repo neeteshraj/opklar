@@ -1,15 +1,17 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { BaseController } from '../../../shared/layers.ts'
+import { formerly } from '../../../shared/names.ts'
 import { fail } from '../../../shared/validation.ts'
 import { challengeBody, codeBody, confirmBody, acceptBody, forgotBody, inviteBody, keyBody, passwordBody, preferencesBody, projectBody, resetBody, roleBody, roleDefBody, signinBody, signupBody, verifyBody, avatarBody, profileBody } from './schema.ts'
 import { AuthService, type Identity } from './service.ts'
 
-/** The session cookie's value from a request, if any. */
-export function sessionToken(req: FastifyRequest, name: string) {
-  for (const part of (req.headers.cookie ?? '').split(';')) {
-    const [k, ...v] = part.trim().split('=')
-    if (k === name) return v.join('=')
+/** The session cookie's value from a request, if any: by its name, or by the one it had before. */
+export function sessionToken(req: Pick<FastifyRequest, 'headers'>, name: string) {
+  const cookies = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
+  for (const n of [name, formerly(name)]) {
+    const found = cookies.find((c) => c.startsWith(`${n}=`))
+    if (found) return found.slice(n.length + 1)
   }
   return undefined
 }
@@ -62,9 +64,9 @@ export class AuthController extends BaseController<AuthService> {
     try {
       if (q.error) throw Object.assign(new Error(`the provider refused: ${(q.error_description ?? q.error).slice(0, 200)}`), { statusCode: 401 })
       if (!q.code || !q.state) throw Object.assign(new Error('the provider sent no code; start again'), { statusCode: 400 })
-      const { user, token, next } = await this.service.ssoFinish(q.state, q.code, sessionToken(req, 'oriel_sso'), req.ip, req.headers['user-agent'] ?? '')
+      const { user, token, next } = await this.service.ssoFinish(q.state, q.code, sessionToken(req, 'opklar_sso'), req.ip, req.headers['user-agent'] ?? '')
       actedAs(req, user)
-      reply.header('set-cookie', [this.service.cookie(token), this.service.ssoCookie(null)])
+      reply.header('set-cookie', [...this.service.cookie(token), this.service.ssoCookie(null)])
       return onward(reply, 200, `/console${next}`)
     } catch (err) {
       const e = err as Error & { statusCode?: number }
@@ -77,9 +79,9 @@ export class AuthController extends BaseController<AuthService> {
   @Get('/sso/saml/finish')
   async samlFinish(req: FastifyRequest<{ Querystring: { handoff?: string } }>, reply: FastifyReply) {
     try {
-      const { user, token, next } = await this.service.samlFinish(req.query.handoff ?? '', sessionToken(req, 'oriel_sso'), req.headers['user-agent'] ?? '')
+      const { user, token, next } = await this.service.samlFinish(req.query.handoff ?? '', sessionToken(req, 'opklar_sso'), req.headers['user-agent'] ?? '')
       actedAs(req, user)
-      reply.header('set-cookie', [this.service.cookie(token), this.service.ssoCookie(null)])
+      reply.header('set-cookie', [...this.service.cookie(token), this.service.ssoCookie(null)])
       return onward(reply, 200, `/console${next}`)
     } catch (err) {
       const e = err as Error & { statusCode?: number }

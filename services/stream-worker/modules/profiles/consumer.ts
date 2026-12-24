@@ -6,8 +6,8 @@ import { ProfileProcessor } from './service.ts'
 
 @Consumer(ProfileProcessor)
 export class ProfileConsumer extends BaseController<ProfileProcessor> {
-  @Subscribe(TOPICS.profiles, 'oriel-worker-profiles')
-  @Subscribe(TOPICS.profilesRetry, 'oriel-worker-profiles-retry')
+  @Subscribe(TOPICS.profiles, 'worker-profiles')
+  @Subscribe(TOPICS.profilesRetry, 'worker-profiles-retry')
   flush(messages: Incoming[]) {
     return this.service.process(messages)
   }

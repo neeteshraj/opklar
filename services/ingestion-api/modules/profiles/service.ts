@@ -6,7 +6,7 @@ import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import { IngestError } from '../../lib/errors.ts'
 import { SignalPublisher, warning } from '../../lib/signals.ts'
 
-const uploads = meter.createCounter('oriel.ingest.profiles', { description: 'Profiles received' })
+const uploads = meter.createCounter('opklar.ingest.profiles', { description: 'Profiles received' })
 
 /** Profiles from Pyroscope SDKs: parsed here into stacks, queued one row per stack and profile type. */
 @Service(SignalPublisher, INGEST_CONFIG)

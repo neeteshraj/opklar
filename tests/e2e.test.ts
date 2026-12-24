@@ -1,5 +1,5 @@
 // Runs against a live stack: make up && make e2e
-import { credentials, loadPackageDefinition, Metadata } from '@grpc/grpc-js'
+import { credentials, loadPackageDefinition, makeClientConstructor, Metadata } from '@grpc/grpc-js'
 import { loadSync } from '@grpc/proto-loader'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -32,7 +32,7 @@ async function read(path: string) {
 }
 async function sql(query: string): Promise<string> {
   const res = await fetch(`${CLICKHOUSE_URL}/`, {
-    method: 'POST', body: query, headers: { 'x-clickhouse-user': 'oriel', 'x-clickhouse-key': 'oriel' },
+    method: 'POST', body: query, headers: { 'x-clickhouse-user': 'opklar', 'x-clickhouse-key': 'opklar' },
   })
   const text = (await res.text()).trim()
   assert.ok(res.ok, text)
@@ -49,16 +49,16 @@ async function eventually(check: () => Promise<void>, ms = 20_000) {
     }
   }
 }
-const rowsFor = (id: string) => sql(`SELECT count() FROM oriel.raw_events FINAL WHERE event_id = '${id}'`)
+const rowsFor = (id: string) => sql(`SELECT count() FROM opklar.raw_events FINAL WHERE event_id = '${id}'`)
 
-const pkg = loadPackageDefinition(loadSync('contracts/oriel.proto', { keepCase: true })) as any
-const grpc = new pkg.oriel.v1.Oriel(GRPC_ADDRESS, credentials.createInsecure())
+const pkg = loadPackageDefinition(loadSync('contracts/opklar.proto', { keepCase: true })) as any
+const grpc = new pkg.opklar.v1.Opklar(GRPC_ADDRESS, credentials.createInsecure())
 after(() => grpc.close())
-const ingestBatch = (request: object, key = 'test-ingest-key') =>
+const ingestBatch = (request: object, key = 'test-ingest-key', client = grpc) =>
   new Promise<any>((resolve, reject) => {
     const metadata = new Metadata()
     metadata.set('x-api-key', key)
-    grpc.IngestBatch(request, metadata, (err: Error | null, reply: unknown) => (err ? reject(err) : resolve(reply)))
+    client.IngestBatch(request, metadata, (err: Error | null, reply: unknown) => (err ? reject(err) : resolve(reply)))
   })
 
 test('rejects bad keys, envelopes and compressed bodies', async () => {
@@ -94,7 +94,7 @@ test('gzip batch: good events stored, bad ones reported by index, duplicates dro
 
   assert.equal((await post(batch([good]))).body.duplicates, 1)
   await eventually(async () => assert.equal(await rowsFor(good.event_id), '1'))
-  const stored = await sql(`SELECT properties FROM oriel.raw_events WHERE event_id = '${good.event_id}'`)
+  const stored = await sql(`SELECT properties FROM opklar.raw_events WHERE event_id = '${good.event_id}'`)
   assert.deepEqual(JSON.parse(stored), properties)
 })
 
@@ -102,7 +102,7 @@ test('two same-named events by one person on one day are both kept', async () =>
   const [a, b] = [event('click'), event('click')]
   await post(batch([a, b]))
   await eventually(async () => {
-    assert.equal(await sql(`SELECT count() FROM oriel.raw_events FINAL WHERE event_id IN ('${a.event_id}', '${b.event_id}')`), '2')
+    assert.equal(await sql(`SELECT count() FROM opklar.raw_events FINAL WHERE event_id IN ('${a.event_id}', '${b.event_id}')`), '2')
   })
 })
 
@@ -147,10 +147,54 @@ test('gRPC stores exactly what REST stores', async () => {
   assert.deepEqual([reply.batch_id, reply.accepted, reply.rejected[0].index], [request.batch_id, 1, 1])
   await assert.rejects(ingestBatch(request, 'nope'), { code: 16 })
   await eventually(async () => {
-    const row = JSON.parse(await sql(`SELECT properties, toUnixTimestamp64Milli(timestamp) AS t FROM oriel.raw_events WHERE event_id = '${event_id}' FORMAT JSONEachRow`))
+    const row = JSON.parse(await sql(`SELECT properties, toUnixTimestamp64Milli(timestamp) AS t FROM opklar.raw_events WHERE event_id = '${event_id}' FORMAT JSONEachRow`))
     assert.deepEqual(JSON.parse(row.properties), { n: 1.5, zero: 0, no: false, empty: '', list: ['a', null] })
     assert.equal(Number(row.t), now)
   })
+})
+
+test('what was set up when Opklar was called Oriel goes on working: scripts, gRPC, recordings, metrics, the Kubernetes set-up', async () => {
+  const file = async (path: string) => {
+    const res = await fetch(`${QUERY_URL}/console/${path}`)
+    assert.equal(res.status, 200, path)
+    return { headers: res.headers, text: await res.text() }
+  }
+  for (const script of ['replay', 'vitals']) {
+    const [then, now] = [await file(`oriel-${script}.js`), await file(`opklar-${script}.js`)]
+    assert.equal(then.text, now.text)
+    assert.equal(then.headers.get('cross-origin-resource-policy'), 'cross-origin')
+  }
+  // Its command fills in the names of then, so the file at the address of then has them.
+  assert.match((await file('setup/kubernetes-collector.yaml')).text, /value: ORIEL_OTLP_URL_VALUE.*name: oriel, key: api-key/s)
+  assert.match((await file('setup/kubernetes.yaml')).text, /value: OPKLAR_OTLP_URL_VALUE.*name: opklar, key: api-key/s)
+
+  const methods = Object.entries<any>(pkg.opklar.v1.Opklar.service).map(([name, method]) => [name, { ...method, path: method.path.replace('opklar.v1.Opklar', 'oriel.v1.Oriel') }])
+  const former = new (makeClientConstructor(Object.fromEntries(methods), 'Oriel'))(GRPC_ADDRESS, credentials.createInsecure()) as any
+  after(() => former.close())
+  const event_id = uuid()
+  const timestamp = { seconds: Math.floor(Date.now() / 1000), nanos: 0 }
+  const request = { batch_id: uuid(), sent_at: timestamp, events: [{ event_id, event_name: 'former', timestamp, user_id: 'u' }] }
+  assert.equal((await ingestBatch(request, 'test-ingest-key', former)).accepted, 1)
+  await assert.rejects(ingestBatch(request, 'nope', former), { code: 16 })
+  await eventually(async () => assert.equal(await rowsFor(event_id), '1'))
+
+  const at = Date.now() - 60_000
+  const session = `former_${run}`
+  const chunk = { session_id: session, chunk: 0, started_at: at, ended_at: at + 1000, url: 'https://shop.test/', anonymous_id: session, clicks: 0, frustrations: [], errors: [], requests: [], events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
+  const recorded = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(chunk)) })
+  assert.ok(recorded.ok, `the recording was refused: ${recorded.status}`)
+  await eventually(async () => assert.equal((await read(`/v1/replays/${session}`)).status, 200))
+
+  // One of Opklar's own metrics, sent by a version of then and by one of now: one line, under either name.
+  const minute = Math.floor(Date.now() / 60_000) * 60_000 - 180_000
+  const gauge = (name: string, i: number) => ({ name: `${name}.e2e.${run}`, gauge: { dataPoints: [{ timeUnixNano: String(BigInt(minute + i * 60_000) * 1_000_000n), asDouble: i + 1 }] } })
+  await fetch(`${INGEST_URL}/v1/metrics`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' }, body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [] }, scopeMetrics: [{ metrics: [gauge('oriel', 0), gauge('opklar', 1)] }] }] }) })
+  for (const name of ['oriel', 'opklar']) {
+    await eventually(async () => {
+      const { series } = (await read(`/v1/metrics/${name}.e2e.${run}/query?agg=avg&step=60&from=${new Date(minute).toISOString()}`)).body
+      assert.deepEqual(series.map((s: any) => s.points.map((p: any) => p[1])), [[1, 2]])
+    })
+  }
 })
 
 test('poison on the topic is dead-lettered and can be listed; later events still flow', async () => {
@@ -642,7 +686,7 @@ test('the APIs a service calls: by address, a language model by its provider, wi
   assert.deepEqual([...new Set(edges.map((e: any) => e.target))].sort(), [bank, model, topic].sort())
 })
 
-test('metrics over OTLP: catalog, attributes, gauges, counters across a restart, histogram quantiles, SDK exporters', async () => {
+test('metrics over OTLP: catalog, attributes, gauges, counters across a restart, histogram quantiles, copies, SDK exporters', async (t) => {
   const svc = `metrics_${run}`
   // Five points a minute apart, on minute boundaries, ending two minutes ago.
   const t0 = Math.floor((Date.now() - 6 * 60_000) / 60_000) * 60_000
@@ -651,6 +695,7 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   const gauge = `e2e.gauge.${run}`
   const counter = `e2e.counter.${run}`
   const histogram = `e2e.histogram.${run}`
+  const delta = `e2e.delta.${run}`
   const metrics = [
     { name: gauge, unit: 'By', gauge: { dataPoints: [0, 1].flatMap((i) => [
       { timeUnixNano: at(i), asDouble: 100 + i, attributes: [kv('host', 'a')] },
@@ -659,6 +704,8 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
     // Cumulative, restarting between the third and fourth points.
     { name: counter, sum: { isMonotonic: true, aggregationTemporality: 2, dataPoints: [0, 60, 120, 30, 90].map((v, i) => (
       { timeUnixNano: at(i), startTimeUnixNano: at(i < 3 ? 0 : 3), asInt: String(v) })) } },
+    // Each point says what came since the one before it.
+    { name: delta, sum: { isMonotonic: true, aggregationTemporality: 1, dataPoints: [1, 2, 3].map((i) => ({ timeUnixNano: at(i), startTimeUnixNano: at(i - 1), asInt: '30' })) } },
     { name: histogram, unit: 's', histogram: { aggregationTemporality: 2, dataPoints: [
       { timeUnixNano: at(0), count: '0', sum: 0, explicitBounds: [0.1, 0.5, 1], bucketCounts: ['0', '0', '0', '0'] },
       { timeUnixNano: at(1), count: '100', sum: 30, explicitBounds: [0.1, 0.5, 1], bucketCounts: ['10', '80', '10', '0'] },
@@ -669,7 +716,6 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   const send = (metrics: object[]) =>
     fetch(`${INGEST_URL}/v1/metrics`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' }, body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics }] }] }) })
   assert.deepEqual(await (await send(metrics)).json(), {})
-  assert.equal((await send(metrics)).status, 200) // a retry: copies collapse
   // What can never be stored is refused there and then, and the sender is told.
   const { partialSuccess } = (await (await send([{ name: gauge, gauge: { dataPoints: [{ timeUnixNano: at(1), asDouble: 'NaN', attributes: [kv('host', 'c')] }] } }])).json()) as any
   assert.equal(partialSuccess.rejectedDataPoints, '1')
@@ -681,6 +727,11 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
     for (const m of [`${gauge}:gauge`, `${counter}:counter`, `${histogram}:histogram`]) assert.ok(names.includes(m), m)
     assert.equal((await query(counter, 'agg=increase')).series[0]?.points.length, 4)
   })
+  // A retry is stored a second time until ClickHouse merges the copies, here not before the end. They count once all the while.
+  await sql('SYSTEM STOP MERGES opklar.metric_points')
+  t.after(() => sql('SYSTEM START MERGES opklar.metric_points'))
+  assert.equal((await send(metrics)).status, 200)
+  await eventually(async () => assert.equal(await sql(`SELECT count() FROM opklar.metric_points WHERE metric = '${counter}'`), '10'))
 
   // Each series is stored on its own: the counter being there does not mean both hosts are.
   let keys: any[] = []
@@ -698,6 +749,7 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   // Increases, in the minutes between the points: 60, 60, then 30 after the restart (not -90), then 60.
   assert.deepEqual((await query(counter, 'agg=increase')).series[0].points.map((p: any) => p[1]), [60, 60, 30, 60])
   assert.deepEqual((await query(counter, 'agg=rate')).series[0].points.map((p: any) => p[1]), [1, 1, 0.5, 1])
+  assert.deepEqual((await query(delta, 'agg=increase')).series[0].points.map((p: any) => p[1]), [30, 30, 30])
   // Three buckets between two points: the rate in each of them, not three times as much in one and nothing in two.
   const finer = (await read(`/v1/metrics/${counter}/query?from=${from}&step=20&service=${svc}&agg=rate`)).body
   assert.deepEqual(finer.series[0].points.map((p: any) => p[1]), [1, 1, 1, 1, 1, 1, 0.5, 0.5, 0.5, 1, 1, 1])
@@ -1339,7 +1391,7 @@ test('rage and dead clicks from replays: counted, by sessions, filtered, and wat
   const click = (kind: string, target: string, dt: number, path = page) => ({ at: at + dt, kind, target, text: 'Pay', url: `https://shop.test${path}?x=1` })
   const record = async (n: number, chunk: number, frustrations: object[]) => {
     const body = { session_id: `clicks_${run}_${n}`, chunk, started_at: at + chunk * 60_000, ended_at: at + chunk * 60_000 + 5000, url: `https://shop.test${page}`, anonymous_id: `clicks_${run}_${n}`, clicks: 3, frustrations, errors: [], requests: [], events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
-    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
     assert.ok(res.ok, `the recording was refused: ${res.status}`)
   }
   // One session clicks in two different minutes, on two elements; another once, and once on another page.
@@ -1408,7 +1460,7 @@ test('an exception shows replays of the people it happened to, joined by trace',
   const record = async (name: string, chunk: number, traces: string[]) => {
     const request = (trace_id: string) => ({ at, method: 'POST', url: 'https://shop.test/pay', status: 500, duration_ms: 5, trace_id })
     const body = { session_id: `watch_${run}_${name}`, chunk, started_at: at + chunk * 5000, ended_at: at + chunk * 5000 + 4000, url: 'https://shop.test/pay', user_id: name, anonymous_id: `watch_${run}_${name}`, clicks: 0, frustrations: name === 'bo' ? [{ at: at + 1000, kind: 'rage', target: 'button', text: '', url: `https://shop.test/watch-${run}` }] : [], errors: [], requests: traces.map(request), events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
-    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
     assert.ok(res.ok, `the recording was refused: ${res.status}`)
   }
   await record('ann', 0, [])
@@ -1433,7 +1485,7 @@ test('an exception shows replays of the people it happened to, joined by trace',
     const rule = await call('POST', '/v1/alerts', { name: `Watch ${run}`, enabled: false, query, condition: { type: 'threshold', reduce: 'max', window_minutes: 5, op: 'above', threshold } })
     const started = at + 20_000
     const time = (ms: number) => `fromUnixTimestamp64Milli(toInt64(${ms}))`
-    await sql(`INSERT INTO oriel.alert_events SELECT 'e2e', '${rule.id}', ${time(started)}, 'firing', 1, 'm' UNION ALL SELECT 'e2e', '${rule.id}', ${time(started + 5000)}, 'ok', NULL, 'm'`)
+    await sql(`INSERT INTO opklar.alert_events SELECT 'e2e', '${rule.id}', ${time(started)}, 'firing', 1, 'm' UNION ALL SELECT 'e2e', '${rule.id}', ${time(started + 5000)}, 'ok', NULL, 'm'`)
     const r = await call('GET', `/v1/incidents/${encodeURIComponent(`${rule.id}~${started}`)}/replays`)
     await call('DELETE', `/v1/alerts/${rule.id}`)
     return [r.why, r.sessions?.map((s: any) => [s.user_id, s.n])]
@@ -1458,7 +1510,7 @@ test("a person's timeline has what their replays noted: rage and dead clicks and
       errors: (noted.errors ?? []).map((message) => ({ at: at + n * 1000 + 200, message })),
       events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }],
     }
-    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(body)) })
     assert.ok(res.ok, `the recording was refused: ${res.status}`)
   }
   // The device is Ann's: signed out on it is still her; Bo, who signed in on it later, is not.
@@ -1531,7 +1583,7 @@ test('errors thrown in the page are exceptions, one group across builds by their
       errors: [{ at: at + n * 1000 + 200, message: `Uncaught TypeError: ${message}`, type: 'TypeError', stack, page: 'https://shop.test/cart/:id' }],
       events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }],
     }
-    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key', 'user-agent': 'Mozilla/5.0 Firefox/140.0' }, body: gzipSync(JSON.stringify(body)) })
+    const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': 'test-ingest-key', 'user-agent': 'Mozilla/5.0 Firefox/140.0' }, body: gzipSync(JSON.stringify(body)) })
     assert.ok(res.ok, `the recording was refused: ${res.status}`)
   }
   await record(0, '1a', 'no items')
@@ -1550,7 +1602,7 @@ test('errors thrown in the page are exceptions, one group across builds by their
   assert.deepEqual(watch.sessions.map((s: any) => [s.session_id, s.user_id, s.n, Date.parse(s.at)]), [[`thrown_${run}_1`, person, 1, at + 1200], [`thrown_${run}_0`, '', 1, at + 200]])
   // A visit without an error, on the newer build: half of that release's visits are free of them.
   const calm = { session_id: `thrown_${run}_9`, chunk: 0, started_at: at + 5000, ended_at: at + 6000, url: 'https://shop.test/cart/7', user_id: '', anonymous_id: `calm_${run}`, service, release: `2b_${run}`, errors: [], events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }] }
-  assert.ok((await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(calm)) })).ok)
+  assert.ok((await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': 'test-ingest-key' }, body: gzipSync(JSON.stringify(calm)) })).ok)
   await eventually(async () => {
     const { releases } = (await read('/v1/replays/releases?range=1h')).body
     assert.deepEqual(
@@ -1586,7 +1638,7 @@ test('errors thrown in the page are exceptions, one group across builds by their
   // Its incident shows the visits that met an error, and not the calm one. The firing is written here rather than waited for.
   const { id } = await send('POST', '/v1/alerts', rule)
   const started = at + 30_000
-  await sql(`INSERT INTO oriel.alert_events VALUES ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started})), 'firing', 0.5, 'm'), ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started + 5000})), 'ok', NULL, 'm')`)
+  await sql(`INSERT INTO opklar.alert_events VALUES ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started})), 'firing', 0.5, 'm'), ('e2e', '${id}', fromUnixTimestamp64Milli(toInt64(${started + 5000})), 'ok', NULL, 'm')`)
   const incident = await send('GET', `/v1/incidents/${encodeURIComponent(`${id}~${started}`)}/replays`)
   assert.deepEqual([incident.why, incident.counted, incident.sessions.map((s: any) => s.session_id)], [`that met an error in the page in ${service}`, 'times', [`thrown_${run}_1`, `thrown_${run}_0`]])
   await send('DELETE', `/v1/alerts/${id}`)

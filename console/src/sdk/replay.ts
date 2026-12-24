@@ -1,18 +1,18 @@
 // Opklar session replay, for your own web pages: records what the page shows (rrweb) and the requests it makes,
-// and sends both to your Opklar server. Built to /console/oriel-replay.js; add it with one tag:
+// and sends both to your Opklar server. Built to /console/opklar-replay.js; add it with one tag:
 //
-//   <script src="https://oriel.example.com/console/oriel-replay.js"
-//           data-key="<ingest key>" data-endpoint="https://ingest.oriel.example.com" defer></script>
+//   <script src="https://opklar.example.com/console/opklar-replay.js"
+//           data-key="<ingest key>" data-endpoint="https://ingest.opklar.example.com" defer></script>
 //
-// Private by default: every form field is masked, and nothing marked class="oriel-block" is recorded.
+// Private by default: every form field is masked, and nothing marked class="opklar-block" is recorded.
 //   data-masking="..."      how much is hidden, for an environment variable to fill:
 //                           "strict"  all text, form fields, images and media, the details in addresses, and error
 //                                     messages (for pages that show health or other personal data)
 //                           "fields"  form fields only (the default)
 //                           "off"     nothing but passwords, card numbers and the like, and what the page marks
 //   data-mask-text="true"   the older name for data-masking="strict"
-//   data-mask="..."         a CSS selector: text inside what it matches is masked, as with class="oriel-mask"
-//   data-block="..."        a CSS selector: what it matches is not recorded, as with class="oriel-block"
+//   data-mask="..."         a CSS selector: text inside what it matches is masked, as with class="opklar-mask"
+//   data-block="..."        a CSS selector: what it matches is not recorded, as with class="opklar-block"
 //   data-console="..."      console lines to record: "errors" (warnings and errors, the default), "all" or "false".
 //                           With strict masking nothing is, unless this says so: a message can hold personal data
 //   data-propagate="..."    space-separated origins whose requests get a traceparent header (default: this page's
@@ -20,12 +20,12 @@
 //   data-release="..."      the version of your app, the one its source maps are uploaded under
 //   data-service="..."      what its errors are listed under on the Exceptions page (default: this page's host)
 //   data-vitals="false"     do not send Core Web Vitals (sent by default, as $web_vital events)
-//   window.oriel.replay.identify(userId)  ties the session to a person, on every page; '' once they sign out. A
+//   window.opklar.replay.identify(userId)  ties the session to a person, on every page; '' once they sign out. A
 //                           recording is about one person: signing out, or someone else signing in, begins another
-//   window.oriel.replay.stop()  ends recording
+//   window.opklar.replay.stop()  ends recording
 import { record } from 'rrweb'
 import { type Click, DEAD_MS, describe, isRage, looksClickable } from './frustration.ts'
-import { identity } from './identity.ts'
+import { expose, identity, takeOver } from './identity.ts'
 import { consoleLevelsOf, printable } from './console-lines.ts'
 import { framesOf, MAX_PAGE_ERRORS, type PageError, typeOf } from './page-errors.ts'
 import { isSecret, MEDIA, maskEvent, maskingOf, plainError, plainUrl, stars } from './privacy.ts'
@@ -70,18 +70,19 @@ const FLUSH_MS = 5000
 const FLUSH_CHARS = 1_500_000
 const MAX_BYTES = 500 * 1024
 
+takeOver(sessionStorage, 'opklar.replay')
 /** Left alone too long before this page: a new recording. While a page is open, wake() decides. */
-const before = JSON.parse(sessionStorage.getItem('oriel.replay') ?? 'null') as { seen: number } | null
-if (before && Date.now() - before.seen >= IDLE_MS) sessionStorage.removeItem('oriel.replay')
+const before = JSON.parse(sessionStorage.getItem('opklar.replay') ?? 'null') as { seen: number } | null
+if (before && Date.now() - before.seen >= IDLE_MS) sessionStorage.removeItem('opklar.replay')
 
 const random = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 function session() {
   const now = Date.now()
-  const saved = JSON.parse(sessionStorage.getItem('oriel.replay') ?? 'null') as { id: string; chunk: number; seen: number } | null
+  const saved = JSON.parse(sessionStorage.getItem('opklar.replay') ?? 'null') as { id: string; chunk: number; seen: number } | null
   const s = saved ?? { id: `s_${random(10)}`, chunk: 0, seen: now }
   s.seen = now
-  sessionStorage.setItem('oriel.replay', JSON.stringify(s))
+  sessionStorage.setItem('opklar.replay', JSON.stringify(s))
   return s
 }
 /** The next chunk's number. Sessions this page has moved on from keep counting: their last chunks may still be going out. */
@@ -90,7 +91,7 @@ function nextChunk(id: string) {
   const s = session()
   const n = Math.max(counts.get(id) ?? 0, s.id === id ? s.chunk : 0)
   counts.set(id, n + 1)
-  if (s.id === id) sessionStorage.setItem('oriel.replay', JSON.stringify({ ...s, chunk: n + 1 }))
+  if (s.id === id) sessionStorage.setItem('opklar.replay', JSON.stringify({ ...s, chunk: n + 1 }))
   return n
 }
 const who = identity(sessionStorage, localStorage, () => `a_${random(10)}`)
@@ -123,6 +124,8 @@ async function send(batch: unknown[], extra: { requests: Request[]; errors: type
     return
   }
   if (body.length > MAX_BYTES) return
+  // By its former name for now: while an upgrade is under way a page may have this script before the ingestion API is
+  // replaced, and one from when Opklar was called Oriel refuses the new name. Servers from then on take both.
   await originalFetch(target, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': key }, body, keepalive: leaving && body.length < 60_000 }).catch(() => {})
 }
 
@@ -195,17 +198,17 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 const open = XMLHttpRequest.prototype.open
 const sendXhr = XMLHttpRequest.prototype.send
 const setHeader = XMLHttpRequest.prototype.setRequestHeader
-type Noted = XMLHttpRequest & { __oriel?: { method: string; url: string; headers: Map<string, string> } }
+type Noted = XMLHttpRequest & { __opklar?: { method: string; url: string; headers: Map<string, string> } }
 XMLHttpRequest.prototype.open = function (this: Noted, method: string, url: string | URL, ...rest: unknown[]) {
-  this.__oriel = { method: method.toUpperCase(), url: String(url), headers: new Map() }
+  this.__opklar = { method: method.toUpperCase(), url: String(url), headers: new Map() }
   return (open as (...a: unknown[]) => void).call(this, method, url, ...rest)
 }
 XMLHttpRequest.prototype.setRequestHeader = function (this: Noted, name: string, value: string) {
-  this.__oriel?.headers.set(name.toLowerCase(), value)
+  this.__opklar?.headers.set(name.toLowerCase(), value)
   return setHeader.call(this, name, value)
 }
 XMLHttpRequest.prototype.send = function (this: Noted, body?: Document | XMLHttpRequestBodyInit | null) {
-  const n = this.__oriel
+  const n = this.__opklar
   if (n && !ours(n.url)) {
     requestCount++
     const trace = traceFor(n.url, (h) => n.headers.get(h), (h, v) => setHeader.call(this, h, v))
@@ -250,7 +253,7 @@ let lastHref = location.href
 function moved() {
   if (location.href === lastHref) return
   lastHref = location.href
-  note('oriel.page', { href: urlOf(lastHref).slice(0, 2048) })
+  note('opklar.page', { href: urlOf(lastHref).slice(0, 2048) })
 }
 for (const name of ['pushState', 'replaceState'] as const) {
   const original = history[name]
@@ -268,7 +271,7 @@ for (const level of consoleLevels) {
   const original = console[level].bind(console)
   console[level] = (...args: unknown[]) => {
     original(...args)
-    if (lines++ < MAX_LINES) note('oriel.console', { level, message: printable(args) })
+    if (lines++ < MAX_LINES) note('opklar.console', { level, message: printable(args) })
   }
 }
 
@@ -285,7 +288,10 @@ addEventListener('unhandledrejection', (e) => threw(String(e.reason instanceof E
 const recentClicks: Click[] = []
 /** A rich text editor is a form field too, whatever it is made of. */
 const textSelector = [masking === 'fields' && '[contenteditable]:not([contenteditable="false"])', maskSelector].filter(Boolean).join(', ')
-const HIDDEN = ['.oriel-block, .oriel-mask, input, textarea, select', textSelector, blockSelector].filter(Boolean).join(', ')
+/** What the page marks as private: with our classes, or the ones from when Opklar was called Oriel, and by its own selectors. */
+const BLOCKED = ['.opklar-block, .oriel-block', blockSelector].filter(Boolean).join(', ')
+const MASKED = ['.opklar-mask, .oriel-mask', textSelector].filter(Boolean).join(', ')
+const HIDDEN = [BLOCKED, MASKED, 'input, textarea, select'].join(', ')
 /** The element's path and, unless text is masked or the element is private, a little of its visible text. */
 function identify(el: Element) {
   const chain: { tag: string; id?: string; classes: string[] }[] = []
@@ -309,10 +315,10 @@ addEventListener(
     wake()
     clicks++
     const el = e.target instanceof Element ? e.target : null
-    if (!el || el.closest('.oriel-block') || (blockSelector && el.closest(blockSelector))) return
+    if (!el || el.closest(BLOCKED)) return
     const at = Date.now()
     const { target, text } = identify(el)
-    note('oriel.click', { target, text })
+    note('opklar.click', { target, text })
     recentClicks.push({ at, x: e.clientX, y: e.clientY, target })
     if (recentClicks.length > 10) recentClicks.shift()
     if (isRage(recentClicks)) frustrations.push({ at, kind: 'rage', target, text, url: urlOf(location.href) })
@@ -334,17 +340,15 @@ addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void flush(true)
 })
 
-const MASKED = ['.oriel-mask', textSelector].filter(Boolean).join(', ')
 const marked = (el: Element) => !!el.closest(MASKED)
 /** By tag name, not instanceof: an element in a frame belongs to another window. */
 function elementOf(id: number) {
   const node = record.mirror.getNode(id) as Element | null
   return node?.tagName ? node : null
 }
-const blocked = [blockSelector, strict && MEDIA].filter(Boolean).join(', ')
 
 /** What was hidden, kept with the recording: the player says so to whoever watches it. */
-const notePrivacy = () => note('oriel.privacy', { masking, text: strict ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
+const notePrivacy = () => note('opklar.privacy', { masking, text: strict ? 'all' : 'marked', mask: maskSelector ?? '', block: blockSelector ?? '', console: consoleLevels.length === 0 ? 'off' : consoleLevels.length === 2 ? 'errors' : 'all' })
 let relabelVitals: (() => void) | undefined
 
 /** The person changed: their recording ends here, and another begins with a picture of the page as it is. */
@@ -367,7 +371,7 @@ function beginAnother() {
   era++
   recentClicks.length = 0
   lastEvent = Date.now()
-  sessionStorage.removeItem('oriel.replay')
+  sessionStorage.removeItem('opklar.replay')
   // Before rrweb's first picture there is none to repeat: that one opens the new recording.
   if (!stop || !recording) return
   record.takeFullSnapshot()
@@ -392,12 +396,12 @@ function wake() {
 
 function start() {
   if (!key || !endpoint) {
-    console.warn('oriel-replay: set data-key and data-endpoint on the script tag')
+    console.warn('opklar-replay: set data-key and data-endpoint on the script tag')
     return
   }
   // Not masking what the page asked to mask would be worse than recording nothing.
   if (invalid) {
-    console.warn(`oriel-replay: ${invalid} is not a valid CSS selector, so nothing is recorded`)
+    console.warn(`opklar-replay: ${invalid} is not a valid CSS selector, so nothing is recorded`)
     return
   }
   notePrivacy()
@@ -413,10 +417,8 @@ function start() {
     },
     maskAllInputs: true,
     ...(masking === 'off' ? { maskInputFn: (text: string, el: HTMLElement) => (marked(el) || isSecret(el) ? stars(text) : text) } : {}),
-    blockClass: 'oriel-block',
-    maskTextClass: 'oriel-mask',
-    ...(strict ? { maskTextSelector: '*' } : textSelector ? { maskTextSelector: textSelector } : {}),
-    ...(blocked ? { blockSelector: blocked } : {}),
+    blockSelector: strict ? `${BLOCKED}, ${MEDIA}` : BLOCKED,
+    maskTextSelector: strict ? '*' : MASKED,
     sampling: { mousemove: 50, scroll: 150, input: 'last' },
     inlineImages: false,
     recordCanvas: false,
@@ -426,8 +428,7 @@ function start() {
   if (script?.dataset.vitals !== 'false') relabelVitals = startVitals({ key, endpoint, who })
 }
 
-;(window as unknown as { oriel?: object }).oriel = {
-  ...((window as unknown as { oriel?: object }).oriel ?? {}),
+expose({
   replay: {
     identify: identifyPerson,
     stop() {
@@ -439,5 +440,5 @@ function start() {
       return session().id
     },
   },
-}
+})
 start()

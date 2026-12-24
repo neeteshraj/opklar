@@ -141,11 +141,11 @@ export const SOURCES: Source[] = [
     signals: ['metrics', 'logs', 'traces'],
     blurb: 'Nodes, pods, deployments and cluster events, plus a collector on every node that your apps can send to.',
     steps: (t) => [
-      { title: 'Store the ingest key in the cluster', code: `kubectl create namespace observability\nkubectl -n observability create secret generic oriel --from-literal=api-key=${t.key}` },
+      { title: 'Store the ingest key in the cluster', code: `kubectl create namespace observability\nkubectl -n observability create secret generic opklar --from-literal=api-key=${t.key}` },
       {
         title: 'Run the collector',
         note: 'One agent per node (kubelet, host and app telemetry) and one for cluster state and events. Name the cluster as you want it shown.',
-        code: `curl -sL ${t.consoleUrl}/setup/kubernetes-collector.yaml \\\n  | sed -e '/hostAliases/d' -e 's#ORIEL_OTLP_URL_VALUE#"${t.url}"#' -e 's#oriel-demo#my-cluster#' \\\n  | kubectl apply -f -`,
+        code: `curl -sL ${t.consoleUrl}/setup/kubernetes.yaml \\\n  | sed -e '/hostAliases/d' -e 's#OPKLAR_OTLP_URL_VALUE#"${t.url}"#' -e 's#opklar-demo#my-cluster#' \\\n  | kubectl apply -f -`,
       },
       { title: 'Send your apps to the node agent', note: 'In each deployment, instead of Opklar\u2019s address:', code: 'OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-agent.observability.svc.cluster.local:4318' },
     ],
@@ -171,10 +171,10 @@ export const SOURCES: Source[] = [
     blurb: 'CPU, memory, disks, network and load from the machine itself, with the OpenTelemetry Collector.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-host.yaml',
+        title: 'Save this as opklar-host.yaml',
         code: `receivers:\n  hostmetrics:\n    collection_interval: 20s\n    scrapers: { cpu: {}, load: {}, memory: {}, disk: {}, filesystem: {}, network: {} }\nprocessors:\n  resourcedetection: { detectors: [system] }\n  batch: {}\nexporters:\n  otlphttp:\n    endpoint: ${t.url}\n    headers: { x-api-key: ${t.key} }\nservice:\n  pipelines:\n    metrics: { receivers: [hostmetrics], processors: [resourcedetection, batch], exporters: [otlphttp] }`,
       },
-      { title: 'Run the collector', note: 'otelcol-contrib from the OpenTelemetry Collector releases, or its Docker image.', code: 'otelcol-contrib --config oriel-host.yaml' },
+      { title: 'Run the collector', note: 'otelcol-contrib from the OpenTelemetry Collector releases, or its Docker image.', code: 'otelcol-contrib --config opklar-host.yaml' },
     ],
   },
   {
@@ -186,10 +186,10 @@ export const SOURCES: Source[] = [
     blurb: 'Tail files on disk with the OpenTelemetry Collector, line by line or as JSON.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-logs.yaml',
+        title: 'Save this as opklar-logs.yaml',
         code: `receivers:\n  filelog:\n    include: [/var/log/my-app/*.log]\n    start_at: end\nprocessors:\n  resource:\n    attributes: [{ key: service.name, value: my-app, action: upsert }]\n  batch: {}\nexporters:\n  otlphttp:\n    endpoint: ${t.url}\n    headers: { x-api-key: ${t.key} }\nservice:\n  pipelines:\n    logs: { receivers: [filelog], processors: [resource, batch], exporters: [otlphttp] }`,
       },
-      { title: 'Run the collector', code: 'otelcol-contrib --config oriel-logs.yaml' },
+      { title: 'Run the collector', code: 'otelcol-contrib --config opklar-logs.yaml' },
     ],
   },
   {
@@ -249,7 +249,7 @@ export const SOURCES: Source[] = [
       {
         title: 'Add the script to your pages',
         note: 'Four kilobytes, no cookies. Each visit reports its Core Web Vitals once the page is left. Already using session replay? It sends them too: nothing to add.',
-        code: `<script src="${t.consoleUrl}/oriel-vitals.js"
+        code: `<script src="${t.consoleUrl}/opklar-vitals.js"
         data-key="${t.key}"
         data-endpoint="${t.url}" defer></script>`,
       },
@@ -270,12 +270,12 @@ export const SOURCES: Source[] = [
       },
       {
         title: 'Choose what is hidden',
-        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="oriel-block" is recorded. For pages that show health or other personal data, set masking to strict: all text, images, address details and error messages are hidden too. off records what people type, except passwords, card numbers and the like. To hide parts of a page without changing its markup, give CSS selectors: data-mask=".address, .phone" masks their text, data-block=".chat" leaves them out. Console warnings and errors are recorded too, unless masking is strict; data-console="false" turns that off, "all" records every line.',
+        note: 'Every form field is masked before anything leaves the browser, and nothing inside class="opklar-block" is recorded. For pages that show health or other personal data, set masking to strict: all text, images, address details and error messages are hidden too. off records what people type, except passwords, card numbers and the like. To hide parts of a page without changing its markup, give CSS selectors: data-mask=".address, .phone" masks their text, data-block=".chat" leaves them out. Console warnings and errors are recorded too, unless masking is strict; data-console="false" turns that off, "all" records every line.',
       },
       {
         title: 'Link requests to backend traces',
-        note: 'Requests to your page\u2019s own origin carry a traceparent header, so services instrumented with OpenTelemetry continue the trace and each request in a replay opens its trace. For an API on another origin, list it (and allow the traceparent header in its CORS settings): data-propagate on the tag, or script.dataset.propagate in oriel.ts. A server route that calls your backend with headers of its own must pass traceparent on. If your app sends a Content Security Policy, allow the console\u2019s address in script-src and the ingest address in connect-src. If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.',
-        code: `<script src="${t.consoleUrl}/oriel-replay.js"
+        note: 'Requests to your page\u2019s own origin carry a traceparent header, so services instrumented with OpenTelemetry continue the trace and each request in a replay opens its trace. For an API on another origin, list it (and allow the traceparent header in its CORS settings): data-propagate on the tag, or script.dataset.propagate in opklar.ts. A server route that calls your backend with headers of its own must pass traceparent on. If your app sends a Content Security Policy, allow the console\u2019s address in script-src and the ingest address in connect-src. If you also use the OpenTelemetry web SDK, load it after this script: the replay then records the traces it starts.',
+        code: `<script src="${t.consoleUrl}/opklar-replay.js"
         data-key="${t.key}"
         data-endpoint="${t.url}"
         data-propagate="https://shop.example.com https://api.example.com" defer></script>`,
@@ -336,7 +336,7 @@ registerInstrumentations({
       {
         title: 'In filebeat.yml, replace the output',
         note: 'Opklar takes the _bulk requests and stores each document as a log; message, @timestamp, log.level and service.name are read as Filebeat writes them.',
-        code: `output.elasticsearch:\n  hosts: ["${t.url}"]\n  api_key: "oriel:${t.key}"\nsetup.ilm.enabled: false\nsetup.template.enabled: false`,
+        code: `output.elasticsearch:\n  hosts: ["${t.url}"]\n  api_key: "opklar:${t.key}"\nsetup.ilm.enabled: false\nsetup.template.enabled: false`,
       },
     ],
   },
@@ -350,7 +350,7 @@ registerInstrumentations({
     steps: (t) => [
       {
         title: 'Change the output',
-        code: `output {\n  elasticsearch {\n    hosts => ["${t.url}"]\n    user => "oriel"\n    password => "${t.key}"\n    manage_template => false\n    ilm_enabled => false\n  }\n}`,
+        code: `output {\n  elasticsearch {\n    hosts => ["${t.url}"]\n    user => "opklar"\n    password => "${t.key}"\n    manage_template => false\n    ilm_enabled => false\n  }\n}`,
       },
     ],
   },
@@ -364,7 +364,7 @@ registerInstrumentations({
     steps: (t) => [
       {
         title: 'Add a sink',
-        code: `[sinks.oriel]\ntype = "elasticsearch"\ninputs = ["my_source"]\nendpoints = ["${t.url}"]\napi_version = "v8"\nauth.strategy = "basic"\nauth.user = "oriel"\nauth.password = "${t.key}"`,
+        code: `[sinks.opklar]\ntype = "elasticsearch"\ninputs = ["my_source"]\nendpoints = ["${t.url}"]\napi_version = "v8"\nauth.strategy = "basic"\nauth.user = "opklar"\nauth.password = "${t.key}"`,
       },
     ],
   },
@@ -377,7 +377,7 @@ registerInstrumentations({
     blurb: 'Already sending to Elasticsearch with the es output? Change the host and add the key.',
     steps: (t) => {
       const { host, port, tls } = hostPort(t)
-      return [{ title: 'Change the output', code: `[OUTPUT]\n    Name               es\n    Match              *\n    Host               ${host}\n    Port               ${port}\n    HTTP_User          oriel\n    HTTP_Passwd        ${t.key}\n    Suppress_Type_Name On\n    tls                ${tls ? 'On' : 'Off'}` }]
+      return [{ title: 'Change the output', code: `[OUTPUT]\n    Name               es\n    Match              *\n    Host               ${host}\n    Port               ${port}\n    HTTP_User          opklar\n    HTTP_Passwd        ${t.key}\n    Suppress_Type_Name On\n    tls                ${tls ? 'On' : 'Off'}` }]
     },
   },
   {
@@ -389,10 +389,10 @@ registerInstrumentations({
     blurb: 'Network devices, appliances and rsyslog: receive syslog with the OpenTelemetry Collector.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-syslog.yaml',
+        title: 'Save this as opklar-syslog.yaml',
         code: `receivers:\n  syslog:\n    tcp: { listen_address: "0.0.0.0:54527" }\n    protocol: rfc5424\nprocessors:\n  batch: {}\n${exporter(t, 'logs: { receivers: [syslog], processors: [batch], exporters: [otlphttp] }')}`,
       },
-      { title: 'Run the collector, and send syslog to it on TCP 54527', code: 'otelcol-contrib --config oriel-syslog.yaml\n# rsyslog: *.* @@collector-host:54527;RSYSLOG_SyslogProtocol23Format' },
+      { title: 'Run the collector, and send syslog to it on TCP 54527', code: 'otelcol-contrib --config opklar-syslog.yaml\n# rsyslog: *.* @@collector-host:54527;RSYSLOG_SyslogProtocol23Format' },
     ],
   },
   {
@@ -419,10 +419,10 @@ registerInstrumentations({
     blurb: 'No Prometheus server? Scrape node_exporter, database exporters or any /metrics endpoint with the Collector.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-scrape.yaml',
+        title: 'Save this as opklar-scrape.yaml',
         code: `receivers:\n  prometheus:\n    config:\n      scrape_configs:\n        - job_name: node\n          scrape_interval: 30s\n          static_configs:\n            - targets: ["localhost:9100"]\nprocessors:\n  batch: {}\n${exporter(t, 'metrics: { receivers: [prometheus], processors: [batch], exporters: [otlphttp] }')}`,
       },
-      { title: 'Run the collector', code: 'otelcol-contrib --config oriel-scrape.yaml' },
+      { title: 'Run the collector', code: 'otelcol-contrib --config opklar-scrape.yaml' },
     ],
   },
   {
@@ -434,11 +434,11 @@ registerInstrumentations({
     blurb: 'CloudWatch Logs from Lambda, ECS and the rest, and apps on AWS through the AWS Distro for OpenTelemetry.',
     steps: (t) => [
       {
-        title: 'CloudWatch Logs: save this as oriel-aws.yaml',
+        title: 'CloudWatch Logs: save this as opklar-aws.yaml',
         note: 'The collector reads with the usual AWS credentials (an instance role, or AWS_* variables). Narrow the prefix to the log groups you want.',
         code: `receivers:\n  awscloudwatch:\n    region: us-east-1\n    logs:\n      poll_interval: 1m\n      groups:\n        autodiscover:\n          limit: 100\n          prefix: /aws/lambda/\nprocessors:\n  batch: {}\n${exporter(t, 'logs: { receivers: [awscloudwatch], processors: [batch], exporters: [otlphttp] }')}`,
       },
-      { title: 'Run the collector', code: 'otelcol-contrib --config oriel-aws.yaml' },
+      { title: 'Run the collector', code: 'otelcol-contrib --config opklar-aws.yaml' },
       { title: 'Apps on Lambda, ECS or EC2', note: 'Use the AWS Distro for OpenTelemetry (its Lambda layer or sidecar) with the same variables as any SDK:', code: env(t).join('\n') },
     ],
   },
@@ -451,11 +451,11 @@ registerInstrumentations({
     blurb: 'Azure Monitor metrics for your resources: VMs, App Service, databases, storage and more.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-azure.yaml',
+        title: 'Save this as opklar-azure.yaml',
         note: 'A service principal with the Monitoring Reader role on the subscription.',
         code: `receivers:\n  azuremonitor:\n    subscription_ids: ["<subscription id>"]\n    tenant_id: "<tenant id>"\n    client_id: "<client id>"\n    client_secret: "\${env:AZURE_CLIENT_SECRET}"\n    collection_interval: 60s\nprocessors:\n  batch: {}\n${exporter(t, 'metrics: { receivers: [azuremonitor], processors: [batch], exporters: [otlphttp] }')}`,
       },
-      { title: 'Run the collector', code: 'AZURE_CLIENT_SECRET=... otelcol-contrib --config oriel-azure.yaml' },
+      { title: 'Run the collector', code: 'AZURE_CLIENT_SECRET=... otelcol-contrib --config opklar-azure.yaml' },
     ],
   },
   {
@@ -467,11 +467,11 @@ registerInstrumentations({
     blurb: 'Cloud Monitoring metrics for Compute Engine, Cloud SQL, GKE, Cloud Run and the rest.',
     steps: (t) => [
       {
-        title: 'Save this as oriel-gcp.yaml',
+        title: 'Save this as opklar-gcp.yaml',
         note: 'Reads with GOOGLE_APPLICATION_CREDENTIALS, or the identity of the machine it runs on. Add a line per metric you want.',
         code: `receivers:\n  googlecloudmonitoring:\n    project_id: my-project\n    collection_interval: 2m\n    metrics_list:\n      - metric_name: compute.googleapis.com/instance/cpu/utilization\n      - metric_name: cloudsql.googleapis.com/database/cpu/utilization\nprocessors:\n  batch: {}\n${exporter(t, 'metrics: { receivers: [googlecloudmonitoring], processors: [batch], exporters: [otlphttp] }')}`,
       },
-      { title: 'Run the collector', code: 'otelcol-contrib --config oriel-gcp.yaml' },
+      { title: 'Run the collector', code: 'otelcol-contrib --config opklar-gcp.yaml' },
     ],
   },
 ]

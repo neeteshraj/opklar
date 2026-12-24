@@ -90,7 +90,7 @@ export function Shell() {
 
 // The sidebar as a page's bar sees it: whether it is out of sight, and how to bring it back.
 const SidebarState = createContext({ hidden: false, show: () => {} })
-const HIDDEN = 'oriel.nav.hidden'
+const HIDDEN = 'opklar.nav.hidden'
 const wide = matchMedia('(min-width: 64rem)')
 
 function SignedIn({ account }: { account: Account }) {

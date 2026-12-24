@@ -27,18 +27,21 @@ export const windowParams = (w: { from: number; to: number }) => ({ from: w.from
 // Counters only say how high they stand. What happened lies between two points of a series, however far apart
 // they came, so a query over metric_points has to read a while before its window: this many seconds at least.
 export const BEFORE_SECONDS = 300
+const previous = (column: string, first: string) => `lagInFrame(${column}, 1, ${first}) OVER (PARTITION BY series ORDER BY timestamp ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)`
 /**
  * SQL: a column at the point before, in its series. A series that began within what is read ({from}, in seconds) had
  * `none` there; of any other's first point nothing is known, so its own value stands for it.
  */
-export const before = (column: string, none: string) =>
-  `lagInFrame(${column}, 1, if(start_timestamp < timestamp AND start_timestamp >= toDateTime64({from:Float64}, 9, 'UTC'), ${none}, ${column})) OVER (PARTITION BY series ORDER BY timestamp ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)`
+export const before = (column: string, none: string) => previous(column, `if(start_timestamp < timestamp AND start_timestamp >= toDateTime64({from:Float64}, 9, 'UTC'), ${none}, ${column})`)
+/** SQL: whether a point is a copy of the one before it. A batch sent twice is stored twice until ClickHouse merges the two. */
+export const COPY = `${previous('timestamp', "toDateTime64(0, 9, 'UTC')")} = timestamp`
 /** SQL: what a point added to its counter since the one before it. A value that dropped means the counter began again at 0. */
 export const added = (column = 'value') => `if(temporality = 'delta' OR ${column} < ${before(column, '0')}, ${column}, ${column} - ${before(column, '0')})`
 /** SQL: since when: the point before, or the counter's own start where that is later. */
 export const SINCE = `greatest(${before('timestamp', 'start_timestamp')}, if(start_timestamp < timestamp, start_timestamp, toDateTime64(0, 9, 'UTC')))`
 
-// What OpenTelemetry has renamed. Services of either age send to one project, so a filter on one name finds the other too.
+// What OpenTelemetry has renamed, and Opklar in its own spans. Services of either age send to one project, so a filter
+// on one name finds the other too.
 const RENAMED: [was: string, now: string][] = [
   ['db.system', 'db.system.name'],
   ['db.name', 'db.namespace'],
@@ -52,6 +55,9 @@ const RENAMED: [was: string, now: string][] = [
   ['http.user_agent', 'user_agent.original'],
   ['messaging.destination', 'messaging.destination.name'],
   ['net.peer.name', 'server.address'],
+  ['oriel.accepted', 'opklar.accepted'],
+  ['oriel.project', 'opklar.project'],
+  ['oriel.source', 'opklar.source'],
 ]
 /** An attribute's key, with the other name it goes by where OpenTelemetry has renamed it. */
 export const namesOf = (key: string) => [key, ...RENAMED.flatMap(([was, now]) => (key === was ? [now] : key === now ? [was] : []))]

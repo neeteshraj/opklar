@@ -6,8 +6,8 @@ import { SpanProcessor } from './service.ts'
 
 @Consumer(SpanProcessor)
 export class SpanConsumer extends BaseController<SpanProcessor> {
-  @Subscribe(TOPICS.spans, 'oriel-worker-spans')
-  @Subscribe(TOPICS.spansRetry, 'oriel-worker-spans-retry')
+  @Subscribe(TOPICS.spans, 'worker-spans')
+  @Subscribe(TOPICS.spansRetry, 'worker-spans-retry')
   flush(messages: Incoming[]) {
     return this.service.process(messages)
   }

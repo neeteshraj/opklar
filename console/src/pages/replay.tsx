@@ -164,7 +164,7 @@ function Player({ recording, session, startAt }: { recording: Recording; session
       triggerFocus: false,
       UNSAFE_replayCanvas: false,
       // What was left out of the recording reads as left out, not as an empty box.
-      insertStyleRules: ['.oriel-block, .rr-block { background: repeating-linear-gradient(135deg, #8883 0 6px, #8881 6px 12px) !important; }'],
+      insertStyleRules: ['.opklar-block, .oriel-block, .rr-block { background: repeating-linear-gradient(135deg, #8883 0 6px, #8881 6px 12px) !important; }'],
     })
     player.current = r
     // The window as it is at this moment: people resize theirs, and the bar of a phone's browser comes and goes.
@@ -540,11 +540,11 @@ function Details({ session, recording, total }: { session: Session; recording: R
   const allText = strict || masking === 'text'
   const hidden: [string, boolean, ReactNode][] = [
     ['Form fields', masking !== 'off', masking === 'off' ? 'Recorded as typed, except passwords, card numbers and the like, which never are.' : 'Everything typed or chosen is masked.'],
-    ['Page text', allText, allText ? 'All of it is masked.' : <>Recorded as shown{privacy?.mask && <>, except in <Code>{privacy.mask}</Code></>}. For one part, use <Code>class=&quot;oriel-mask&quot;</Code>.</>],
+    ['Page text', allText, allText ? 'All of it is masked.' : <>Recorded as shown{privacy?.mask && <>, except in <Code>{privacy.mask}</Code></>}. For one part, use <Code>class=&quot;opklar-mask&quot;</Code>.</>],
     ['Images, media', strict, strict ? 'Left out, and shown here as striped boxes.' : 'Shown from their address, as on the page.'],
     ['Addresses', strict, strict ? 'Kept without query strings, and with ids replaced by :id.' : 'Page and request addresses are recorded in full, with their query strings.'],
     ['Error messages', strict, strict ? 'Only the kind of error is kept.' : 'Recorded in full.'],
-    ['Chosen elements', true, <>Anything in <Code>class=&quot;oriel-block&quot;</Code>{privacy?.block && <> or <Code>{privacy.block}</Code></>} is left out, and shown here as a striped box.</>],
+    ['Chosen elements', true, <>Anything in <Code>class=&quot;opklar-block&quot;</Code>{privacy?.block && <> or <Code>{privacy.block}</Code></>} is left out, and shown here as a striped box.</>],
   ]
   return (
     <div className="scrollbar-thin -m-2 mt-0 grid min-h-0 flex-1 content-start gap-7 overflow-y-auto p-5 pt-3">

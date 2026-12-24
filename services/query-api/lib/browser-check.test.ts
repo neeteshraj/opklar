@@ -32,7 +32,7 @@ const server = createServer((req, res) => {
   res.writeHead(status, { 'content-type': 'text/html' }).end(html)
 })
 
-const profile = skip ? '' : mkdtempSync(join(tmpdir(), 'oriel-bc-'))
+const profile = skip ? '' : mkdtempSync(join(tmpdir(), 'opklar-bc-'))
 before(async () => {
   if (skip) return
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))

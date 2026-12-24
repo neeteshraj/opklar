@@ -13,6 +13,8 @@ export type NotifierConfig = {
   emailFrom?: string
   /** Where people open the console, for links in notifications. */
   publicUrl?: string
+  /** The source PagerDuty is told, which routing rules there go by. */
+  source?: string
 }
 export const NOTIFIER_CONFIG = new Token<NotifierConfig>('notifier settings')
 export type Delivery = { type: Channel['type']; ok: boolean; status?: number; error?: string }
@@ -40,11 +42,13 @@ export class Notifier {
   private readonly mailer: Transporter | null
   private readonly from: string
   private readonly publicUrl: string | undefined
+  private readonly source: string | undefined
 
   constructor(config: NotifierConfig) {
     this.mailer = config.smtpUrl ? createTransport({ url: config.smtpUrl, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10_000 }) : null
-    this.from = config.emailFrom || 'Opklar alerts <alerts@oriel.localhost>'
+    this.from = config.emailFrom || 'Opklar alerts <alerts@opklar.localhost>'
     this.publicUrl = config.publicUrl || undefined
+    this.source = config.source
   }
 
   /** Whether this server can send email. */
@@ -111,10 +115,11 @@ export class Notifier {
         at: state.evaluated_at,
         link,
         replay,
-    })
+    }, this.source)
     const res = await fetch(r.url, {
       method: 'POST',
-      headers: { ...r.headers, 'user-agent': 'oriel-alerts' },
+      // By both names: a firewall may let it through by the former one.
+      headers: { ...r.headers, 'user-agent': 'opklar-alerts (oriel-alerts)' },
       body: JSON.stringify(r.body),
       redirect: 'manual',
       signal: AbortSignal.timeout(5000),

@@ -41,7 +41,7 @@ export default function Terms() {
       </ul>
       </div>
       <h2 id="about">1. About these terms</h2>
-      <p>These terms apply to your use of this website (the “website”) and to the materials the {NAME} open-source project (“{NAME}”, “the project”, “we”, “us”) publishes, including documentation, install scripts, Helm charts and container images (together, the “materials”). The project is maintained by its contributors at <a href="https://github.com/neeteshraj/oriel" rel="noopener">github.com/neeteshraj/oriel</a>.</p>
+      <p>These terms apply to your use of this website (the “website”) and to the materials the {NAME} open-source project (“{NAME}”, “the project”, “we”, “us”) publishes, including documentation, install scripts, Helm charts and container images (together, the “materials”). The project is maintained by its contributors at <a href="https://github.com/neeteshraj/opklar" rel="noopener">github.com/neeteshraj/opklar</a>.</p>
       <p>By using the website or the materials, you agree to these terms. If you use them on behalf of an organisation, you confirm that you may accept these terms for it. If you do not agree, do not use the website or the materials. The title says “service” because that is where people look for these terms; as section 2 explains, the project does not provide a service.</p>
       <h2 id="no-service">2. No hosted service</h2>
       <p>The project publishes software for you to run yourself. It does not:</p>
@@ -53,7 +53,7 @@ export default function Terms() {
       </ul>
       <p>If a third party offers to host {NAME} for you, that arrangement is solely between you and them. The project is not a party to it and is not responsible for it.</p>
       <h2 id="licence">3. The software licence</h2>
-      <p>The {NAME} source code is licensed under the <a href="https://github.com/neeteshraj/oriel/blob/main/LICENSE" rel="noopener">MIT licence</a>. It allows you to use, copy, modify, merge, publish, distribute, sublicense and sell copies of the software, provided the copyright notice and licence text are included with all copies or substantial portions of it.</p>
+      <p>The {NAME} source code is licensed under the <a href="https://github.com/neeteshraj/opklar/blob/main/LICENSE" rel="noopener">MIT licence</a>. It allows you to use, copy, modify, merge, publish, distribute, sublicense and sell copies of the software, provided the copyright notice and licence text are included with all copies or substantial portions of it.</p>
       <p>Nothing in these terms limits the rights the MIT licence gives you. If these terms and the licence differ about the software, the licence prevails. These terms add to the licence only for the website and for matters the licence does not address.</p>
       <h2 id="website">4. Using this website</h2>
       <p>You may read, link to and share the website. Its text and images are published by the project; you may quote them, with a link back, to discuss or describe {NAME}. When using the website, you agree not to:</p>
@@ -121,7 +121,7 @@ export default function Terms() {
       <li><b>Language.</b> These terms are written in English. If they are translated, the English version prevails.</li>
       </ul>
       <h2 id="contact">17. Contact</h2>
-      <p>The project has no sales or support desk. For questions about these terms, open an issue at <a href="https://github.com/neeteshraj/oriel/issues" rel="noopener">github.com/neeteshraj/oriel/issues</a>. If the matter is private, open an issue saying so, without the details, and a maintainer will arrange a private channel.</p>
+      <p>The project has no sales or support desk. For questions about these terms, open an issue at <a href="https://github.com/neeteshraj/opklar/issues" rel="noopener">github.com/neeteshraj/opklar/issues</a>. If the matter is private, open an issue saying so, without the details, and a maintainer will arrange a private channel.</p>
     </LegalPage>
   )
 }

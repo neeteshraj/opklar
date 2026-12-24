@@ -72,7 +72,7 @@ test('sign-up: an account, its project and keys, a hardened session cookie; the 
   assert.equal(JSON.stringify(res.body).includes(PASSWORD), false)
   assert.equal('password' in res.body.user, false)
   assert.deepEqual(res.body.keys.map((k: any) => k.scope).sort(), ['ingest', 'query'])
-  for (const k of res.body.keys) assert.match(k.key, /^oriel_(ingest|query)_[A-Za-z0-9_-]{32}$/)
+  for (const k of res.body.keys) assert.match(k.key, /^opklar_(ingest|query)_[A-Za-z0-9_-]{32}$/)
   const stored = redis('HGET', `user:${res.body.user.id}`, 'password')
   assert.match(stored, /^scrypt\$65536\$8\$1\$/)
   assert.equal(stored.includes(PASSWORD), false)
@@ -144,12 +144,12 @@ test('brute force: five failures lock the address for everyone, existing or not,
 test('sessions: a planted token is never upgraded, signing out kills the token, a password change ends other sessions', async () => {
   const a = await signup()
   // Fixation: a token the attacker chose stays worthless through sign-in.
-  const planted = 'oriel_session=attacker-chosen-token'
+  const planted = 'opklar_session=attacker-chosen-token'
   const signin = await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD }, cookie: planted })
   assert.notEqual(cookieOf(signin), planted)
   assert.equal((await call('GET', '/v1/auth/me', { cookie: planted })).status, 401)
   // Forged, empty and oversized tokens.
-  for (const c of ['oriel_session=', 'oriel_session=x', `oriel_session=${'A'.repeat(5000)}`]) assert.equal((await call('GET', '/v1/auth/me', { cookie: c })).status, 401)
+  for (const c of ['opklar_session=', 'opklar_session=x', `opklar_session=${'A'.repeat(5000)}`]) assert.equal((await call('GET', '/v1/auth/me', { cookie: c })).status, 401)
   // Signing out invalidates the token server-side, not just in the browser.
   const second = cookieOf(signin)
   assert.equal((await call('POST', '/v1/auth/signout', { cookie: second })).status, 204)
@@ -164,6 +164,21 @@ test('sessions: a planted token is never upgraded, signing out kills the token, 
   assert.equal((await call('GET', '/v1/auth/me', { cookie: a.cookie })).status, 200)
   assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a.email, password: PASSWORD } })).status, 401)
   assert.equal((await call('POST', '/v1/auth/signin', { body: { email: a.email, password: next } })).status, 200)
+})
+
+test('a session and a project by the names of when Opklar was called Oriel: they count, and end with the sign-out', async () => {
+  const a = await signup()
+  const former = a.cookie.replace('opklar', 'oriel')
+  assert.match(former, /oriel_session=/)
+  assert.equal((await call('GET', '/v1/whoami', { cookie: former, headers: { 'x-oriel-project': a.project.id } })).body.project_id, a.project.id)
+  // Someone else's project stays closed under this header as under the other.
+  const b = await signup('Bob')
+  assert.equal((await call('GET', '/v1/whoami', { cookie: former, headers: { 'x-oriel-project': b.project.id } })).status, (await call('GET', '/v1/whoami', { cookie: a.cookie, headers: { 'x-opklar-project': b.project.id } })).status)
+  assert.equal((await call('POST', '/v1/auth/signout', { cookie: former, origin: 'https://evil.example' })).status, 403)
+  const out = await call('POST', '/v1/auth/signout', { cookie: former })
+  assert.equal(out.status, 204)
+  assert.deepEqual(out.headers.getSetCookie().map((c) => c.split(';')[0]!.replace('__Host-', '')).sort(), ['opklar_session=', 'oriel_session='])
+  assert.equal((await call('GET', '/v1/auth/me', { cookie: former })).status, 401)
 })
 
 test('CSRF: cookie-authenticated changes from another origin, or with no origin, are refused', async () => {
@@ -187,7 +202,7 @@ test('CSRF: cookie-authenticated changes from another origin, or with no origin,
 test("one account cannot see or touch another's project, data or keys (IDOR)", async () => {
   const alice = await signup('Alice')
   const mallory = await signup('Mallory')
-  const asMallory = { cookie: mallory.cookie, headers: { 'x-oriel-project': alice.project.id } }
+  const asMallory = { cookie: mallory.cookie, headers: { 'x-opklar-project': alice.project.id } }
   assert.equal((await call('GET', '/v1/services', asMallory)).status, 404)
   assert.equal((await call('GET', '/v1/dashboards', asMallory)).status, 404)
   assert.equal((await call('GET', `/v1/projects/${alice.project.id}/keys`, { cookie: mallory.cookie })).status, 404)
@@ -234,7 +249,7 @@ test('API keys do only their own job, cannot manage keys, and stop working withi
 
 test('injection, oversized bodies and odd input never reach the database as code, and never crash a handler', async () => {
   const a = await signup()
-  const evil = ["' OR 1=1 --", "x'); DROP TABLE oriel.spans; --", '{project:String}', '\\', '%00', '😀'.repeat(50)]
+  const evil = ["' OR 1=1 --", "x'); DROP TABLE opklar.spans; --", '{project:String}', '\\', '%00', '😀'.repeat(50)]
   for (const e of evil) {
     for (const path of [
       `/v1/logs?q=${encodeURIComponent(e)}`,
@@ -309,7 +324,7 @@ test('roles: viewers only read, editors change data, admins manage the project, 
   const owner = await signup('Admin')
   await confirm(owner)
   const project = owner.project.id
-  const as = (cookie: string) => ({ cookie, headers: { 'x-oriel-project': project } })
+  const as = (cookie: string) => ({ cookie, headers: { 'x-opklar-project': project } })
   const join = async (name: string, role: string) => {
     const email = `${name.toLowerCase()}-${run}@example.com`
     const invited = await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email, role } })
@@ -335,7 +350,7 @@ test('roles: viewers only read, editors change data, admins manage the project, 
   assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: viewer.cookie })).status, 403)
   assert.equal((await call('PUT', `/v1/projects/${project}`, { cookie: viewer.cookie, body: { name: 'Taken over' } })).status, 403)
   // Their own projects are theirs to change.
-  assert.equal((await call('POST', '/v1/dashboards', { cookie: viewer.cookie, headers: { 'x-oriel-project': viewer.own }, body: dashboard })).status, 201)
+  assert.equal((await call('POST', '/v1/dashboards', { cookie: viewer.cookie, headers: { 'x-opklar-project': viewer.own }, body: dashboard })).status, 201)
 
   // An editor changes the project's data, but not who is in it or its keys.
   assert.equal((await call('PUT', `/v1/projects/${project}/members/${viewer.id}`, { cookie: owner.cookie, body: { role: 'editor' } })).status, 204)
@@ -381,7 +396,7 @@ test('custom roles: a project defines roles as sets of scopes, every route check
   const invited = (await call('POST', `/v1/projects/${project}/invites`, { cookie: owner.cookie, body: { email, role: analyst.body.id } })).body
   const joined = await call('POST', '/v1/auth/signup', { body: { name: 'Analyst', email, password: PASSWORD, invite: invited.invite } })
   const member = { id: joined.body.user.id as string, cookie: cookieOf(joined) }
-  const as = { cookie: member.cookie, headers: { 'x-oriel-project': project } }
+  const as = { cookie: member.cookie, headers: { 'x-opklar-project': project } }
   const me = (await call('GET', '/v1/auth/me', { cookie: member.cookie })).body.projects.find((p: any) => p.id === project)
   assert.deepEqual([me.role, me.scopes], [analyst.body.id, ['dashboards:write']])
   assert.equal((await call('POST', '/v1/dashboards', { ...as, body: { title: 'Mine', panels: [] } })).status, 201)
@@ -461,7 +476,7 @@ test('invitations: for one address, used once, only by a member; a removed membe
   assert.equal(friend.status, 201)
   assert.equal(friend.body.joined.id, project)
   const friendCookie = cookieOf(friend)
-  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-oriel-project': project } })).status, 200)
+  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-opklar-project': project } })).status, 200)
   // Used once: it cannot be used again, and it is gone from the list.
   assert.equal((await call('POST', '/v1/auth/invites/accept', { cookie: friendCookie, body: { invite: secret } })).status, 404)
   assert.deepEqual((await call('GET', `/v1/projects/${project}/invites`, { cookie: owner.cookie })).body.invites, [])
@@ -478,7 +493,7 @@ test('invitations: for one address, used once, only by a member; a removed membe
 
   // Removed: the project and its data are out of reach at once.
   assert.equal((await call('DELETE', `/v1/projects/${project}/members/${friend.body.user.id}`, { cookie: owner.cookie })).status, 204)
-  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-oriel-project': project } })).status, 404)
+  assert.equal((await call('GET', '/v1/services', { cookie: friendCookie, headers: { 'x-opklar-project': project } })).status, 404)
   // The last member cannot leave.
   assert.equal((await call('DELETE', `/v1/projects/${project}/members/${owner.user.id}`, { cookie: owner.cookie })).status, 400)
 })

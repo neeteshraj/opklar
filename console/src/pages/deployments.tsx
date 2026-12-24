@@ -210,7 +210,7 @@ const HowTheyGetHere = () => (
     <div className="mx-auto -mt-8 w-full max-w-[46rem]">
       <CodeBlock
         code={`curl -X POST ${location.origin}/v1/deployments \\
-  -H "x-api-key: $ORIEL_QUERY_KEY" -H 'content-type: application/json' \\
+  -H "x-api-key: $OPKLAR_QUERY_KEY" -H 'content-type: application/json' \\
   -d '{"service":"checkout","version":"'$VERSION'",
        "commit_sha":"'$GIT_SHA'","environment":"production"}'`}
       />

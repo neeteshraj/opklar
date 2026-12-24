@@ -6,7 +6,7 @@ import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import type { Transport } from '../../lib/gatekeeper.ts'
 import { partialSuccess, SignalPublisher } from '../../lib/signals.ts'
 
-const spansTotal = meter.createCounter('oriel.ingest.spans', { description: 'Spans received, by outcome' })
+const spansTotal = meter.createCounter('opklar.ingest.spans', { description: 'Spans received, by outcome' })
 
 /** OTLP traces in, one Kafka message per span out, keyed by trace id so a trace stays on one partition. */
 @Service(SignalPublisher, INGEST_CONFIG)

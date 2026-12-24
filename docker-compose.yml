@@ -1,4 +1,4 @@
-name: oriel
+name: opklar
 
 # Local development and the tests: built from source, single nodes, default credentials, no TLS.
 # To run Opklar on a server, use deploy/ instead (published image, secrets in .env, an installer).
@@ -6,7 +6,7 @@ name: oriel
 # the "Opklar (this server)" project.
 x-otel: &otel
   OTEL_EXPORTER_OTLP_ENDPOINT: http://ingestion-api:8080
-  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=oriel-self-ingest-key
+  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=opklar-self-ingest-key
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
   OTEL_TRACES_EXPORTER: otlp
   OTEL_METRICS_EXPORTER: otlp
@@ -17,7 +17,7 @@ x-otel: &otel
 
 x-service: &service
   build: { context: ., dockerfile: docker/Dockerfile }
-  image: oriel
+  image: opklar
   init: true
   restart: unless-stopped
   stop_grace_period: 20s
@@ -31,8 +31,8 @@ services:
       - --smp=2
       - --memory=1G
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${ORIEL_KAFKA_PORT:-19092}
-    ports: ["127.0.0.1:${ORIEL_KAFKA_PORT:-19092}:19092"]
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${OPKLAR_KAFKA_PORT:-${ORIEL_KAFKA_PORT:-19092}}
+    ports: ["127.0.0.1:${OPKLAR_KAFKA_PORT:-${ORIEL_KAFKA_PORT:-19092}}:19092"]
     volumes: [redpanda:/var/lib/redpanda/data]
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
@@ -44,15 +44,15 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.11
     environment:
-      CLICKHOUSE_USER: oriel
-      CLICKHOUSE_PASSWORD: oriel
-    ports: ["127.0.0.1:${ORIEL_CLICKHOUSE_PORT:-8123}:8123"]
+      CLICKHOUSE_USER: opklar
+      CLICKHOUSE_PASSWORD: opklar
+    ports: ["127.0.0.1:${OPKLAR_CLICKHOUSE_PORT:-${ORIEL_CLICKHOUSE_PORT:-8123}}:8123"]
     volumes:
       - clickhouse:/var/lib/clickhouse
     ulimits: { nofile: 262144 }
     mem_limit: 2500m
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --user oriel --password oriel -q 'SELECT 1'"]
+      test: ["CMD-SHELL", "clickhouse-client --user opklar --password opklar -q 'SELECT 1'"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -62,7 +62,7 @@ services:
     image: redis:8-alpine
     # volatile-ttl: under memory pressure the short-lived dedupe and rate-limit keys go first; accounts and API keys never.
     command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy volatile-ttl
-    ports: ["127.0.0.1:${ORIEL_REDIS_PORT:-6379}:6379"]
+    ports: ["127.0.0.1:${OPKLAR_REDIS_PORT:-${ORIEL_REDIS_PORT:-6379}}:6379"]
     volumes: [redis:/data]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
     restart: unless-stopped
@@ -74,8 +74,8 @@ services:
     environment:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
-      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
-      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo,ingest:test-ingest-key:e2e,query:test-query-key:e2e,ingest:load-ingest-key:load,query:load-query-key:load,ingest:oriel-self-ingest-key:oriel-self
+      CLICKHOUSE_URL: http://opklar:opklar@clickhouse:8123/opklar
+      API_KEYS: ingest:dev-ingest-key:demo,query:dev-query-key:demo,ingest:test-ingest-key:e2e,query:test-query-key:e2e,ingest:load-ingest-key:load,query:load-query-key:load,ingest:opklar-self-ingest-key:opklar-self
     depends_on:
       redpanda: { condition: service_healthy }
       clickhouse: { condition: service_healthy }
@@ -90,7 +90,7 @@ services:
       KAFKA_BROKERS: redpanda:9092
       REDIS_URL: redis://redis:6379
       RATE_LIMIT_EVENTS_PER_SEC: ${RATE_LIMIT_EVENTS_PER_SEC:-20000}
-    ports: ["${ORIEL_INGEST_PORT:-8080}:8080", "${ORIEL_GRPC_PORT:-50051}:50051"]
+    ports: ["${OPKLAR_INGEST_PORT:-${ORIEL_INGEST_PORT:-8080}}:8080", "${OPKLAR_GRPC_PORT:-${ORIEL_GRPC_PORT:-50051}}:50051"]
     depends_on:
       setup: { condition: service_completed_successfully }
     healthcheck: &http-health
@@ -106,7 +106,7 @@ services:
       <<: *otel
       OTEL_SERVICE_NAME: stream-worker
       KAFKA_BROKERS: redpanda:9092
-      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
+      CLICKHOUSE_URL: http://opklar:opklar@clickhouse:8123/opklar
     depends_on:
       setup: { condition: service_completed_successfully }
 
@@ -119,27 +119,27 @@ services:
       # Set to http://localhost:3000 while developing the console with next dev (see console/README.md).
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       REDIS_URL: redis://redis:6379
-      CLICKHOUSE_URL: http://oriel:oriel@clickhouse:8123/oriel
+      CLICKHOUSE_URL: http://opklar:opklar@clickhouse:8123/opklar
       # Alert rules are evaluated this often (60 by default); quick here, for local use and the tests.
       ALERT_EVAL_SECONDS: ${ALERT_EVAL_SECONDS:-10}
-      ORIEL_PUBLIC_URL: http://localhost:${ORIEL_PORT:-8081}
+      OPKLAR_PUBLIC_URL: http://localhost:${OPKLAR_PORT:-${ORIEL_PORT:-8081}}
       # Accounts: anyone may sign up locally; plain HTTP, so the session cookie cannot be Secure here.
       SIGNUP: open
       # Every local account sees Opklar's own telemetry; a production chart gives it to the first account only.
-      SELF_PROJECT: oriel-self
+      SELF_PROJECT: opklar-self
       SELF_PROJECT_ACCESS: all
       COOKIE_SECURE: "false"
       # Every test run signs up accounts from this one machine; production keeps the defaults (10 and 20).
       SIGNUPS_PER_HOUR: "500"
       SIGNINS_PER_MINUTE: "60"
-      ORIEL_INGEST_URL: http://localhost:${ORIEL_INGEST_PORT:-8080}
-      ORIEL_GRPC_URL: localhost:${ORIEL_GRPC_PORT:-50051}
+      OPKLAR_INGEST_URL: http://localhost:${OPKLAR_INGEST_PORT:-${ORIEL_INGEST_PORT:-8080}}
+      OPKLAR_GRPC_URL: localhost:${OPKLAR_GRPC_PORT:-${ORIEL_GRPC_PORT:-50051}}
       # Alert emails go to Mailpit, which keeps them for reading at http://localhost:8025.
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
-      ALERT_EMAIL_FROM: Opklar alerts <alerts@oriel.localhost>
+      ALERT_EMAIL_FROM: Opklar alerts <alerts@opklar.localhost>
     # Lets alert webhooks reach a receiver on the host (the tests run one); built in on Docker Desktop.
     extra_hosts: ["host.docker.internal:host-gateway"]
-    ports: ["${ORIEL_PORT:-8081}:8081"]
+    ports: ["${OPKLAR_PORT:-${ORIEL_PORT:-8081}}:8081"]
     depends_on:
       setup: { condition: service_completed_successfully }
       mailpit: { condition: service_started }
@@ -147,12 +147,12 @@ services:
       <<: *http-health
       test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
-  # Host ports come from .env when set (ORIEL_PORT, ORIEL_INGEST_PORT, ORIEL_GRPC_PORT, ORIEL_CLICKHOUSE_PORT,
-  # ORIEL_REDIS_PORT, ORIEL_KAFKA_PORT, ORIEL_MAIL_PORT), so Opklar can run beside a stack using the defaults.
+  # Host ports come from .env when set (OPKLAR_PORT, OPKLAR_INGEST_PORT, OPKLAR_GRPC_PORT, OPKLAR_CLICKHOUSE_PORT,
+  # OPKLAR_REDIS_PORT, OPKLAR_KAFKA_PORT, OPKLAR_MAIL_PORT), so Opklar can run beside a stack using the defaults.
   # Catches alert emails locally: nothing leaves the machine. Read them at http://localhost:8025.
   mailpit:
     image: axllent/mailpit:v1.27
-    ports: ["${ORIEL_MAIL_PORT:-8025}:8025"]
+    ports: ["${OPKLAR_MAIL_PORT:-${ORIEL_MAIL_PORT:-8025}}:8025"]
 
 volumes:
   redpanda:

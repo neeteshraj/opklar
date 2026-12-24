@@ -4,7 +4,7 @@ import { identity } from './identity.ts'
 
 const store = () => {
   const m = new Map<string, string>()
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
 }
 let n = 0
 const random = () => `a_${++n}`
@@ -51,4 +51,18 @@ test('two tabs: one that has not noticed the sign-out never gives the new anonym
   assert.deepEqual([reloaded.user, reloaded.anonymous], ['ann', old])
   reloaded.identify('')
   assert.equal(reloaded.anonymous, a.anonymous, 'one new id for the browser, not one per tab')
+})
+
+test('ids kept when Opklar was called Oriel are taken over once, and do not come back after a sign-out', () => {
+  const [tab, device] = [store(), store()]
+  tab.setItem('oriel.replay.user', 'ann')
+  tab.setItem('oriel.replay.anonymous', 'a_ann')
+  device.setItem('oriel.anonymous_id', 'a_ann')
+  const who = identity(tab, device, random)
+  assert.deepEqual([who.user, who.anonymous], ['ann', 'a_ann'])
+  who.identify('')
+  const next = identity(tab, device, random)
+  assert.deepEqual([next.user, next.anonymous], ['', who.anonymous])
+  assert.notEqual(next.anonymous, 'a_ann')
+  assert.equal(device.getItem('oriel.anonymous_id'), null)
 })

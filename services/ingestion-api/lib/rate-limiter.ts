@@ -3,7 +3,7 @@ import { Repository } from '../../shared/di.ts'
 import { meter } from '../../shared/runtime.ts'
 import { REDIS } from '../../shared/tokens.ts'
 
-const redisErrors = meter.createCounter('oriel.ingest.redis_fail_open', {
+const redisErrors = meter.createCounter('opklar.ingest.redis_fail_open', {
   description: 'Redis failures ignored by ingestion (rate limiting and dedupe skipped)',
 })
 redisErrors.add(0)

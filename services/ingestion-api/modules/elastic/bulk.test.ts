@@ -25,11 +25,11 @@ test('_bulk: ECS and plain documents become log records with their service, leve
 })
 
 test('_bulk keys: x-api-key, Elasticsearch ApiKey, bearer, and a basic-auth password', () => {
-  const key = 'oriel_ingest_abc'
+  const key = 'opklar_ingest_abc'
   assert.equal(keyFrom({ 'x-api-key': key }), key)
   assert.equal(keyFrom({ authorization: `ApiKey ${Buffer.from(`id:${key}`).toString('base64')}` }), key)
   assert.equal(keyFrom({ authorization: `ApiKey ${key}` }), key)
   assert.equal(keyFrom({ authorization: `Bearer ${key}` }), key)
-  assert.equal(keyFrom({ authorization: `Basic ${Buffer.from(`oriel:${key}`).toString('base64')}` }), key)
+  assert.equal(keyFrom({ authorization: `Basic ${Buffer.from(`opklar:${key}`).toString('base64')}` }), key)
   assert.equal(keyFrom({}), undefined)
 })

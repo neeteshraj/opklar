@@ -16,8 +16,8 @@ export const TABLES: { table: string; column: string; kind: keyof Retention | 'r
   { table: 'span_sli_1m', column: 'minute', kind: 'rollups' },
   { table: 'raw_events', column: 'timestamp', kind: 'events' },
 ]
-/** The ClickHouse storage policy, with a volume named cold, that moves older data to object storage. */
-export const TIERED_POLICY = 'oriel_tiered'
+/** The ClickHouse storage policy, with a volume named cold, that moves older data to object storage; also by the name it had when Opklar was called Oriel. */
+const TIERED_POLICIES = ['opklar_tiered', 'oriel_tiered']
 
 /** A table's TTL: kept `days`, moved to the cold volume after `cold` days first if given; null keeps it forever. */
 export function ttlFor(column: string, days: number | null, cold: number | null) {
@@ -74,14 +74,15 @@ export class ServerRepository extends BaseRepository {
     return first?.id ?? null
   }
 
-  async tiered() {
-    const rows = await this.rows<{ n: number }>(`SELECT count() AS n FROM system.storage_policies WHERE policy_name = {p:String} AND volume_name = 'cold'`, { p: TIERED_POLICY })
-    return Number(rows[0]?.n) > 0
+  /** The storage policy this ClickHouse has for it, if any. */
+  async tiered(): Promise<string | undefined> {
+    const rows = await this.rows<{ policy: string }>(`SELECT policy_name AS policy FROM system.storage_policies WHERE policy_name IN {p:Array(String)} AND volume_name = 'cold' ORDER BY policy LIMIT 1`, { p: TIERED_POLICIES })
+    return rows[0]?.policy
   }
 
   /** Sets a table's TTL (ClickHouse recomputes existing parts in the background), or removes it. */
-  async applyTtl(table: string, ttl: string | null, tiered: boolean) {
-    if (tiered) await this.db.command({ query: `ALTER TABLE ${table} MODIFY SETTING storage_policy = '${TIERED_POLICY}'` })
+  async applyTtl(table: string, ttl: string | null, policy?: string) {
+    if (policy) await this.db.command({ query: `ALTER TABLE ${table} MODIFY SETTING storage_policy = '${policy}'` })
     await this.db.command({ query: ttl ? `ALTER TABLE ${table} MODIFY TTL ${ttl}` : `ALTER TABLE ${table} REMOVE TTL` })
   }
 }

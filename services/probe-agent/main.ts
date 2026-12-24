@@ -1,9 +1,10 @@
 // A probe agent: runs a project's uptime checks from wherever it is started, and reports to Opklar.
-//   ORIEL_URL           the address of Opklar's console and API, e.g. https://oriel.example.com
-//   ORIEL_PROBE_TOKEN   the token shown when the place was added (Uptime, Where it is checked from)
+//   OPKLAR_URL          the address of Opklar's console and API, e.g. https://opklar.example.com
+//   OPKLAR_PROBE_TOKEN  the token shown when the place was added (Uptime, Where it is checked from)
 //   BROWSER_URL         optional: a headless Chrome's DevTools address (http://chrome:9222), to run browser checks
 // It needs to reach Opklar and the addresses it checks, nothing else: no database, no queue.
 import { log } from '../shared/logger.ts'
+import { setting } from '../shared/names.ts'
 import type { ProbeSpec } from '../query-api/lib/probe.ts'
 import { type BrowserOptions, runCheck, type Step } from '../query-api/lib/api-check.ts'
 import type { BrowserTimings } from '../query-api/lib/browser-check.ts'
@@ -12,11 +13,11 @@ import type { DnsOptions } from '../query-api/lib/net-check.ts'
 // 2: runs multi-step API checks; 3: with the secrets they use; 4: browser checks, when "+browser" says there is a
 // browser to run them in; 5: TCP ports and DNS names. Opklar sends each only to agents that say so.
 const browserUrl = process.env.BROWSER_URL || undefined
-const VERSION = `oriel-probe/5${browserUrl ? ' +browser' : ''}`
-const base = (process.env.ORIEL_URL ?? '').replace(/\/$/, '')
-const token = process.env.ORIEL_PROBE_TOKEN ?? ''
+const VERSION = `opklar-probe/5${browserUrl ? ' +browser' : ''}`
+const base = (setting('OPKLAR_URL') ?? '').replace(/\/$/, '')
+const token = setting('OPKLAR_PROBE_TOKEN') ?? ''
 if (!base || !token) {
-  console.error('set ORIEL_URL and ORIEL_PROBE_TOKEN')
+  console.error('set OPKLAR_URL and OPKLAR_PROBE_TOKEN')
   process.exit(1)
 }
 
@@ -82,7 +83,7 @@ async function flush() {
   }
 }
 
-log.info({ oriel: base, version: VERSION, browser: !!browserUrl }, 'probe agent starting')
+log.info({ opklar: base, version: VERSION, browser: !!browserUrl }, 'probe agent starting')
 await refresh()
 const timers = [setInterval(refresh, 60_000), setInterval(tick, 1000), setInterval(() => void flush(), 5000)]
 for (const signal of ['SIGINT', 'SIGTERM'] as const)

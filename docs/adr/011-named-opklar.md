@@ -1,6 +1,6 @@
 # 011: The product is called Opklar
 
-**Status:** accepted
+**Status:** accepted. Its last decision is superseded by [ADR 012](012-identifiers-renamed.md): identifiers are called Opklar too.
 
 ## Context
 

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
-# Host ports from .env, when set, for the load tests and the demo; only these lines are read.
-$(foreach v,$(shell grep -hE '^ORIEL_(INGEST|GRPC)_PORT=[0-9]+$$' .env 2>/dev/null),$(eval export $(v)))
+# Host ports from .env, when set (by their former names too), for the load tests and the demo; only these lines are read.
+$(foreach v,$(shell sed -nE 's/^(OPKLAR|ORIEL)_((INGEST|GRPC)_PORT=[0-9]+)$$/OPKLAR_\2/p' .env 2>/dev/null),$(eval export $(v)))
 
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -37,7 +37,7 @@ bench: ## Sustained 10k events/s over REST, then gRPC (DURATION=5m)
 	sh load-tests/bench.sh
 
 burst: ## Traffic spike past the rate limit
-	k6 run -e ORIEL_INGEST_PORT=$(or $(ORIEL_INGEST_PORT),8080) load-tests/k6-burst.js
+	k6 run -e OPKLAR_INGEST_PORT=$(or $(OPKLAR_INGEST_PORT),8080) load-tests/k6-burst.js
 
 helm-test: ## Install the Helm chart on a throwaway k3s cluster in Docker and send events through it
 	bash charts/test/run.sh

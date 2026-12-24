@@ -13,7 +13,7 @@ sdk.start()
 
 export { log } from './logger.ts'
 /** Taken after the SDK started, so its instruments record. */
-export const meter = metrics.getMeter('oriel')
+export const meter = metrics.getMeter('opklar')
 
 /** Routes the Kafka client's own logging through pino, so every log line is JSON. */
 export const kafkaLogger: KafkaJS.Logger = {

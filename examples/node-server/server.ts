@@ -5,7 +5,7 @@
 import { request as httpRequest, createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logs, metrics, SeverityNumber, trace } from '@opentelemetry/api'
-import { Oriel } from './oriel.ts'
+import { Opklar } from './opklar.ts'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const CATALOG = process.env.CATALOG_URL ?? 'http://localhost:8000'
@@ -13,7 +13,7 @@ const ORDERS = process.env.ORDERS_URL ?? 'http://localhost:8080'
 const logger = logs.getLogger('gateway')
 const checkouts = metrics.getMeter('gateway').createCounter('gateway.checkouts', { description: 'Checkouts started, by result' })
 // Product events (what people do), beside the telemetry (how the system behaves).
-const events = new Oriel(process.env.ORIEL_URL ?? 'http://localhost:8080', process.env.ORIEL_API_KEY ?? 'dev-ingest-key')
+const events = new Opklar(process.env.OPKLAR_URL ?? 'http://localhost:8080', process.env.OPKLAR_API_KEY ?? 'dev-ingest-key')
 
 const log = (severity: SeverityNumber, body: string, attributes: Record<string, string | number> = {}) =>
   logger.emit({ severityNumber: severity, severityText: SeverityNumber[severity], body, attributes })

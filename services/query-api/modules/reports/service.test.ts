@@ -26,7 +26,7 @@ function setup(o: { email?: boolean } = {}) {
   const accounts = { project: async () => ({ id: 'p1', name: 'Shop' }) }
   const notifier = {
     email: o.email ?? true,
-    link: () => 'https://oriel.example',
+    link: () => 'https://opklar.example',
     mail: async (to: string, subject: string) => {
       if (to.startsWith('bounce')) throw new Error('refused')
       sent.push({ to, subject })

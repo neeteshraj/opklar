@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 export type ThemeChoice = 'light' | 'dark' | 'system'
-const KEY = 'oriel.theme'
+const KEY = 'opklar.theme'
 const listeners = new Set<() => void>()
 const media = matchMedia('(prefers-color-scheme: dark)')
 

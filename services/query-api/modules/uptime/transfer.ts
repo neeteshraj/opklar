@@ -4,7 +4,7 @@ import { exported, plan } from '../../lib/transfer.ts'
 import { secretNames } from '../secrets/service.ts'
 import { checkSchema, type Check, type CheckSpec } from './schema.ts'
 
-export const FORMAT = 'oriel.uptime-checks/1'
+export const FORMAT = 'opklar.uptime-checks/1'
 
 /** What export writes. */
 export const exportChecks = (checks: Check[]) => exported(FORMAT, checks, 'checks')

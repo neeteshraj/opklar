@@ -79,7 +79,7 @@ export function Footer() {
           <ul>
             <li><Link href="/self-host">Get started</Link></li>
             <li><Link href="/docs">Documentation</Link></li>
-            <li><a href={`${GITHUB}/tree/main/charts/oriel`} rel="noopener">Helm chart</a></li>
+            <li><a href={`${GITHUB}/tree/main/charts/opklar`} rel="noopener">Helm chart</a></li>
             <li><a href={`${GITHUB}/releases`} rel="noopener">Releases</a></li>
           </ul>
         </div>

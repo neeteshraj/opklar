@@ -9,7 +9,7 @@ type Rpc = { service: string; method: string; handler: string | symbol }
 export type RpcHandler = (request: unknown, apiKey: string | undefined) => Promise<unknown>
 const RPCS = Symbol('rpcs')
 
-/** Answers `method` of the gRPC service `service` (its full name, e.g. oriel.v1.Oriel). */
+/** Answers `method` of the gRPC service `service` (its full name, e.g. opklar.v1.Opklar). */
 export const Rpc = (service: string, method: string) => (_handler: unknown, context: ClassMethodDecoratorContext) =>
   remember<Rpc>(context, RPCS, { service, method, handler: context.name })
 

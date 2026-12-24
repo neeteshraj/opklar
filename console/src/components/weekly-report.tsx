@@ -96,9 +96,16 @@ export function WeeklyReportSettings({ editable }: { editable: boolean }) {
         >
           <Once of={[preview]} rows={6}>
             <p className="pb-3 text-pretty"><span className="text-muted-foreground">Subject:</span> {preview.data?.subject}</p>
-            {/* The letter itself, white in either theme. Sandboxed: no scripts, no access to the console. */}
+            {/* The letter itself, white in either theme, in a frame as tall as it is. Sandboxed: nothing in it runs. Its links
+                open in a tab of their own, since the console refuses to be shown in a frame. */}
             <div className="rounded-xl bg-panel p-2 sm:p-6">
-              <iframe title="The report" sandbox="" srcDoc={preview.data?.html} className="mx-auto block h-[640px] w-full max-w-[38rem] rounded-lg bg-white" />
+              <iframe
+                title="The report"
+                sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                srcDoc={preview.data?.html.replace('<head>', '<head><base target="_blank">')}
+                onLoad={({ currentTarget: frame }) => { frame.style.height = `${frame.contentDocument!.body.offsetHeight}px` }}
+                className="mx-auto block w-full max-w-[38rem] rounded-lg bg-white"
+              />
             </div>
           </Once>
         </Panel>

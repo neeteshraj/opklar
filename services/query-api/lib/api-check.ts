@@ -5,7 +5,7 @@ import { fill } from './template.ts'
 
 export { fill }
 import { httpRequest } from './http-request.ts'
-import { probe, type ProbeResult, type ProbeSpec, statusAccepted } from './probe.ts'
+import { probe, type ProbeResult, type ProbeSpec, statusAccepted, USER_AGENT } from './probe.ts'
 import { type DnsOptions, dnsProbe, tcpProbe } from './net-check.ts'
 
 export type Assertion = {
@@ -108,7 +108,7 @@ export async function runSteps(steps: Step[], timeoutMs: number, followRedirects
       const headers = Object.fromEntries(Object.entries(step.headers).map(([k, v]) => [k, fill(v, vars)]))
       const res = await httpRequest(url, {
         method: step.method,
-        headers: { 'user-agent': 'oriel-uptime/1', ...headers },
+        headers: { 'user-agent': USER_AGENT, ...headers },
         body: step.method === 'GET' || step.method === 'HEAD' || !step.body ? undefined : fill(step.body, vars),
         followRedirects,
         deadline: Date.now() + remaining,

@@ -21,7 +21,7 @@ const URL_HINT: Record<'webhook' | 'slack' | 'teams' | 'discord', string> = {
   slack: 'https://hooks.slack.com/services/…',
   teams: 'Workflow URL: https://…logic.azure.com/workflows/…',
   discord: 'https://discord.com/api/webhooks/…',
-  webhook: 'https://example.com/oriel-alerts',
+  webhook: 'https://example.com/opklar-alerts',
 }
 
 /** A fresh channel of a kind, keeping a URL across the kinds that use one. */

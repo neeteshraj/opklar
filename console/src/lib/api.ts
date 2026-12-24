@@ -24,16 +24,17 @@ let onSignedOut = () => {}
 export const whenSignedOut = (f: () => void) => {
   onSignedOut = f
 }
-const PROJECT = 'oriel.project'
+const PROJECT = 'opklar.project'
+/** Which project a request is about. By the former name too: a server from when Opklar was called Oriel, before an upgrade is through or after going back, would answer for another. */
+export const projectHeaders = (project: string | null): Record<string, string> => (project ? { 'x-opklar-project': project, 'x-oriel-project': project } : {})
 
 /** A request to the query API, as the signed-in user, for the project in use. Pass init to send a JSON body. */
 export async function api<T>(path: string, params: Params = {}, init?: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<T> {
-  const project = localStorage.getItem(PROJECT)
   const res = await fetch(apiUrl(path, params), {
     method: init?.method,
     credentials: 'same-origin',
     headers: {
-      ...(project && { 'x-oriel-project': project }),
+      ...projectHeaders(localStorage.getItem(PROJECT)),
       ...(init?.body !== undefined && { 'content-type': 'application/json' }),
     },
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),

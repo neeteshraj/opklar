@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { TOPICS } from '../shared/event.ts'
 import { kafkaConnection, kafkaExtra } from '../shared/runtime.ts'
+import { databaseOf } from '../shared/names.ts'
 
 const env = (name: string) => {
   const value = process.env[name]
@@ -50,11 +51,15 @@ async function topics() {
 }
 
 async function schema() {
-  // The URL usually names the oriel database, which this step creates: connect without it.
+  // The database is the one the URL names: created first, over a connection that does not name it.
   const url = new URL(env('CLICKHOUSE_URL'))
+  const database = databaseOf(url.href)
   url.pathname = '/'
+  const server = createClient({ url })
+  await server.command({ query: 'CREATE DATABASE IF NOT EXISTS {database:Identifier}', query_params: { database } })
+  await server.close()
   // Filling a new rollup reads every span still kept, which takes minutes where there are billions.
-  const clickhouse = createClient({ url, request_timeout: 30 * 60_000 })
+  const clickhouse = createClient({ url, database, request_timeout: 30 * 60_000 })
   const sql = readFileSync(new URL('schema.sql', import.meta.url), 'utf8').replace(/^\s*--.*$/gm, '')
   for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) {
     if (statement.startsWith('INSERT')) console.log(JSON.stringify({ level: 30, service: 'setup', msg: 'a new rollup is filled from what is kept, once: with hundreds of millions of spans that takes minutes' }))
@@ -62,13 +67,13 @@ async function schema() {
   }
   // A rollup added after spans were stored starts empty: fill it once from the spans still kept.
   // ponytail: spans stored between the view's creation and this insert are counted twice; a minute at most.
-  const [rolled] = await (await clickhouse.query({ query: 'SELECT count() AS n FROM oriel.span_sli_1m', format: 'JSONEachRow' })).json<{ n: string }>()
+  const [rolled] = await (await clickhouse.query({ query: 'SELECT count() AS n FROM span_sli_1m', format: 'JSONEachRow' })).json<{ n: string }>()
   if (Number(rolled?.n) === 0)
     await clickhouse.command({
-      query: `INSERT INTO oriel.span_sli_1m
+      query: `INSERT INTO span_sli_1m
               SELECT project_id, service, kind, toStartOfMinute(timestamp) AS minute, count(), countIf(status_code = 2),
                      sumForEachState(arrayMap(t -> toUInt64(duration_ns <= t * 1000000), [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]))
-              FROM oriel.spans WHERE timestamp < toStartOfMinute(now()) GROUP BY project_id, service, kind, minute`,
+              FROM spans WHERE timestamp < toStartOfMinute(now()) GROUP BY project_id, service, kind, minute`,
     })
   await clickhouse.close()
 }
@@ -81,7 +86,7 @@ async function apiKeys() {
   for (const entry of keys) {
     const [scope, key, project, ...rest] = entry.split(':')
     if (!(scope === 'ingest' || scope === 'query') || !key || !project || rest.length) {
-      throw new Error('API_KEYS entries must look like ingest:key:project or query:key:project')
+      throw new Error('API_KEYS entries must look like ingest:key:project or query:key:project (with Docker Compose, set OPKLAR_SELF_KEY in .env)')
     }
     await redis.hset(`apikeys:${scope}`, createHash('sha256').update(key).digest('hex'), project)
   }

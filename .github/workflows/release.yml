@@ -1,5 +1,6 @@
 name: Release image
-# Publishes the image the Helm chart runs: ghcr.io/<owner>/oriel:<chart appVersion> on a v* tag, :main on main.
+# Publishes the image the Helm chart runs: ghcr.io/<owner>/opklar:<chart appVersion> on a v* tag, :main on main. Also as
+# ghcr.io/<owner>/oriel, the former name, which Compose files and charts from before the rename pull.
 on:
   push:
     branches: [main]
@@ -18,9 +19,10 @@ jobs:
       - name: Tags
         id: tags
         run: |
-          image=ghcr.io/${GITHUB_REPOSITORY,,}
-          if [[ $GITHUB_REF == refs/tags/v* ]]; then echo "tags=$image:${GITHUB_REF_NAME#v},$image:latest" >> "$GITHUB_OUTPUT"
-          else echo "tags=$image:main" >> "$GITHUB_OUTPUT"; fi
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then versions="${GITHUB_REF_NAME#v} latest"; else versions=main; fi
+          tags=()
+          for v in $versions; do tags+=("ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/"{opklar,oriel}":$v"); done
+          (IFS=,; echo "tags=${tags[*]}") >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
         with:
           context: .

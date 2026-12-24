@@ -120,7 +120,7 @@ function memoryRepo() {
   return repo
 }
 
-const BASE = 'https://oriel.example/v1/scim/v2'
+const BASE = 'https://opklar.example/v1/scim/v2'
 function setup(over: Partial<AuthConfig> = {}) {
   const repo = memoryRepo()
   repo.projects.set('p1', { project: { id: 'p1', name: 'Clinic', created_at: '' }, members: new Map() })

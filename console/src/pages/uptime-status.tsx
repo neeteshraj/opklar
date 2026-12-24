@@ -137,7 +137,7 @@ function PageDialog({ id, initial, checks, canEmail, onClose }: { id?: string; i
           <div>
             <div className="text-sm font-medium">Let visitors subscribe by email</div>
             <p className="max-w-[60ch] text-sm text-pretty text-muted-foreground">
-              {canEmail ? 'They hear about the incidents and maintenance you post, not about every failed check. Each address confirms first, and every email has a link to stop them.' : 'Needs email on this server: set SMTP_URL and ORIEL_PUBLIC_URL on the query API.'}
+              {canEmail ? 'They hear about the incidents and maintenance you post, not about every failed check. Each address confirms first, and every email has a link to stop them.' : 'Needs email on this server: set SMTP_URL and OPKLAR_PUBLIC_URL on the query API.'}
             </p>
           </div>
           <Switch on={p.subscriptions} disabled={!canEmail} onChange={(subscriptions) => set({ subscriptions })} label="Let visitors subscribe by email" />

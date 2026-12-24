@@ -1,4 +1,4 @@
-package io.oriel.example;
+package io.opklar.example;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
@@ -12,9 +12,9 @@ public class Application {
   }
 
   @Bean
-  OrielClient oriel(
-      @Value("${ORIEL_URL:http://localhost:8080}") String url,
-      @Value("${ORIEL_API_KEY:dev-ingest-key}") String apiKey) {
-    return new OrielClient(url, apiKey); // Spring calls close() on shutdown
+  OpklarClient opklar(
+      @Value("${OPKLAR_URL:http://localhost:8080}") String url,
+      @Value("${OPKLAR_API_KEY:dev-ingest-key}") String apiKey) {
+    return new OpklarClient(url, apiKey); // Spring calls close() on shutdown
   }
 }

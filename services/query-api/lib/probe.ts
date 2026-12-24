@@ -17,6 +17,8 @@ export type ProbeSpec = {
 }
 export type ProbeResult = { ok: boolean; status: number; duration_ms: number; error: string; cert_expires_at: string | null }
 
+/** Who a check says it is. By both names: a firewall may let it through by the former one. */
+export const USER_AGENT = 'opklar-uptime/1 (oriel-uptime/1)'
 const MAX_REDIRECTS = 5
 // A new connection and a full TLS handshake every time: a probe should pay what a new visitor pays, and a
 // resumed TLS session does not resend the certificate, so its expiry could not be read.
@@ -48,7 +50,7 @@ function hop(url: URL, spec: ProbeSpec, deadline: number): Promise<Hop> {
     const req = (url.protocol === 'https:' ? https : http)(
       url,
       // Every address the name gives is checked before connecting (lib/egress.ts).
-      { method: spec.method, headers: { 'user-agent': 'oriel-uptime/1', accept: '*/*' }, timeout: remaining, agent: url.protocol === 'https:' ? agents.https : agents.http, lookup: safeLookup as never },
+      { method: spec.method, headers: { 'user-agent': USER_AGENT, accept: '*/*' }, timeout: remaining, agent: url.protocol === 'https:' ? agents.https : agents.http, lookup: safeLookup as never },
       (res) => {
         const socket = res.socket as TLSSocket
         const peer = typeof socket.getPeerCertificate === 'function' ? socket.getPeerCertificate() : null

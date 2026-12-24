@@ -15,6 +15,7 @@ export class EventController extends IngestController<EventIngestService> {
     return reply.code(result.accepted + result.duplicates > 0 ? 202 : 400).send(result)
   }
 
+  @Rpc('opklar.v1.Opklar', 'ingestBatch')
   @Rpc('oriel.v1.Oriel', 'ingestBatch')
   grpcBatch(request: unknown, apiKey: string | undefined) {
     return this.gate.admit('grpc', apiKey, (project) => this.service.ingest(project, fromProto(request as PbRequest), 'grpc'))

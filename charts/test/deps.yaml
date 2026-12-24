@@ -21,7 +21,7 @@ spec:
   containers:
     - name: clickhouse
       image: clickhouse/clickhouse-server:26.11
-      env: [{ name: CLICKHOUSE_USER, value: oriel }, { name: CLICKHOUSE_PASSWORD, value: oriel }]
+      env: [{ name: CLICKHOUSE_USER, value: opklar }, { name: CLICKHOUSE_PASSWORD, value: opklar }]
       readinessProbe: { httpGet: { path: /ping, port: 8123 }, periodSeconds: 3 }
 ---
 apiVersion: v1

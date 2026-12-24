@@ -12,6 +12,7 @@ import { Auditor, audited } from './lib/audit.ts'
 import { security } from './lib/security.ts'
 import { DB, REDIS } from './lib/core.ts'
 import { Container, mount } from '../shared/di.ts'
+import { formerly } from '../shared/names.ts'
 import { AlertController } from './modules/alerts/controller.ts'
 import { AuditController } from './modules/audit/controller.ts'
 import { HeartbeatController, ProbeController, UptimeController } from './modules/uptime/controller.ts'
@@ -347,7 +348,7 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       req.can = (scope) => auth.authorize(req.project, identity.user.id, scope).then(() => true, () => false)
       // Where the server requires two-factor sign-in, an account without it can only set it up (under /v1/auth).
       if (security().require_2fa && !identity.user.two_factor) throw fail(403, 'this server requires two-factor sign-in: turn it on under Settings, Account')
-      const wanted = req.headers['x-oriel-project']?.toString()
+      const wanted = (req.headers['x-opklar-project'] ?? req.headers['x-oriel-project'])?.toString()
       if (wanted) {
         await auth.assertMember(wanted, identity.user.id)
         req.project = wanted
@@ -391,7 +392,7 @@ async function serveConsole(app: FastifyInstance, dir: string) {
       res.header('content-security-policy', CONSOLE_CSP)
       res.header('cache-control', file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
       // The replay and vitals scripts run on customers' own pages, on other origins.
-      if (file.endsWith('oriel-replay.js') || file.endsWith('oriel-vitals.js')) res.header('cross-origin-resource-policy', 'cross-origin')
+      if (file.endsWith('opklar-replay.js') || file.endsWith('opklar-vitals.js')) res.header('cross-origin-resource-policy', 'cross-origin')
     },
   })
   app.setNotFoundHandler((req, reply) => {
@@ -401,6 +402,8 @@ async function serveConsole(app: FastifyInstance, dir: string) {
     }
     return reply.code(404).send({ error: 'not found' })
   })
+  // Where pages set up when Opklar was called Oriel load the scripts from.
+  for (const file of ['opklar-replay.js', 'opklar-vitals.js']) app.get(`/console/${formerly(file)}`, (_req, reply) => reply.sendFile(file))
   app.get('/', async (_req, reply) => reply.redirect('/console/'))
   app.get('/console', async (_req, reply) => reply.redirect('/console/'))
 }

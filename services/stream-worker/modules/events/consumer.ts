@@ -6,8 +6,8 @@ import { EventProcessor } from './service.ts'
 
 @Consumer(EventProcessor)
 export class EventConsumer extends BaseController<EventProcessor> {
-  @Subscribe(TOPICS.raw, 'oriel-worker')
-  @Subscribe(TOPICS.retry, 'oriel-worker-retry')
+  @Subscribe(TOPICS.raw, 'worker')
+  @Subscribe(TOPICS.retry, 'worker-retry')
   flush(messages: Incoming[]) {
     return this.service.process(messages)
   }

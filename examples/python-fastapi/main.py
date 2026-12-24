@@ -17,7 +17,7 @@ from opentelemetry import trace
 from pydantic import BaseModel
 from redis import asyncio as aioredis
 
-from oriel import Oriel
+from opklar import Opklar
 
 log = logging.getLogger("catalog")
 log.setLevel(logging.INFO)
@@ -52,9 +52,9 @@ async def cached(key: str, load, ttl: int = 20):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    url = os.getenv("ORIEL_URL", "http://localhost:8080")
-    async with Oriel(url, os.getenv("ORIEL_API_KEY", "dev-ingest-key")) as client:
-        app.state.oriel = client
+    url = os.getenv("OPKLAR_URL", "http://localhost:8080")
+    async with Opklar(url, os.getenv("OPKLAR_API_KEY", "dev-ingest-key")) as client:
+        app.state.opklar = client
         yield
 
 
@@ -106,7 +106,7 @@ async def reserve(r: Reservation):
             raise HTTPException(503, "stock is busy; try again")
     if STOCK.get(r.product_id, 0) < r.quantity:
         log.warning("out of stock: %s", r.product_id)
-        app.state.oriel.track("out_of_stock", properties={"product_id": r.product_id, "quantity": r.quantity})
+        app.state.opklar.track("out_of_stock", properties={"product_id": r.product_id, "quantity": r.quantity})
         raise HTTPException(409, "out of stock")
     STOCK[r.product_id] -= r.quantity
     await cache.delete(f"product:{r.product_id}")  # its stock changed

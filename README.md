@@ -4,7 +4,7 @@
 
 Open, self-hosted observability for any application. Opklar takes OpenTelemetry traces, logs and metrics, Kubernetes and host data, and product events, keeps them in ClickHouse, and shows you what your services are doing: which are slow, which are failing, what they call, and what your users did.
 
-The name is Danish for “clear it up”. Commands, settings, file names and this repository still use the project's first name, `oriel`.
+The name is Danish for “clear it up”. Versions 0.3 to 0.6.0 were called Oriel, and [what was set up then](#set-up-when-it-was-called-oriel) goes on working.
 
 ![Your services, Collectors, browsers and apps send to the ingestion API, which checks the key and the limits and queues everything in Redpanda or Kafka. The stream worker runs log pipelines, finds the exceptions and writes to ClickHouse in batches, with retries and a queue for what cannot be read. The query API reads ClickHouse and Redis, serves the console, checks alerts, uptime and SLOs, and tells whoever is on call. Probe agents run uptime checks from other places.](docs/architecture.svg)
 
@@ -26,7 +26,7 @@ Open the console at [localhost:8081](http://localhost:8081) and **create an acco
 | Ingestion: OTLP/gRPC and Opklar gRPC | `localhost:50051` |
 | Query API | `localhost:8081/v1/…` |
 
-**Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `ORIEL_PORT` (console and query API), `ORIEL_INGEST_PORT`, `ORIEL_GRPC_PORT`, `ORIEL_CLICKHOUSE_PORT`, `ORIEL_REDIS_PORT`, `ORIEL_KAFKA_PORT`, `ORIEL_MAIL_PORT`. The links Opklar shows and the tests follow them.
+**Beside another stack.** If those ports are taken (a local Kafka, ClickHouse or Redis of your own, say), set others in a `.env` file next to `docker-compose.yml`: `OPKLAR_PORT` (console and query API), `OPKLAR_INGEST_PORT`, `OPKLAR_GRPC_PORT`, `OPKLAR_CLICKHOUSE_PORT`, `OPKLAR_REDIS_PORT`, `OPKLAR_KAFKA_PORT`, `OPKLAR_MAIL_PORT`. The links Opklar shows and the tests follow them.
 
 Opklar watches itself: its services send their own traces and metrics into the **Opklar (this server)** project, which every local account can open. Alert emails are caught by Mailpit at [localhost:8025](http://localhost:8025).
 
@@ -83,7 +83,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email with a role: viewer, editor, admin, or one you define by ticking the scopes it allows. Each invitation is a one-use link for that address. New accounts confirm their email address, and forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
-**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Opklar monitors itself: the `oriel-self` project holds its own services' traces and metrics, open to the first account (every account, locally).
+**Everywhere.** Press Cmd+K (Ctrl+K) to jump to any page, service, dashboard or alert, or to paste a trace id. Opklar monitors itself: the `opklar-self` project holds its own services' traces and metrics, open to the first account (every account, locally).
 
 Every view's state lives in the URL, so any view can be bookmarked or shared.
 
@@ -99,7 +99,7 @@ Opklar aims to cover everything an observability platform should, then go furthe
 
 ## Reliability
 
-**Sending events.** The contracts are [openapi.yaml](contracts/openapi.yaml) and [oriel.proto](contracts/oriel.proto). A 202 means the events are in the log. After a timeout, 429 or 503, resend the same batch: `event_id` makes that safe. Invalid events are listed in the response by position and do not block the valid ones.
+**Sending events.** The contracts are [openapi.yaml](contracts/openapi.yaml) and [opklar.proto](contracts/opklar.proto). A 202 means the events are in the log. After a timeout, 429 or 503, resend the same batch: `event_id` makes that safe. Invalid events are listed in the response by position and do not block the valid ones.
 
 **Who did it.** Add `anonymous_id` (a browser or device), `user_id`, or neither. Events with the same id are processed in order.
 
@@ -125,38 +125,48 @@ make replay-dlq -- --since=1h --error=SchemaError
 The repository's own `docker-compose.yml` builds from source for development. To run Opklar for real on one machine, take the two files in [deploy/](deploy) instead: they pull the published image, keep every secret in `.env` and run nothing extra.
 
 ```sh
-mkdir oriel && cd oriel
-curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh && chmod +x install.sh
+mkdir opklar && cd opklar
+curl -fsSLO https://raw.githubusercontent.com/neeteshraj/opklar/main/deploy/install.sh && chmod +x install.sh
 ./install.sh
 ```
 
 The installer checks Docker and its memory, downloads the compose file, generates the secrets, and checks the three host ports Opklar needs (8081 console, 8080 OTLP/HTTP, 50051 OTLP/gRPC). When one is taken, it names what holds it and suggests free ones, or takes a port you type. It writes your choices to `.env`, starts the stack, waits until every service is healthy, and prints the addresses. If something fails, it shows the failing service's last log lines. Run it again at any time: it keeps your settings and data. `./install.sh --yes` takes every suggestion without asking. Redpanda, ClickHouse and Redis are never published to the host, so they cannot clash with anything already running.
 
-Open `ORIEL_PUBLIC_URL/console` and sign up: the first account owns the server, and everyone after is invited. Apps send to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC) with their project's ingest key in `x-api-key`. Put a TLS proxy (Caddy, nginx, a cloud load balancer) in front of port 8081 and keep `COOKIE_SECURE=true`. For a plain-HTTP trial on localhost, set it to `false`. Pin `ORIEL_VERSION` to a release, and upgrade by changing it and running `docker compose up -d` again. The setup step migrates the schema on start.
+Open `OPKLAR_PUBLIC_URL/console` and sign up: the first account owns the server, and everyone after is invited. Apps send to port 8080 (OTLP/HTTP) or 50051 (OTLP/gRPC) with their project's ingest key in `x-api-key`. Put a TLS proxy (Caddy, nginx, a cloud load balancer) in front of port 8081 and keep `COOKIE_SECURE=true`. For a plain-HTTP trial on localhost, set it to `false`. Pin `OPKLAR_VERSION` to a release, and upgrade by changing it and running `docker compose up -d` again. The setup step migrates the schema on start.
 
 ## Kubernetes
 
-The Helm chart in [charts/oriel](charts/oriel) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
+The Helm chart in [charts/opklar](charts/opklar) runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. It does not install them.
 
 ```sh
-git clone https://github.com/neeteshraj/oriel && cd oriel
-helm install oriel charts/oriel \
+git clone https://github.com/neeteshraj/opklar && cd opklar
+helm install opklar charts/opklar \
   --set kafka.brokers=redpanda:9092 \
-  --set clickhouse.url=http://user:password@clickhouse:8123/oriel \
+  --set clickhouse.url=http://user:password@clickhouse:8123/opklar \
   --set redis.url=redis://redis:6379 \
   --set apiKeys='ingest:CHANGE-ME:my_project\,query:CHANGE-ME-TOO:my_project'
 ```
 
-Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/oriel/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/oriel` by the release workflow.
+Each pod first runs an idempotent setup step that creates the topics, the ClickHouse schema and the API keys, so there is no install order to manage. [values.yaml](charts/opklar/values.yaml) lists every option, including `existingSecret` for credentials you manage yourself. The image is published to `ghcr.io/neeteshraj/opklar` by the release workflow.
 
 `make helm-test` installs the chart on a throwaway k3s cluster in Docker and sends events through it. It uses its own kubeconfig and leaves your kubectl context alone.
+
+## Set up when it was called Oriel
+
+An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: `ORIEL_*` settings, the image `ghcr.io/neeteshraj/oriel`, `/console/oriel-replay.js` and `oriel-vitals.js`, `window.oriel`, the classes `oriel-block` and `oriel-mask`, the header `x-oriel-project`, the gRPC service `oriel.v1.Oriel`, the storage policy `oriel_tiered`, and Opklar's dashboards and alerts on `oriel.*` metrics.
+
+- **Leave the `ORIEL_*` names in an existing `.env`, and the database in `CLICKHOUSE_URL`, as they are.** Your containers, volumes and data are found by them. Where this page says `OPKLAR_…`, change the `ORIEL_…` setting there: `ORIEL_VERSION` to upgrade.
+- **Upgrade the server before its probe agents.** An older server does not know the new agents.
+- **Helm:** `charts/oriel` is now a link to `charts/opklar`; name that one to a tool that does not follow links. `helm upgrade` keeps the names of what is running. Argo CD and `helm template` render the chart without asking the cluster: set `nameOverride: oriel` there, unless the release's own name contains `oriel`.
+- **Opklar's own telemetry, where `otel.endpoint` sends it elsewhere,** now arrives as `opklar.*`: metrics and span attributes. Change the dashboards and alerts there.
+- **A stack from the repository's own `docker-compose.yml`** (`make up`) is a new one, called `opklar`, and starts empty. Stop the former one first, and the example shop before it: `docker compose -p oriel-examples down --remove-orphans`, then `docker compose -p oriel down` (`-v` deletes its data).
 
 ## Examples
 
 [examples/](examples) is a small shop in five languages: a Node gateway, a Python catalog with a Redis cache, a .NET orders service, a Java payments service and a Swift app driving traffic. They call each other and are traced with OpenTelemetry, so Opklar shows traces across languages, the service map with its gateway, databases, cache and an outside API, exceptions, logs and metrics from each:
 
 ```sh
-ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
+OPKLAR_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
 ```
 
 Any language works the same way: point its OpenTelemetry SDK at Opklar with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<key>` and `OTEL_SERVICE_NAME`. Settings → Connect data shows them with your own URL and key. Each example also carries a small client for the product event API, which [examples/README.md](examples/README.md) describes.
@@ -174,7 +184,7 @@ Measured on an Apple M5 Pro (Docker: 15 CPUs, 7.7 GiB), with k6 on the same mach
 
 Latency is the time to acknowledge a batch of 50 events. Every batch is written to all Kafka replicas before it is acknowledged. After the load stops, storage catches up in 4 seconds. Draining a backlog, the worker stores about 50,000 events/s.
 
-**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic. The test also checks that Opklar's own metrics (the `oriel-self` project) recorded the retried inserts, the dead letters and Redis failing open, which is what an alert rule on them watches.
+**Failure recovery.** At 5,000 events/s, `make chaos` kills ClickHouse for 30 s, freezes Redis for 5 s, injects 500 malformed events and restarts the worker. Clients resend unacknowledged batches. Result: 450,050 events generated, and 450,050 stored exactly once. All 500 malformed events went to the dead-letter topic. The test also checks that Opklar's own metrics (the `opklar-self` project) recorded the retried inserts, the dead letters and Redis failing open, which is what an alert rule on them watches.
 
 The p99 needs a quiet machine. With a large build running at the same time, it rose to seconds.
 

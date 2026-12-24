@@ -38,7 +38,7 @@ const MAX_BACKOFF_MS = 30_000
 export const backoffMs = (attempt: number) => Math.min(1000 * 2 ** (attempt - 1), MAX_BACKOFF_MS)
 export const schemaError = (message: string) => Object.assign(new Error(message), { name: 'SchemaError' })
 
-const outcomes = metrics.getMeter('oriel').createCounter('oriel.worker.events', { description: 'Rows processed, by signal and outcome' })
+const outcomes = metrics.getMeter('opklar').createCounter('opklar.worker.events', { description: 'Rows processed, by signal and outcome' })
 // Start at zero: Prometheus cannot see an increase in a series that appears already counted.
 for (const signal of ['events', 'spans', 'logs', 'metrics', 'replay']) for (const outcome of ['stored', 'retried', 'dead_lettered', 'dropped']) outcomes.add(0, { outcome, signal })
 

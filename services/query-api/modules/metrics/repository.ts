@@ -1,13 +1,26 @@
 // Metric points: the catalog, the keys points carry, and per-bucket values for each kind of metric.
-import { added, attributeFilters, BEFORE_SECONDS, before, type Db, SINCE } from '../../lib/clickhouse.ts'
+import { added, attributeFilters, BEFORE_SECONDS, before, COPY, type Db, SINCE } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
+import { formerly } from '../../../shared/names.ts'
 import type { Window } from '../../lib/http.ts'
 import type { Kind, Meta, MetricQuery } from './schema.ts'
 
 export type Labels = Record<string, string>
 /** One bucket of one group. Histograms carry their bucket layout and counts; other kinds a value. */
 export type PointRow = { bucket: number; labels: Labels; value?: number | null; b?: number[]; counts?: number[]; n?: number; s?: number }
+
+/** The names a metric is stored under: Opklar's own had a former one, and a chart or an alert runs on across the change, by either. */
+export function metricNames(metric: string) {
+  const name = metric.replace(/^oriel\./, 'opklar.')
+  return name.startsWith('opklar.') ? [name, formerly(name)] : [metric]
+}
+
+/** A catalog with each metric once, by its present name, as it was last reported. */
+export const byPresentName = <M extends { metric: string; last_seen: string }>(rows: M[]) =>
+  [...new Map([...rows].sort((a, b) => a.last_seen.localeCompare(b.last_seen)).map((m) => [metricNames(m.metric)[0]!, m]))]
+    .map(([metric, m]) => ({ ...m, metric }))
+    .sort((a, b) => (a.metric < b.metric ? -1 : 1))
 
 @Repository(DB)
 export class MetricRepository extends BaseRepository {
@@ -26,16 +39,16 @@ export class MetricRepository extends BaseRepository {
   async meta(project: string, metric: string): Promise<Meta | undefined> {
     const [meta] = await this.rows<Meta>(
       `SELECT metric, type, temporality, is_monotonic, unit, description FROM metric_catalog FINAL
-       WHERE project_id = {project:String} AND metric = {metric:String}`,
-      { project, metric },
+       WHERE project_id = {project:String} AND metric IN {metrics:Array(String)} ORDER BY last_seen DESC LIMIT 1`,
+      { project, metrics: metricNames(metric) },
     )
     return meta
   }
 
   /** Attribute and resource keys the metric's points carry, with up to 25 values each, and its services. */
   attributes(project: string, metric: string, w: Window) {
-    const params = { project, metric, from: w.from / 1000, to: w.to / 1000 }
-    const scope = `project_id = {project:String} AND metric = {metric:String} AND timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')`
+    const params = { project, metrics: metricNames(metric), from: w.from / 1000, to: w.to / 1000 }
+    const scope = `project_id = {project:String} AND metric IN {metrics:Array(String)} AND timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')`
     return Promise.all([
       this.rows<{ key: string; values: string[]; source: string }>(
         `SELECT key, groupUniqArray(25)(v) AS values, any(source) AS source FROM (
@@ -57,7 +70,7 @@ export class MetricRepository extends BaseRepository {
   async points(project: string, metric: string, kind: Kind, agg: string, q: MetricQuery, w: Window, step: number): Promise<PointRow[]> {
     const params: Record<string, unknown> = {
       project,
-      metric,
+      metrics: metricNames(metric),
       from: w.from / 1000 - Math.max(step, BEFORE_SECONDS),
       cut: Math.floor(w.from / 1000 / step) * step,
       to: w.to / 1000,
@@ -65,7 +78,7 @@ export class MetricRepository extends BaseRepository {
     }
     const conditions = [
       'project_id = {project:String}',
-      'metric = {metric:String}',
+      'metric IN {metrics:Array(String)}',
       "timestamp >= toDateTime64({from:Float64}, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')",
     ]
     if (q.service?.length) {
@@ -92,9 +105,9 @@ export class MetricRepository extends BaseRepository {
     const spread = (columns: string) => `(
       SELECT *, toFloat64(intDiv(till, {step:UInt32}) - nth) * {step:UInt32} AS bucket,
              if(since < till, (least(till, bucket + {step:UInt32}) - greatest(since, bucket)) / (till - since), 1) AS part
-      FROM (SELECT ${columns}, toFloat64(timestamp) AS till, toFloat64(${SINCE}) AS since FROM metric_points WHERE ${filter})
+      FROM (SELECT ${columns}, toFloat64(timestamp) AS till, toFloat64(${SINCE}) AS since, ${COPY} AS copy FROM metric_points WHERE ${filter})
       ARRAY JOIN range(toUInt32(intDiv(till, {step:UInt32}) - intDiv(since, {step:UInt32})) + 1) AS nth
-      WHERE part > 0 AND bucket >= {cut:UInt64})`
+      WHERE part > 0 AND NOT copy AND bucket >= {cut:UInt64})`
 
     let rows: Record<string, any>[]
     if (kind === 'gauge' || kind === 'updown') {
@@ -112,7 +125,7 @@ export class MetricRepository extends BaseRepository {
       const seconds = 'least(if(last + every < ended, ended, last), ended) - bucket'
       rows = await this.rows(
         `SELECT bucket${gList}, sum(${agg === 'rate' ? `more / (${seconds})` : 'more'}) AS value FROM (
-           SELECT bucket${gList}, sum(added * part) AS more, max(till) AS last, argMax(till - since, (till, -since)) AS every, least(bucket + {step:UInt32}, {to:Float64}) AS ended
+           SELECT bucket${gList}, sum(added * part) AS more, max(till) AS last, argMax(till - since, till) AS every, least(bucket + {step:UInt32}, {to:Float64}) AS ended
            FROM ${spread(`series${gSelect ? `, ${gSelect}` : ''}, ${added(kind === 'counter' ? 'value' : 'toFloat64(count)')} AS added`)}
            GROUP BY series, bucket${gList})
          GROUP BY bucket${gList} ORDER BY bucket`,

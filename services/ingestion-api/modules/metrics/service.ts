@@ -6,7 +6,7 @@ import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import type { Transport } from '../../lib/gatekeeper.ts'
 import { partialSuccess, SignalPublisher } from '../../lib/signals.ts'
 
-const pointsTotal = meter.createCounter('oriel.ingest.metric_points', { description: 'Metric data points received' })
+const pointsTotal = meter.createCounter('opklar.ingest.metric_points', { description: 'Metric data points received' })
 
 /** OTLP metrics in, one Kafka message per data point, keyed by series so a series stays in order. */
 @Service(SignalPublisher, INGEST_CONFIG)

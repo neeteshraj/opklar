@@ -1,4 +1,4 @@
-package io.oriel.example;
+package io.opklar.example;
 
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -25,10 +25,10 @@ import reactor.core.publisher.Mono;
 class PaymentsController {
   private static final Logger log = LoggerFactory.getLogger(PaymentsController.class);
   private static final String[] REASONS = {"insufficient_funds", "card_expired", "do_not_honor"};
-  private final OrielClient oriel;
+  private final OpklarClient opklar;
 
-  PaymentsController(OrielClient oriel) {
-    this.oriel = oriel;
+  PaymentsController(OpklarClient opklar) {
+    this.opklar = opklar;
   }
 
   record Charge(double amount, String customer, String currency) {}
@@ -60,7 +60,7 @@ class PaymentsController {
           request.recordException(declined);
           request.setStatus(StatusCode.ERROR, declined.getMessage());
           log.warn("charge of {} {} for {} declined: {}", charge.amount(), charge.currency(), charge.customer(), reason);
-          oriel.track("payment_declined", Map.of("anonymous_id", charge.customer(), "properties", Map.of("reason", reason, "amount", charge.amount())));
+          opklar.track("payment_declined", Map.of("anonymous_id", charge.customer(), "properties", Map.of("reason", reason, "amount", charge.amount())));
           return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).<Map<String, Object>>body(Map.of("error", declined.getMessage()));
         }
         var id = "ch_" + Long.toHexString(random.nextLong()).substring(0, 10);

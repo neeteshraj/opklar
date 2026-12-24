@@ -11,6 +11,7 @@ import { newSecret, otpauthUri, recoveryCodes, verify as verifyTotp } from '../.
 import { authorizeUrl, discover, exchange, pkce, providerKey, randomToken, verifyIdToken } from '../../lib/oidc.ts'
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { Service } from '../../../shared/di.ts'
+import { formerly } from '../../../shared/names.ts'
 import { fail } from '../../../shared/validation.ts'
 import { Notifier } from '../alerts/notifier.ts'
 import { log } from '../../../shared/runtime.ts'
@@ -77,12 +78,15 @@ export class AuthService {
   }
 
   get cookieName() {
-    return this.config.secureCookies ? '__Host-oriel_session' : 'oriel_session'
+    return this.config.secureCookies ? '__Host-opklar_session' : 'opklar_session'
   }
-  /** The Set-Cookie value for a session token, or for ending one. */
+  /**
+   * The Set-Cookie values for a session token, or for ending one. Either way the cookie from when Opklar was called
+   * Oriel goes: it still counts (see sessionToken), and must not outlive the session it is replaced by.
+   */
   cookie(token: string | null) {
-    const attributes = ['Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${token ? SESSION_TTL : 0}`, ...(this.config.secureCookies ? ['Secure'] : [])]
-    return `${this.cookieName}=${token ?? ''}; ${attributes.join('; ')}`
+    const attributes = ['Path=/', 'HttpOnly', 'SameSite=Strict', ...(this.config.secureCookies ? ['Secure'] : [])].join('; ')
+    return [`${this.cookieName}=${token ?? ''}; ${attributes}; Max-Age=${token ? SESSION_TTL : 0}`, `${formerly(this.cookieName)}=; ${attributes}; Max-Age=0`]
   }
 
   async settings() {
@@ -319,7 +323,7 @@ export class AuthService {
   ssoCookie(value: string | null) {
     // Lax, not Strict: it must come back on the provider's redirect, a top-level navigation from another site.
     const attributes = ['Path=/v1/auth/sso', 'HttpOnly', 'SameSite=Lax', `Max-Age=${value ? SSO_TTL : 0}`, ...(this.config.secureCookies ? ['Secure'] : [])]
-    return `oriel_sso=${value ?? ''}; ${attributes.join('; ')}`
+    return `opklar_sso=${value ?? ''}; ${attributes.join('; ')}`
   }
 
   // ---------- two-factor sign-in: setting it up and turning it off ----------
@@ -584,9 +588,9 @@ export class AuthService {
   async createKey(projectId: string, userId: string, name: string, scope: 'ingest' | 'query') {
     await this.assertManageable(projectId, userId, 'keys:manage')
     if ((await this.repo.keys(projectId)).length >= MAX_KEYS) throw fail(400, `at most ${MAX_KEYS} keys per project`)
-    const secret = `oriel_${scope}_${randomBytes(24).toString('base64url')}`
+    const secret = `opklar_${scope}_${randomBytes(24).toString('base64url')}`
     const digest = sha256(secret)
-    const info: KeyInfo = { id: digest.slice(0, 12), name, scope, prefix: `${secret.slice(0, 16)}…`, created_at: new Date().toISOString(), created_by: userId }
+    const info: KeyInfo = { id: digest.slice(0, 12), name, scope, prefix: `${secret.slice(0, 17)}…`, created_at: new Date().toISOString(), created_by: userId }
     await this.repo.createKey(digest, { ...info, project: projectId })
     return { ...info, key: secret }
   }

@@ -94,7 +94,7 @@ const readable = (raw: string) => {
 before(async () => {
   await new Promise<void>((ok) => smtp.listen(0, '127.0.0.1', ok))
   const port = (smtp.address() as AddressInfo).port
-  const mailer = new Notifier({ smtpUrl: `smtp://127.0.0.1:${port}?ignoreTLS=true`, emailFrom: 'Opklar <status@oriel.example>', publicUrl: 'https://oriel.example' })
+  const mailer = new Notifier({ smtpUrl: `smtp://127.0.0.1:${port}?ignoreTLS=true`, emailFrom: 'Opklar <status@opklar.example>', publicUrl: 'https://opklar.example' })
   service = new StatusService(repo as never, uptime as never, mailer)
 })
 after(() => smtp.close())
@@ -103,7 +103,7 @@ test('subscribe, confirm, get a post, unsubscribe', async () => {
   await service.subscribe('acme', '  Ann@Example.com ', '10.0.0.1')
   await waitFor(1)
   assert.equal(inbox[0]!.to, 'ann@example.com')
-  const confirmLink = /https:\/\/oriel\.example\/status\/acme\/confirm\?t=([A-Za-z0-9_-]+)/.exec(readable(inbox[0]!.data))
+  const confirmLink = /https:\/\/opklar\.example\/status\/acme\/confirm\?t=([A-Za-z0-9_-]+)/.exec(readable(inbox[0]!.data))
   assert.ok(confirmLink, 'the confirmation carries its link')
   assert.match(inbox[0]!.data, /Subject: Confirm your subscription to Acme status/)
 
@@ -120,7 +120,7 @@ test('subscribe, confirm, get a post, unsubscribe', async () => {
   const post = readable(inbox[1]!.data)
   assert.match(post, /Subject: \[Acme status\] Investigating: Payments failing/)
   assert.match(post, /Affects API/)
-  assert.match(post, /List-Unsubscribe: <https:\/\/oriel\.example\/status\/acme\/unsubscribe\?t=/)
+  assert.match(post, /List-Unsubscribe: <https:\/\/opklar\.example\/status\/acme\/unsubscribe\?t=/)
   assert.match(post, /List-Unsubscribe-Post: List-Unsubscribe=One-Click/)
 
   // Asking again once confirmed sends nothing, and says nothing either.

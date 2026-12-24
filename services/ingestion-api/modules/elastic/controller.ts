@@ -8,8 +8,8 @@ import { bulkToOtlp, keyFrom } from './bulk.ts'
 
 // What Elasticsearch answers to the probes shippers make on start-up: they check the version, then send.
 const INFO = {
-  name: 'oriel',
-  cluster_name: 'oriel',
+  name: 'opklar',
+  cluster_name: 'opklar',
   version: { number: '8.11.0', build_flavor: 'default', lucene_version: '9.8.0', minimum_wire_compatibility_version: '7.17.0', minimum_index_compatibility_version: '7.0.0' },
   tagline: 'Opklar accepts Elasticsearch _bulk requests for logs',
 }
@@ -27,7 +27,7 @@ export class ElasticController extends IngestController<LogIngestService> {
 
   @Get('/_license')
   license() {
-    return { license: { status: 'active', type: 'basic', uid: 'oriel' } }
+    return { license: { status: 'active', type: 'basic', uid: 'opklar' } }
   }
 
   @Post('/_bulk')

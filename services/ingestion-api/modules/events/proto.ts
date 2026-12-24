@@ -1,8 +1,12 @@
 // The Opklar gRPC service's messages, mapped to the JSON shape REST clients send.
-import { loadSync } from '@grpc/proto-loader'
+import { loadSync, type ServiceDefinition } from '@grpc/proto-loader'
 import { fromRoot } from '../../../shared/paths.ts'
 
-export const orielDefinition = loadSync(fromRoot('contracts/oriel.proto'), { keepCase: true, longs: String, enums: String })
+export const opklarDefinition = loadSync(fromRoot('contracts/opklar.proto'), { keepCase: true, longs: String, enums: String })
+/** The same service by its former name, for clients generated from the contract as it was then. */
+export const orielDefinition = {
+  'oriel.v1.Oriel': Object.fromEntries(Object.entries(opklarDefinition['opklar.v1.Opklar'] as ServiceDefinition).map(([name, method]) => [name, { ...method, path: method.path.replace('opklar.v1.Opklar', 'oriel.v1.Oriel') }])),
+}
 
 type PbValue = {
   nullValue?: unknown

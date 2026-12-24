@@ -8,8 +8,8 @@ const click = (timestamp: number) => ({ timestamp, type: 3, data: { source: 2, t
 test('a recording becomes breadcrumbs in order: pages, clicks, frustration, errors, failed requests', () => {
   const r = readRecording([
     {
-      // Chunks and what they hold may arrive in any order.
-      events: [custom(4000, 'oriel.page', { href: 'https://shop.example/cart?step=2' }), { timestamp: 1000, type: 4, data: { href: 'https://shop.example/' } }, custom(1001, 'oriel.privacy', { text: 'all', block: '.card' }), custom(2000, 'oriel.click', { target: 'a.cart', text: 'Cart' }), custom(5001, 'oriel.click', { target: 'button.pay', text: 'Pay' }), custom(5500, 'oriel.console', { level: 'error', message: 'boom' }), custom(5600, 'oriel.console', { level: 'warn', message: 'slow' })],
+      // Chunks and what they hold may arrive in any order, and be from when Opklar was called Oriel.
+      events: [custom(4000, 'opklar.page', { href: 'https://shop.example/cart?step=2' }), { timestamp: 1000, type: 4, data: { href: 'https://shop.example/' } }, custom(1001, 'opklar.privacy', { text: 'all', block: '.card' }), custom(2000, 'oriel.click', { target: 'a.cart', text: 'Cart' }), custom(5001, 'opklar.click', { target: 'button.pay', text: 'Pay' }), custom(5500, 'opklar.console', { level: 'error', message: 'boom' }), custom(5600, 'opklar.console', { level: 'warn', message: 'slow' })],
       requests: [{ at: 5200, method: 'POST', url: 'https://shop.example/api/pay', status: 500, duration_ms: 9, trace_id: 't1' }, { at: 1200, method: 'GET', url: '/api/me', status: 200, duration_ms: 9 }],
       errors: [{ at: 5300, message: 'TypeError' }],
       frustrations: [{ at: 5000, kind: 'rage', target: 'button.pay', text: 'Pay', url: '' }],

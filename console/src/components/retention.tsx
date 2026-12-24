@@ -26,24 +26,24 @@ const typed = (v: number | null) => (v === null ? '' : String(v))
 /** What someone typed as days; null for nothing, NaN for what cannot be. */
 const daysOf = (v: string) => (v === '' ? null : /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 3650 ? Number(v) : Number.NaN)
 
-const STORAGE = `<!-- /etc/clickhouse-server/config.d/oriel-storage.xml -->
+const STORAGE = `<!-- /etc/clickhouse-server/config.d/opklar-storage.xml -->
 <clickhouse>
   <storage_configuration>
     <disks>
       <cold>
         <type>s3</type>
-        <endpoint>https://s3.eu-west-1.amazonaws.com/your-bucket/oriel/</endpoint>
+        <endpoint>https://s3.eu-west-1.amazonaws.com/your-bucket/opklar/</endpoint>
         <access_key_id>…</access_key_id>
         <secret_access_key>…</secret_access_key>
       </cold>
     </disks>
     <policies>
-      <oriel_tiered>
+      <opklar_tiered>
         <volumes>
           <hot><disk>default</disk></hot>
           <cold><disk>cold</disk></cold>
         </volumes>
-      </oriel_tiered>
+      </opklar_tiered>
     </policies>
   </storage_configuration>
 </clickhouse>`
@@ -104,7 +104,7 @@ export function RetentionSettings() {
               </Group>
               {help && (
                 <div className="-mt-6 grid gap-3">
-                  <p className="text-pretty text-muted-foreground">Give ClickHouse a storage policy named <code className="font-mono text-sm text-foreground">oriel_tiered</code> with a volume <code className="font-mono text-sm text-foreground">cold</code> on your bucket, and restart it. Then you choose the days here.</p>
+                  <p className="text-pretty text-muted-foreground">Give ClickHouse a storage policy named <code className="font-mono text-sm text-foreground">opklar_tiered</code> with a volume <code className="font-mono text-sm text-foreground">cold</code> on your bucket, and restart it. Then you choose the days here.</p>
                   <CodeBlock code={STORAGE} />
                 </div>
               )}

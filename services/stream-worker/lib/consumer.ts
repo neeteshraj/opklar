@@ -14,16 +14,20 @@ const SUBSCRIPTIONS = Symbol('subscriptions')
 
 /** A class of Kafka handlers. */
 export const Consumer = (...deps: Dependency[]) => Injectable('consumer', deps)
-/** Hands this topic's messages to the method, in batches, as consumer group `group`. */
+/** Hands this topic's messages to the method, in batches, as consumer group `<database>-<group>`. */
 export const Subscribe = (topic: string, group: string, o: { batchRows?: number } = {}) => (_handler: unknown, context: ClassMethodDecoratorContext) =>
   remember<Subscription>(context, SUBSCRIPTIONS, { topic, group, handler: context.name, ...o })
 
-export type ConsumerOptions = { batchRows: number; batchWaitMs: number; partitions: number }
+/**
+ * `database` starts the name of every consumer group: an installation from when Opklar was called Oriel has the
+ * database and the groups it had then, and so reads on from where it was.
+ */
+export type ConsumerOptions = { database: string; batchRows: number; batchWaitMs: number; partitions: number }
 
-const tracer = trace.getTracer('oriel')
+const tracer = trace.getTracer('opklar')
 const advice = { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30] }
-const flushDuration = meter.createHistogram('oriel.worker.flush.duration', { unit: 's', advice })
-const flushRows = meter.createHistogram('oriel.worker.flush.rows', { advice: { explicitBucketBoundaries: [1, 10, 50, 100, 250, 500, 750, 1000] } })
+const flushDuration = meter.createHistogram('opklar.worker.flush.duration', { unit: 's', advice })
+const flushRows = meter.createHistogram('opklar.worker.flush.rows', { advice: { explicitBucketBoundaries: [1, 10, 50, 100, 250, 500, 750, 1000] } })
 
 /** One batch, in its own span: it continues the first message's trace and links to the rest. */
 function traced(source: string, handle: (messages: Incoming[]) => Promise<void>) {
@@ -33,7 +37,7 @@ function traced(source: string, handle: (messages: Incoming[]) => Promise<void>)
       .filter((h) => h.traceparent)
       .map((h) => propagation.extract(context.active(), h))
     const links = parents.slice(1, 128).flatMap((c) => trace.getSpanContext(c) ?? []).map((context) => ({ context }))
-    const attributes = { 'oriel.source': source, 'messaging.batch.message_count': messages.length }
+    const attributes = { 'opklar.source': source, 'messaging.batch.message_count': messages.length }
     await tracer.startActiveSpan('flush_batch', { links, attributes }, parents[0] ?? context.active(), async (span) => {
       try {
         await handle(messages)
@@ -54,7 +58,7 @@ async function subscribe(kafka: KafkaJS.Kafka, s: Subscription, handle: (message
   const rows = s.batchRows ?? o.batchRows
   const batcher = createBatcher(traced(s.topic, handle), rows, o.batchWaitMs)
   const consumer = kafka.consumer({
-    kafkaJS: { groupId: s.group, fromBeginning: true, autoCommit: true, autoCommitInterval: 1000 },
+    kafkaJS: { groupId: `${o.database}-${s.group}`, fromBeginning: true, autoCommit: true, autoCommitInterval: 1000 },
     'js.consumer.max.batch.size': rows,
   })
   await consumer.connect()

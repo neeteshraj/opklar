@@ -16,7 +16,7 @@ import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { api, type MetricResult, useApi } from '@/lib/api'
+import { api, type MetricResult, projectHeaders, useApi } from '@/lib/api'
 import { ago, clock, dateOf, duration, fmt, moment, percent, roughly, until } from '@/lib/format'
 import { useCan, useProjectId } from '@/lib/session'
 import { iso } from '@/lib/time'
@@ -308,7 +308,7 @@ function LastFailure({ c }: { c: Detail }) {
   const [shot, setShot] = useState<{ url: string; at: string; from: string } | null>()
   useEffect(() => {
     let url = ''
-    fetch(`/v1/uptime/${id}/screenshot`, { headers: project ? { 'x-oriel-project': project } : {}, credentials: 'same-origin' })
+    fetch(`/v1/uptime/${id}/screenshot`, { headers: projectHeaders(project), credentials: 'same-origin' })
       .then(async (r) => {
         if (!r.ok) return setShot(null)
         url = URL.createObjectURL(await r.blob())

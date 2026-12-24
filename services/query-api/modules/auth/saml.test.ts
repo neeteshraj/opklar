@@ -12,13 +12,13 @@ import { SignedXml } from 'xml-crypto'
 import type { AuthConfig, SsoConfig } from './schema.ts'
 import { AuthService } from './service.ts'
 
-const ORIGIN = 'https://oriel.example'
+const ORIGIN = 'https://opklar.example'
 const SP = `${ORIGIN}/v1/auth/sso/saml/metadata`
 const ACS = `${ORIGIN}/v1/auth/sso/saml`
 const IDP = 'https://idp.example/saml'
 
 const keys = (name: string) => {
-  const dir = mkdtempSync(join(tmpdir(), 'oriel-saml-'))
+  const dir = mkdtempSync(join(tmpdir(), 'opklar-saml-'))
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem'), '-days', '2', '-subj', `/CN=${name}`], { stdio: 'ignore' })
   const pair = { key: readFileSync(join(dir, 'k.pem'), 'utf8'), cert: readFileSync(join(dir, 'c.pem'), 'utf8') }
   rmSync(dir, { recursive: true })

@@ -72,10 +72,10 @@ export function ServiceMapPage() {
   const map = useApi<ServiceMap>('/v1/service-map', during, { refetchInterval: 30_000 })
   const services = useApi<{ services: ServiceSummary[] }>('/v1/services', during, { refetchInterval: 30_000 })
   const seconds = (range.to - range.from) / 1000
-  const [lines, setLines] = useStored<Lines>('oriel.map-lines', 'curved')
-  const [grouping, setGrouping] = useStored<Grouping>(`oriel.map-group.${project}`, 'none')
+  const [lines, setLines] = useStored<Lines>('opklar.map-lines', 'curved')
+  const [grouping, setGrouping] = useStored<Grouping>(`opklar.map-group.${project}`, 'none')
   // Parts moved by hand stay where they were put, the rest where the layout has them; each grouping has its own layout.
-  const [moved, setMoved] = useStored<Spots>(`oriel.map-places.${project}.${grouping}`, {})
+  const [moved, setMoved] = useStored<Spots>(`opklar.map-places.${project}.${grouping}`, {})
   const [focus, setFocus] = useState(ALL)
   const [told, setTold] = useState<string | null>(null)
   const flow = useRef<ReactFlowInstance<PartNode | GroupNode, CallEdge>>(null)

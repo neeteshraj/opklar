@@ -16,6 +16,9 @@ export function areaOf(metric: string) {
   return (metricArea(name) ?? RECEIVERS.find(([re]) => re.test(name))?.[1] ?? OWN).replace(' · ', ' and ')
 }
 
+/** A metric's present name: rules, panels and links from when Opklar was called Oriel name its own metrics oriel.… */
+export const nameNow = (metric = '') => metric.replace(/^oriel\./, 'opklar.')
+
 /** The attribute that says who reports a metric: the machine it is about, or the service that measured it. */
 export const reporterOf = (metric: string) => ({ Kubernetes: 'k8s.node.name', Container: 'k8s.node.name', Host: 'host.name' })[areaOf(metric)] ?? 'service'
 

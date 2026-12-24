@@ -6,8 +6,8 @@ import { LogProcessor } from './service.ts'
 
 @Consumer(LogProcessor)
 export class LogConsumer extends BaseController<LogProcessor> {
-  @Subscribe(TOPICS.logs, 'oriel-worker-logs')
-  @Subscribe(TOPICS.logsRetry, 'oriel-worker-logs-retry')
+  @Subscribe(TOPICS.logs, 'worker-logs')
+  @Subscribe(TOPICS.logsRetry, 'worker-logs-retry')
   flush(messages: Incoming[]) {
     return this.service.process(messages)
   }

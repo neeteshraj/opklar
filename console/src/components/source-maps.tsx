@@ -49,7 +49,7 @@ export function SourceMaps() {
           code={`RELEASE=$(git rev-parse --short HEAD)   # your service.version
 for f in dist/assets/*.js.map; do
   curl -fsS -X PUT "${window.location.origin}/v1/sourcemaps/$RELEASE/$(basename "$f")" \\
-    -H "x-api-key: $ORIEL_QUERY_KEY" -H 'content-type: application/json' \\
+    -H "x-api-key: $OPKLAR_QUERY_KEY" -H 'content-type: application/json' \\
     --data-binary @"$f"
 done`}
         />

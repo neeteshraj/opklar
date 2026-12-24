@@ -1,5 +1,5 @@
 {
-  "name": "oriel-website",
+  "name": "opklar-website",
   "private": true,
   "scripts": {
     "dev": "next dev",

@@ -56,19 +56,20 @@ export function readRecording(chunks: Chunk[]): Recording {
   const requests = byTime(chunks.flatMap((c) => c.requests ?? []))
   const errors = byTime(chunks.flatMap((c) => c.errors ?? []))
   const frustrations = byTime(chunks.flatMap((c) => c.frustrations ?? []))
-  const notes = (tag: string) => events.filter((e) => e.type === CUSTOM && e.data?.tag === tag).map((e) => ({ at: e.timestamp, ...e.data!.payload }) as { at: number } & Record<string, string>)
+  // Recordings from when Opklar was called Oriel say oriel.page.
+  const notes = (tag: string) => events.filter((e) => e.type === CUSTOM && e.data?.tag?.replace(/^oriel/, 'opklar') === tag).map((e) => ({ at: e.timestamp, ...e.data!.payload }) as { at: number } & Record<string, string>)
 
-  const privacyNote = notes('oriel.privacy').at(-1)
+  const privacyNote = notes('opklar.privacy').at(-1)
   const privacy = privacyNote ? { masking: maskingIn(privacyNote), mask: privacyNote.mask ?? '', block: privacyNote.block ?? '', console: privacyNote.console ?? '' } : null
   const pages = byTime([
     ...events.filter((e) => e.type === META && e.data?.href).map((e) => ({ at: e.timestamp, href: e.data!.href! })),
-    ...notes('oriel.page').map((n) => ({ at: n.at, href: n.href ?? '' })),
+    ...notes('opklar.page').map((n) => ({ at: n.at, href: n.href ?? '' })),
     // Before the script noted address changes: where each chunk was sent from.
     ...(privacy ? [] : chunks.filter((c) => c.url && c.started_at).map((c) => ({ at: c.started_at!, href: c.url! }))),
   ]).filter((p, i, all) => p.href !== all[i - 1]?.href)
-  const lines = notes('oriel.console').map((n) => ({ at: n.at, level: n.level ?? 'log', message: n.message ?? '' }))
+  const lines = notes('opklar.console').map((n) => ({ at: n.at, level: n.level ?? 'log', message: n.message ?? '' }))
 
-  const noted = notes('oriel.click')
+  const noted = notes('opklar.click')
   // A click that was rage or dead is listed as that, once.
   const special = new Set(frustrations.map((f) => f.at))
   const clicks = noted.length

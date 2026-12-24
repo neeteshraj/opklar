@@ -1,4 +1,5 @@
 // What pages look up: the names of people, and the units of metrics.
+import { nameNow } from '@/components/metric-words'
 import { type MetricInfo, type PanelQuery, useApi } from '@/lib/api'
 import { useCurrentProject } from '@/lib/session'
 
@@ -25,5 +26,5 @@ export function usePeople() {
 /** The unit of the metric that a query asks for. Every other source knows its own. */
 export function useUnits() {
   const metrics = useApi<{ metrics: MetricInfo[] }>('/v1/metrics').data?.metrics
-  return (q: PanelQuery) => (q.source === 'metrics' ? metrics?.find((m) => m.metric === q.metric)?.unit : undefined)
+  return (q: PanelQuery) => (q.source === 'metrics' ? metrics?.find((m) => m.metric === nameNow(q.metric))?.unit : undefined)
 }

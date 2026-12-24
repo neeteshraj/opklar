@@ -15,7 +15,7 @@ export type Project = { id: string; name: string; created_at: string; kind?: 'se
 export type Account = { user: User; projects: Project[]; preferences?: import('@/lib/preferences').Preferences }
 export type FreshKey = { id: string; name: string; scope: 'ingest' | 'query'; prefix: string; created_at: string; key: string }
 
-const PROJECT = 'oriel.project'
+const PROJECT = 'opklar.project'
 const listeners = new Set<() => void>()
 const notify = () => {
   for (const l of listeners) l()
@@ -91,17 +91,17 @@ const fragment = new URLSearchParams(location.hash.slice(1))
 for (const key of ['invite', 'reset', 'verify']) {
   const value = fragment.get(key)
   if (!value) continue
-  sessionStorage.setItem(`oriel.${key}`, value)
+  sessionStorage.setItem(`opklar.${key}`, value)
   history.replaceState(history.state, '', location.pathname + location.search)
 }
-export const pendingInvite = () => sessionStorage.getItem('oriel.invite')
-export const clearInvite = () => sessionStorage.removeItem('oriel.invite')
-export const pendingReset = () => sessionStorage.getItem('oriel.reset')
-export const clearReset = () => sessionStorage.removeItem('oriel.reset')
+export const pendingInvite = () => sessionStorage.getItem('opklar.invite')
+export const clearInvite = () => sessionStorage.removeItem('opklar.invite')
+export const pendingReset = () => sessionStorage.getItem('opklar.reset')
+export const clearReset = () => sessionStorage.removeItem('opklar.reset')
 
 /** An email confirmation link, used as the app loads (signed in or not): null, or the error it met. */
-const verify = sessionStorage.getItem('oriel.verify')
-sessionStorage.removeItem('oriel.verify')
+const verify = sessionStorage.getItem('opklar.verify')
+sessionStorage.removeItem('opklar.verify')
 export const confirming: Promise<Error | null | undefined> = verify
   ? api('/v1/auth/verify', {}, { method: 'POST', body: { token: verify } }).then(() => null, (err: Error) => err)
   : Promise.resolve(undefined)

@@ -121,7 +121,7 @@ export function placeOf(path: string) {
 let before = '/overview'
 
 // The groups that are folded; at first the two that most people open least.
-const FOLDED = 'oriel.nav.folded'
+const FOLDED = 'opklar.nav.folded'
 const readFolded = (): string[] => {
   try {
     return JSON.parse(localStorage.getItem(FOLDED) ?? '["Product","Pipeline"]')

@@ -39,7 +39,7 @@ const server = createServer((req, res) => {
   if (req.url?.startsWith('/home?u=')) return res.writeHead(200, { 'content-type': 'text/html' }).end(`<h1>Welcome, ${decodeURIComponent(req.url.slice(8)).replace(/[<&]/g, '')}</h1>`)
   res.writeHead(PAGES[req.url ?? ''] ? 200 : 404, { 'content-type': 'text/html' }).end(PAGES[req.url ?? ''] ?? 'not found')
 })
-const profile = skip ? '' : mkdtempSync(join(tmpdir(), 'oriel-bc-'))
+const profile = skip ? '' : mkdtempSync(join(tmpdir(), 'opklar-bc-'))
 before(async () => {
   if (skip) return
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))

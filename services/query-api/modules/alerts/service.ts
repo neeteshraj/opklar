@@ -17,7 +17,7 @@ import { SETTLE_MS } from '../deployments/verdict.ts'
 import { backtest } from './backtest.ts'
 import { exported, plan } from '../../lib/transfer.ts'
 
-export const RULES_FORMAT = 'oriel.alert-rules/1'
+export const RULES_FORMAT = 'opklar.alert-rules/1'
 import { ProfileService } from '../profiles/service.ts'
 import { isShare, type PanelQuery } from '../dashboards/schema.ts'
 import { Notifier } from './notifier.ts'

@@ -9,12 +9,12 @@ const WAYS = [
   {
     id: 'docker',
     label: 'Docker',
-    text: 'mkdir oriel && cd oriel\ncurl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh\nchmod +x install.sh\n./install.sh',
+    text: 'mkdir opklar && cd opklar\ncurl -fsSLO https://raw.githubusercontent.com/neeteshraj/opklar/main/deploy/install.sh\nchmod +x install.sh\n./install.sh',
   },
   {
     id: 'kubernetes',
     label: 'Kubernetes',
-    text: 'git clone https://github.com/neeteshraj/oriel && cd oriel\nhelm install oriel charts/oriel \\\n  --set kafka.brokers=redpanda:9092 \\\n  --set clickhouse.url=http://user:password@clickhouse:8123/oriel \\\n  --set redis.url=redis://redis:6379',
+    text: 'git clone https://github.com/neeteshraj/opklar && cd opklar\nhelm install opklar charts/opklar \\\n  --set kafka.brokers=redpanda:9092 \\\n  --set clickhouse.url=http://user:password@clickhouse:8123/opklar \\\n  --set redis.url=redis://redis:6379',
   },
 ]
 

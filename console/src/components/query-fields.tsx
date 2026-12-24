@@ -4,7 +4,7 @@ import { Command as Primitive } from 'cmdk'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { ChevronDown, ChevronsUpDown, Plus } from '@/components/icons'
 import { Chip, Field, WhereChips } from '@/components/kit'
-import { AGGREGATIONS, AREAS, areaOf, unitInWords } from '@/components/metric-words'
+import { AGGREGATIONS, AREAS, areaOf, nameNow, unitInWords } from '@/components/metric-words'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from '@/components/ui/command'
@@ -104,7 +104,7 @@ function MetricFields({ query: q, range, onChange, source }: FieldsProps<MetricP
   const metrics = catalog.data?.metrics ?? []
   const groups = AREAS.map((area) => ({ heading: area, items: metrics.filter((m) => areaOf(m.metric) === area).map((m) => ({ value: m.metric, note: unitInWords(m.unit) })) }))
   const first = groups.find((g) => g.items.length)?.items[0]!.value
-  const info = metrics.find((m) => m.metric === q.metric)
+  const info = metrics.find((m) => m.metric === nameNow(q.metric))
   const attributes = useApi<MetricKeys>(q.metric ? `/v1/metrics/${encodeURIComponent(q.metric)}/attributes` : null, { from: iso(range.from), to: iso(range.to) })
   const keys = attributes.data?.keys ?? []
   // A new panel opens on the first metric, and a metric starts on its default aggregation, so the preview has something to show.
@@ -119,10 +119,10 @@ function MetricFields({ query: q, range, onChange, source }: FieldsProps<MetricP
         <Finder
           placeholder="Find a metric"
           groups={groups}
-          chosen={q.metric}
+          chosen={nameNow(q.metric)}
           onPick={(metric) => onChange({ source: 'metrics', metric })}
         >
-          <Opener label="Metric" empty={!q.metric}>{q.metric || whyEmpty(catalog, 'No metrics yet')}</Opener>
+          <Opener label="Metric" empty={!q.metric}>{nameNow(q.metric) || whyEmpty(catalog, 'No metrics yet')}</Opener>
         </Finder>
       </What>
       <How><Choice label="Aggregation" value={q.agg ?? ''} onChange={(agg) => onChange({ ...q, agg })} options={(info?.aggregations ?? []).map((a) => [a, [AGGREGATIONS[a]?.label ?? a, AGGREGATIONS[a]?.hint].filter(Boolean).join(', ')])} /></How>

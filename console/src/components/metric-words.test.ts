@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AREAS, areaOf, jumped, OWN, reporterOf, trendOf, unitInWords } from './metric-words.ts'
+import { AREAS, areaOf, jumped, nameNow, OWN, reporterOf, trendOf, unitInWords } from './metric-words.ts'
 
 test('a metric in plain words', () => {
   assert.equal(areaOf('http.server.request.duration'), 'HTTP')
@@ -43,4 +43,11 @@ test('one small line for all who report a metric', () => {
   assert.deepEqual(trendOf({ series, interval_seconds: 60, agg: 'avg' }, range, 999_000), [2, 3, 9])
   // Half a minute into the last step, it is not drawn yet.
   assert.deepEqual(trendOf({ series, interval_seconds: 60, agg: 'avg' }, range, 210_000), [2, 3])
+})
+
+test("a rule or a link from when Opklar was called Oriel finds the metric under its present name", () => {
+  assert.equal(nameNow('oriel.ingest.duration'), 'opklar.ingest.duration')
+  assert.equal(nameNow('opklar.ingest.duration'), 'opklar.ingest.duration')
+  assert.equal(nameNow('shop.oriel.sold'), 'shop.oriel.sold')
+  assert.equal(nameNow(undefined), '')
 })

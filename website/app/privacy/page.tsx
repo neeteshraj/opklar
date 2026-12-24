@@ -39,7 +39,7 @@ export default function Privacy() {
       </ul>
       </div>
       <h2 id="who">1. Who this covers</h2>
-      <p>This policy explains how personal data is handled in connection with the {NAME} open-source project (“{NAME}”, “the project”, “we”, “us”). {NAME} is maintained by its contributors and published at <a href="https://github.com/neeteshraj/oriel" rel="noopener">github.com/neeteshraj/oriel</a>. It covers two things:</p>
+      <p>This policy explains how personal data is handled in connection with the {NAME} open-source project (“{NAME}”, “the project”, “we”, “us”). {NAME} is maintained by its contributors and published at <a href="https://github.com/neeteshraj/opklar" rel="noopener">github.com/neeteshraj/opklar</a>. It covers two things:</p>
       <ul>
       <li>this website and its pages (the “website”); and</li>
       <li>the {NAME} software, to the extent of explaining what data it does and does not send to the project.</li>
@@ -105,7 +105,7 @@ export default function Privacy() {
       <h2 id="changes">13. Changes to this policy</h2>
       <p>If this policy changes, we will update the date at the top of this page. The full history of the policy is public in the project’s Git repository. If a change materially affects how personal data is handled, we will say so on the home page for a reasonable period.</p>
       <h2 id="contact">14. Contact</h2>
-      <p>The project has no sales or support desk. For questions about this policy, open an issue at <a href="https://github.com/neeteshraj/oriel/issues" rel="noopener">github.com/neeteshraj/oriel/issues</a>. If your question involves something you would rather not post publicly, open an issue saying so, without the details, and a maintainer will arrange a private channel. To report a security vulnerability, do not open a public issue; use the repository’s private vulnerability reporting under the Security tab, or follow the same private-channel route.</p>
+      <p>The project has no sales or support desk. For questions about this policy, open an issue at <a href="https://github.com/neeteshraj/opklar/issues" rel="noopener">github.com/neeteshraj/opklar/issues</a>. If your question involves something you would rather not post publicly, open an issue saying so, without the details, and a maintainer will arrange a private channel. To report a security vulnerability, do not open a public issue; use the repository’s private vulnerability reporting under the Security tab, or follow the same private-channel route.</p>
     </LegalPage>
   )
 }

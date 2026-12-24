@@ -86,7 +86,7 @@ export function WebVitalsPage() {
             <Empty icon={<Gauge />} title="No visits like that in this period">Choose another device or site, or widen the time range.</Empty>
           ) : (
             <Empty icon={<Gauge />} title="No web vitals in this period">
-              Add oriel-vitals.js, or the session replay script, to your web app (Settings, Connect data, Web vitals). Each visit then reports how fast the page loaded, how quickly it answered and how much it moved.
+              Add opklar-vitals.js, or the session replay script, to your web app (Settings, Connect data, Web vitals). Each visit then reports how fast the page loaded, how quickly it answered and how much it moved.
             </Empty>
           )
         ) : (

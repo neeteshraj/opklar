@@ -394,7 +394,7 @@ function Setup() {
         code={`pyroscope.Start(pyroscope.Config{
   ApplicationName: "checkout",
   ServerAddress:   "${url}/pyroscope",
-  AuthToken:       os.Getenv("ORIEL_INGEST_KEY"),
+  AuthToken:       os.Getenv("OPKLAR_INGEST_KEY"),
   ProfileTypes:    []pyroscope.ProfileType{pyroscope.ProfileCPU, pyroscope.ProfileAllocSpace, pyroscope.ProfileInuseSpace},
 })`}
       />

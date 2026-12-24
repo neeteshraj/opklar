@@ -162,7 +162,7 @@ ${rows}
 </ul>
 ${part('Planned maintenance', s.maintenance, (n) => n.status === 'in progress')}
 ${part('Past incidents and maintenance', s.past, () => false)}
-<footer>Monitored with <a href="https://github.com/neeteshraj/oriel" rel="noopener">Opklar</a></footer>
+<footer>Monitored with <a href="https://github.com/neeteshraj/opklar" rel="noopener">Opklar</a></footer>
 </main>
 </body>
 </html>`

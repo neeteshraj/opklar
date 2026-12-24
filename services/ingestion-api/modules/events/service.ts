@@ -23,8 +23,8 @@ const envelope = z.strictObject({
   sent_at: z.iso.datetime({ offset: true }),
   events: z.array(z.unknown()).min(1).max(MAX_BATCH),
 })
-const eventsTotal = meter.createCounter('oriel.ingest.events', { description: 'Events received, by outcome' })
-const tracer = trace.getTracer('oriel')
+const eventsTotal = meter.createCounter('opklar.ingest.events', { description: 'Events received, by outcome' })
+const tracer = trace.getTracer('opklar')
 
 /** Product events: validated, rate-limited, deduplicated, then written to Kafka before they are acknowledged. */
 @Service(RateLimiter, DedupeRepository, EventLog, INGEST_CONFIG)
@@ -44,10 +44,10 @@ export class EventIngestService {
 
   /** One batch, in its own span. Counted by `transport`. */
   ingest(project: string, body: unknown, transport: Transport): Promise<IngestResult> {
-    return tracer.startActiveSpan('ingest_batch', { attributes: { 'oriel.project': project } }, async (span) => {
+    return tracer.startActiveSpan('ingest_batch', { attributes: { 'opklar.project': project } }, async (span) => {
       try {
         const r = await this.batch(project, body)
-        span.setAttribute('oriel.accepted', r.accepted)
+        span.setAttribute('opklar.accepted', r.accepted)
         eventsTotal.add(r.accepted, { transport, result: 'accepted' })
         eventsTotal.add(r.duplicates, { transport, result: 'duplicate' })
         eventsTotal.add(r.rejected.length, { transport, result: 'rejected' })

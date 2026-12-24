@@ -231,7 +231,7 @@ Who reads it:
   fields and choices, images and media, custom attributes, query strings, ids in addresses, and error messages
   are hidden. `fields`, the default, hides form fields and choices only. `off` records what people type, except
   passwords, card numbers and similar fields, recognised by their type, autocomplete and name; do not use it
-  where personal data is entered. Nothing inside an element with class `oriel-block` is recorded, and
+  where personal data is entered. Nothing inside an element with class `opklar-block` is recorded, and
   `data-mask` and `data-block` choose more by CSS selector. Strict still records host names, words in address
   paths, element ids and class names, clicks, and the user id given to `identify`: keep personal data out of
   those. The player shows what each recording hides. Recordings are kept 30 days, reading them is audited when reads are recorded, and erasing a
@@ -284,7 +284,7 @@ These are what an auditor should hear from you before finding them.
   but anyone with direct write access to ClickHouse can. Give that access to as few people as possible, and
   regularly copy the trail somewhere they cannot reach:
   - a scheduled CSV export;
-  - a `SELECT` from `oriel.audit_log` into your SIEM;
+  - a `SELECT` from the `audit_log` table into your SIEM;
   - a ClickHouse backup to a bucket with object lock.
 - **The audit trail is kept for 400 days.** HIPAA requires its documentation to be kept for six years, and
   your policy may treat audit records the same way. Copy the trail out before entries age out.

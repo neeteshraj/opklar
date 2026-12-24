@@ -44,7 +44,7 @@ function Settings({ rows, heads = ['Setting', 'Default', 'What it does'] }: { ro
 }
 
 const INGEST = 'https://ingest.example.com'
-const CONSOLE = 'https://oriel.example.com'
+const CONSOLE = 'https://opklar.example.com'
 const NEXT_COMPONENT = FRAMEWORKS.find((f) => f.id === 'nextjs')!.files({ console: CONSOLE, ingest: INGEST, key: '<ingest key>' }).at(-1)!.code
 
 export const DOCS: Doc[] = [
@@ -95,8 +95,8 @@ export const DOCS: Doc[] = [
     body: (
       <>
         <Code lang="sh">{`
-mkdir oriel && cd oriel
-curl -fsSLO https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy/install.sh
+mkdir opklar && cd opklar
+curl -fsSLO https://raw.githubusercontent.com/neeteshraj/opklar/main/deploy/install.sh
 chmod +x install.sh
 ./install.sh
 `}</Code>
@@ -106,25 +106,40 @@ chmod +x install.sh
         <p>
           Run it again at any time: it keeps your settings and data. <code>./install.sh --yes</code> takes every suggestion without asking. ClickHouse, Redpanda and Redis are never published to the host.
         </p>
-        <Note>Commands, settings and file names use the project’s first name, <code>oriel</code>.</Note>
         <H2 id="https">Put HTTPS in front</H2>
         <p>
-          Serve the console over HTTPS with any reverse proxy (Caddy, nginx, a cloud load balancer) in front of port 8081, and keep <code>COOKIE_SECURE=true</code>. Only for a plain-HTTP trial on localhost, set it to <code>false</code>. Set <code>ORIEL_PUBLIC_URL</code> to the address people open: links in emails use it.
+          Serve the console over HTTPS with any reverse proxy (Caddy, nginx, a cloud load balancer) in front of port 8081, and keep <code>COOKIE_SECURE=true</code>. Only for a plain-HTTP trial on localhost, set it to <code>false</code>. Set <code>OPKLAR_PUBLIC_URL</code> to the address people open: links in emails use it.
         </p>
         <p>
-          Do the same for the ports your apps send to, 8080 and 50051, and give those addresses as <code>ORIEL_INGEST_URL</code> and <code>ORIEL_GRPC_URL</code>. The console shows them in every setup guide. Web pages served over HTTPS can only send to an HTTPS address.
+          Do the same for the ports your apps send to, 8080 and 50051, and give those addresses as <code>OPKLAR_INGEST_URL</code> and <code>OPKLAR_GRPC_URL</code>. The console shows them in every setup guide. Web pages served over HTTPS can only send to an HTTPS address.
         </p>
         <Code lang="env" file=".env">{`
-ORIEL_PUBLIC_URL=https://oriel.example.com
-ORIEL_INGEST_URL=https://ingest.example.com
-ORIEL_GRPC_URL=ingest.example.com:50051
+OPKLAR_PUBLIC_URL=https://opklar.example.com
+OPKLAR_INGEST_URL=https://ingest.example.com
+OPKLAR_GRPC_URL=ingest.example.com:50051
 COOKIE_SECURE=true
-ORIEL_VERSION=latest
+OPKLAR_VERSION=latest
 `}</Code>
         <H2 id="upgrade">Upgrade</H2>
         <p>
-          Pin <code>ORIEL_VERSION</code> to a release, change it to upgrade, and run <code>docker compose up -d</code>. Each service runs an idempotent setup step on start that creates topics, migrates the ClickHouse schema and adds keys, so there is no migration to run by hand.
+          Pin <code>OPKLAR_VERSION</code> to a release, change it to upgrade, and run <code>docker compose up -d</code>. Each service runs an idempotent setup step on start that creates topics, migrates the ClickHouse schema and adds keys, so there is no migration to run by hand.
         </p>
+        <H2 id="oriel">Set up when it was called Oriel</H2>
+        <p>
+          Versions 0.3 to 0.6.0 were called Oriel. An installation made then with the installer or the Helm chart upgrades in place and keeps its data, keys and settings. What was set up around it need not change either: <code>ORIEL_*</code> settings, the image <code>ghcr.io/neeteshraj/oriel</code>, <code>/console/oriel-replay.js</code> and <code>oriel-vitals.js</code>, <code>window.oriel</code>, the classes <code>oriel-block</code> and <code>oriel-mask</code>, the header <code>x-oriel-project</code>, the gRPC service <code>oriel.v1.Oriel</code>, the storage policy <code>oriel_tiered</code>, and {NAME}’s dashboards and alerts on <code>oriel.*</code> metrics.
+        </p>
+        <ul>
+          <li>
+            Leave the <code>ORIEL_*</code> names in an existing <code>.env</code>, and the database in <code>CLICKHOUSE_URL</code>, as they are. Your containers, volumes and data are found by them. Where these pages say <code>OPKLAR_…</code>, change the <code>ORIEL_…</code> setting there: <code>ORIEL_VERSION</code> to upgrade.
+          </li>
+          <li>Upgrade the server before its probe agents. An older server does not know the new agents.</li>
+          <li>
+            For a Helm release, see <Link href="/docs/kubernetes#oriel">Kubernetes</Link>.
+          </li>
+          <li>
+            A stack started from the repository’s own <code>docker-compose.yml</code>, with <code>make up</code>, is a new one and starts empty. Stop the former one first: <code>docker compose -p oriel down</code>.
+          </li>
+        </ul>
         <H2 id="outgrow">When one machine is not enough</H2>
         <p>
           On one machine the queue keeps one copy of what is waiting, on one disk. If that disk is lost, so is whatever had not reached the database yet. For production, run {NAME} on <Link href="/docs/kubernetes">Kubernetes</Link> with a queue of three brokers.
@@ -140,10 +155,10 @@ ORIEL_VERSION=latest
     body: (
       <>
         <Code lang="sh">{`
-git clone https://github.com/neeteshraj/oriel && cd oriel
-helm install oriel charts/oriel \\
+git clone https://github.com/neeteshraj/opklar && cd opklar
+helm install opklar charts/opklar \\
   --set kafka.brokers=redpanda:9092 \\
-  --set clickhouse.url=http://user:password@clickhouse:8123/oriel \\
+  --set clickhouse.url=http://user:password@clickhouse:8123/opklar \\
   --set redis.url=redis://:password@redis-master:6379
 `}</Code>
         <p>
@@ -163,7 +178,14 @@ helm install oriel charts/oriel \\
           ]}
         />
         <p>
-          <a href={`${GITHUB}/blob/main/charts/oriel/values.yaml`}>values.yaml</a> lists every option.
+          <a href={`${GITHUB}/blob/main/charts/opklar/values.yaml`}>values.yaml</a> lists every option.
+        </p>
+        <H2 id="oriel">A release from when it was called Oriel</H2>
+        <p>
+          <code>charts/oriel</code> is now a link to <code>charts/opklar</code>; name that one to a tool that does not follow links. <code>helm upgrade</code> keeps the names of what is running. Argo CD and <code>helm template</code> render the chart without asking the cluster: set <code>nameOverride: oriel</code> there, unless the release’s own name contains <code>oriel</code>.
+        </p>
+        <p>
+          Where <code>otel.endpoint</code> sends {NAME}’s own telemetry elsewhere, its metrics and span attributes now arrive as <code>opklar.*</code>: change the dashboards and alerts there. The rest is as <Link href="/docs/install#oriel">with Docker</Link>.
         </p>
       </>
     ),
@@ -272,7 +294,7 @@ service:
       <>
         <H2 id="replay">Session replay</H2>
         <Code lang="html">{`
-<script src="${CONSOLE}/console/oriel-replay.js"
+<script src="${CONSOLE}/console/opklar-replay.js"
         data-key="<ingest key>"
         data-endpoint="${INGEST}" defer></script>
 `}</Code>
@@ -300,7 +322,7 @@ service:
         <p>In every mode you can hide more:</p>
         <ul>
           <li>
-            Nothing inside an element with <code>class=&quot;oriel-block&quot;</code> is recorded, and text inside <code>oriel-mask</code> is masked.
+            Nothing inside an element with <code>class=&quot;opklar-block&quot;</code> is recorded, and text inside <code>opklar-mask</code> is masked.
           </li>
           <li>
             <code>data-mask</code> and <code>data-block</code> on the script tag do the same by CSS selector, with no change to your markup: <code>data-mask=&quot;.address, .phone&quot;</code>. If a selector is not valid, nothing is recorded.
@@ -313,7 +335,7 @@ service:
           Strict still records host names, words in address paths, element ids and class names, where people click, and the user id you give to <code>identify</code>. Keep personal data out of those. In the other modes, addresses, error messages and images are recorded as they are.
         </p>
         <p>Name the person on every page once you know who is signed in, so their replays show on their page, and say when nobody is:</p>
-        <Code lang="ts">{`window.oriel.replay.identify(user?.id ?? '')`}</Code>
+        <Code lang="ts">{`window.opklar.replay.identify(user?.id ?? '')`}</Code>
         <p>
           A recording is about one person. Signing in keeps the recording, so what led up to it stays; signing out, or someone else signing in, ends it and begins another, with a new anonymous id, so nothing that follows shows under the person who left. Coming back to a tab left alone for half an hour begins another too. Call it once the page no longer shows their data: the new recording opens with the page as it is then. After a sign-out that loads a new page, call it as early as you can, because until then the page still counts as the person before: if you call within 5 seconds, what it recorded so far is dropped; later than that, some of it has already been sent under them.
         </p>
@@ -322,7 +344,7 @@ service:
           Errors nobody caught, and promises rejected without a handler, are listed under Exceptions with your services’ own: the browser, the page, who it happened to, and a replay opened at that moment. Tell the script your app’s version, and upload its <Link href="/docs/exceptions#source-maps">source maps</Link> under the same one:
         </p>
         <Code lang="html">{`
-<script src="${CONSOLE}/console/oriel-replay.js"
+<script src="${CONSOLE}/console/opklar-replay.js"
         data-key="<ingest key>"
         data-endpoint="${INGEST}"
         data-release="1.4.2" data-service="shop-web" defer></script>
@@ -352,7 +374,7 @@ service:
           Requests to the page’s own origin carry a W3C <code>traceparent</code> header, so services instrumented with OpenTelemetry continue the trace, and each request in a replay opens its backend trace. For an API on another origin, list it (and allow the <code>traceparent</code> header in its CORS settings):
         </p>
         <Code lang="html">{`
-<script src="${CONSOLE}/console/oriel-replay.js"
+<script src="${CONSOLE}/console/opklar-replay.js"
         data-key="<ingest key>"
         data-endpoint="${INGEST}"
         data-propagate="https://shop.example.com https://api.example.com" defer></script>
@@ -363,7 +385,7 @@ service:
           The replay script also reports Core Web Vitals (turn that off with <code>data-vitals=&quot;false&quot;</code>). Without replay, use the 4 kB vitals script:
         </p>
         <Code lang="html">{`
-<script src="${CONSOLE}/console/oriel-vitals.js"
+<script src="${CONSOLE}/console/opklar-vitals.js"
         data-key="<ingest key>"
         data-endpoint="${INGEST}" defer></script>
 `}</Code>
@@ -386,7 +408,7 @@ service:
           Each of these loads the script once, does nothing without an address and a key, and tells {NAME} who is signed in: also when someone signs in later without a page load, and when they sign out, so the next person in that tab is not taken for the last. Moving between pages is recorded with no more code.
         </p>
         <p>
-          For another framework that bundles with Vite or webpack, take <code>oriel.ts</code> from the React tab: call <code>startOriel</code> once in the browser, and <code>identifyUser</code> whenever who is signed in changes.
+          For another framework that bundles with Vite or webpack, take <code>opklar.ts</code> from the React tab: call <code>startOpklar</code> once in the browser, and <code>identifyUser</code> whenever who is signed in changes.
         </p>
         <H2 id="settings">Settings</H2>
         <ul>
@@ -403,7 +425,7 @@ service:
         <p>To record on staging and not in production, set the address and key only there.</p>
         <H2 id="traces">Traces and security policy</H2>
         <p>
-          Requests to your own origin carry a <code>traceparent</code> header, so each one in a replay opens its backend trace. A server route that calls your backend with headers of its own must pass it on; <Link href="/docs/nextjs#traces">the Next.js page</Link> has an example. For an API on another origin, set <code>script.dataset.propagate</code> in <code>oriel.ts</code> (or <code>data-propagate</code> on the tag) to the origins that accept the header.
+          Requests to your own origin carry a <code>traceparent</code> header, so each one in a replay opens its backend trace. A server route that calls your backend with headers of its own must pass it on; <Link href="/docs/nextjs#traces">the Next.js page</Link> has an example. For an API on another origin, set <code>script.dataset.propagate</code> in <code>opklar.ts</code> (or <code>data-propagate</code> on the tag) to the origins that accept the header.
         </p>
         <p>
           If your app sends a Content Security Policy, allow the console’s address in <code>script-src</code> and the ingest address in <code>connect-src</code>.
@@ -420,10 +442,10 @@ service:
       <>
         <H2 id="variables">Environment variables</H2>
         <Code lang="env" file=".env.production">{`
-NEXT_PUBLIC_ORIEL_URL=${CONSOLE}
-NEXT_PUBLIC_ORIEL_INGEST_URL=${INGEST}
-NEXT_PUBLIC_ORIEL_KEY=<ingest key>
-NEXT_PUBLIC_ORIEL_MASKING=strict
+NEXT_PUBLIC_OPKLAR_URL=${CONSOLE}
+NEXT_PUBLIC_OPKLAR_INGEST_URL=${INGEST}
+NEXT_PUBLIC_OPKLAR_KEY=<ingest key>
+NEXT_PUBLIC_OPKLAR_MASKING=strict
 `}</Code>
         <p>
           The first is where the console is, the second where data is sent; they are the same if one address serves both. Use an <strong>ingest key</strong>: visitors can read it in the page, and it can only send data, never read any. Never put a query key here. For masking, see <Link href="/docs/browser#masking">strict, fields and off</Link>.
@@ -432,20 +454,20 @@ NEXT_PUBLIC_ORIEL_MASKING=strict
           <code>next build</code> writes <code>NEXT_PUBLIC_</code> values into the pages, so changing one means building again. In a Dockerfile, declare each before the build:
         </p>
         <Code lang="conf" file="Dockerfile">{`
-ARG NEXT_PUBLIC_ORIEL_URL
-ARG NEXT_PUBLIC_ORIEL_INGEST_URL
-ARG NEXT_PUBLIC_ORIEL_KEY
-ARG NEXT_PUBLIC_ORIEL_MASKING
-ENV NEXT_PUBLIC_ORIEL_URL=$NEXT_PUBLIC_ORIEL_URL \\
-    NEXT_PUBLIC_ORIEL_INGEST_URL=$NEXT_PUBLIC_ORIEL_INGEST_URL \\
-    NEXT_PUBLIC_ORIEL_KEY=$NEXT_PUBLIC_ORIEL_KEY \\
-    NEXT_PUBLIC_ORIEL_MASKING=$NEXT_PUBLIC_ORIEL_MASKING
+ARG NEXT_PUBLIC_OPKLAR_URL
+ARG NEXT_PUBLIC_OPKLAR_INGEST_URL
+ARG NEXT_PUBLIC_OPKLAR_KEY
+ARG NEXT_PUBLIC_OPKLAR_MASKING
+ENV NEXT_PUBLIC_OPKLAR_URL=$NEXT_PUBLIC_OPKLAR_URL \\
+    NEXT_PUBLIC_OPKLAR_INGEST_URL=$NEXT_PUBLIC_OPKLAR_INGEST_URL \\
+    NEXT_PUBLIC_OPKLAR_KEY=$NEXT_PUBLIC_OPKLAR_KEY \\
+    NEXT_PUBLIC_OPKLAR_MASKING=$NEXT_PUBLIC_OPKLAR_MASKING
 RUN npm run build
 `}</Code>
         <H2 id="component">The component</H2>
-        <Code lang="ts" file="app/oriel.tsx">{NEXT_COMPONENT}</Code>
+        <Code lang="ts" file="app/opklar.tsx">{NEXT_COMPONENT}</Code>
         <p>
-          Render it once, in the root layout, from a client component inside your auth provider that knows who is signed in: <code>{'<Oriel userId={user?.id ?? null} />'}</code>. Pass <code>undefined</code> while the session is still loading. The script loads after the page is interactive and someone may sign in later without a page load, which is why the effect waits for both. After a sign-out it clears the name, so the next person in that tab is not taken for the last. Moving between pages is recorded without any more code.
+          Render it once, in the root layout, from a client component inside your auth provider that knows who is signed in: <code>{'<Opklar userId={user?.id ?? null} />'}</code>. Pass <code>undefined</code> while the session is still loading. The script loads after the page is interactive and someone may sign in later without a page load, which is why the effect waits for both. After a sign-out it clears the name, so the next person in that tab is not taken for the last. Moving between pages is recorded without any more code.
         </p>
         <H2 id="environments">In some environments only</H2>
         <p>
@@ -475,7 +497,7 @@ connect-src ${INGEST}
 `}</Code>
         <H2 id="check">Check it works</H2>
         <p>
-          Open your app, click around for ten seconds, then look under Product, Replays. If nothing is there, look at the browser’s network tab: <code>oriel-replay.js</code> missing means a variable was not set when the app was built, and a request to <code>/v1/replay</code> answered with 401 means the key is wrong. The browser’s console names anything a Content Security Policy blocked.
+          Open your app, click around for ten seconds, then look under Product, Replays. If nothing is there, look at the browser’s network tab: <code>opklar-replay.js</code> missing means a variable was not set when the app was built, and a request to <code>/v1/replay</code> answered with 401 means the key is wrong. The browser’s console names anything a Content Security Policy blocked.
         </p>
       </>
     ),
@@ -535,7 +557,7 @@ curl ${INGEST}/v1/events/batch \\
         <Code lang="yaml" file="filebeat.yml">{`
 output.elasticsearch:
   hosts: ["${INGEST}"]
-  api_key: "oriel:<ingest key>"
+  api_key: "opklar:<ingest key>"
 `}</Code>
         <Code lang="conf" file="fluent-bit.conf">{`
 [OUTPUT]
@@ -544,7 +566,7 @@ output.elasticsearch:
     Host        ingest.example.com
     Port        443
     tls         On
-    HTTP_User   oriel
+    HTTP_User   opklar
     HTTP_Passwd <ingest key>
 `}</Code>
         <H2 id="prometheus">Prometheus remote write</H2>
@@ -725,7 +747,7 @@ done
         </p>
         <H2 id="weekly-report">Weekly report</H2>
         <p>
-          Under Settings, Weekly report, choose who gets an email each week, on the day and hour you pick (UTC): the week’s incidents by severity and those still firing, the median time to acknowledge and to resolve, the rules that fired most, deploys that made things worse, and the action items still open, with links into the console. Preview it there, or send it now. It needs email set up on the server (<code>SMTP_URL</code>) and <code>ORIEL_PUBLIC_URL</code> for its links.
+          Under Settings, Weekly report, choose who gets an email each week, on the day and hour you pick (UTC): the week’s incidents by severity and those still firing, the median time to acknowledge and to resolve, the rules that fired most, deploys that made things worse, and the action items still open, with links into the console. Preview it there, or send it now. It needs email set up on the server (<code>SMTP_URL</code>) and <code>OPKLAR_PUBLIC_URL</code> for its links.
         </p>
       </>
     ),
@@ -789,24 +811,24 @@ fi
           On the Uptime page, under <strong>Where it is checked from</strong>, choose <strong>Add a place</strong> and run its agent there. It needs to reach {NAME} and the addresses it checks, nothing else:
         </p>
         <Code lang="sh">{`
-docker run -d --restart unless-stopped --name oriel-probe \\
-  -e ORIEL_URL=${CONSOLE} \\
-  -e ORIEL_PROBE_TOKEN=<token shown when the location was added> \\
-  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
+docker run -d --restart unless-stopped --name opklar-probe \\
+  -e OPKLAR_URL=${CONSOLE} \\
+  -e OPKLAR_PROBE_TOKEN=<token shown when the location was added> \\
+  ghcr.io/neeteshraj/opklar node dist/services/probe-agent/main.js
 `}</Code>
         <p>A check is then down when any, most or all of its active locations are failing; a location that stops reporting drops out of the count.</p>
         <p>
           To run browser checks from a location, give its agent a headless Chrome and set <code>BROWSER_URL</code>; its location then reads <strong>with a browser</strong>. Agents without one are not sent browser checks. Timings, web vitals and the screenshot of a failure come back as they would from the server, and the check’s page says where the screenshot was taken.
         </p>
         <Code lang="sh">{`
-docker network create oriel-probe
-docker run -d --restart unless-stopped --name oriel-chrome --network oriel-probe \\
+docker network create opklar-probe
+docker run -d --restart unless-stopped --name opklar-chrome --network opklar-probe \\
   --shm-size 1g chromedp/headless-shell
-docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe \\
-  -e ORIEL_URL=${CONSOLE} \\
-  -e ORIEL_PROBE_TOKEN=<token shown when the location was added> \\
-  -e BROWSER_URL=http://oriel-chrome:9222 \\
-  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js
+docker run -d --restart unless-stopped --name opklar-probe --network opklar-probe \\
+  -e OPKLAR_URL=${CONSOLE} \\
+  -e OPKLAR_PROBE_TOKEN=<token shown when the location was added> \\
+  -e BROWSER_URL=http://opklar-chrome:9222 \\
+  ghcr.io/neeteshraj/opklar node dist/services/probe-agent/main.js
 `}</Code>
         <H2 id="uptime-rules">Rules and panels on results</H2>
         <p>
@@ -818,7 +840,7 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
         </p>
         <H2 id="status-pages">Status pages</H2>
         <p>
-          A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance, once or every day or week (a patch night every Tuesday); during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>ORIEL_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>. A page can also have a domain of your own (<code>status.example.com</code>): point it at {NAME} with a CNAME, give it HTTPS where {NAME}’s own address gets it (your proxy or load balancer), and visitors there see the page at the root, its summary at <code>/summary.json</code>, and nothing else of {NAME}. A domain serves one page across the server.
+          A public page at <code>/status/&lt;address&gt;</code> shows chosen checks under the names you give them, their state now and 90 days of availability, never their addresses or errors. Post incidents (investigating, identified, monitoring, resolved) and plan maintenance, once or every day or week (a patch night every Tuesday); during a maintenance window its checks read Maintenance, their outages do not page anyone, and their probes stay out of uptime. Visitors can subscribe by email when the server can send it (<code>SMTP_URL</code> and <code>OPKLAR_PUBLIC_URL</code>). A JSON summary is at <code>/status/&lt;address&gt;/summary.json</code>. A page can also have a domain of your own (<code>status.example.com</code>): point it at {NAME} with a CNAME, give it HTTPS where {NAME}’s own address gets it (your proxy or load balancer), and visitors there see the page at the root, its summary at <code>/summary.json</code>, and nothing else of {NAME}. A domain serves one page across the server.
         </p>
       </>
     ),
@@ -845,7 +867,7 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
         <p>Report a deploy from your pipeline, with a query key, to add its commit, a link and the environment, and to place it at the moment it shipped:</p>
         <Code lang="sh">{`
 curl -X POST ${CONSOLE}/v1/deployments \\
-  -H "x-api-key: $ORIEL_QUERY_KEY" -H 'content-type: application/json' \\
+  -H "x-api-key: $OPKLAR_QUERY_KEY" -H 'content-type: application/json' \\
   -d '{"service":"checkout","version":"'$VERSION'","commit_sha":"'$GIT_SHA'",
        "environment":"production","url":"https://github.com/example/shop/commit/'$GIT_SHA'"}'
 `}</Code>
@@ -930,7 +952,7 @@ curl -X POST ${CONSOLE}/v1/deployments \\
 pyroscope.Start(pyroscope.Config{
   ApplicationName: "checkout",
   ServerAddress:   "${INGEST}/pyroscope",
-  AuthToken:       os.Getenv("ORIEL_INGEST_KEY"),
+  AuthToken:       os.Getenv("OPKLAR_INGEST_KEY"),
   Tags:            map[string]string{"env": "production"},
   ProfileTypes: []pyroscope.ProfileType{
     pyroscope.ProfileCPU, pyroscope.ProfileAllocSpace, pyroscope.ProfileInuseSpace,
@@ -947,16 +969,16 @@ pyroscope.Start(pyroscope.Config{
         <Code lang="yaml" file="collector.yaml">{`
 # run with: --feature-gates=service.profilesSupport
 exporters:
-  otlp_http/oriel:        # otlphttp in older Collectors
+  otlp_http/opklar:        # otlphttp in older Collectors
     endpoint: ${INGEST}
     headers:
-      x-api-key: \${env:ORIEL_INGEST_KEY}
+      x-api-key: \${env:OPKLAR_INGEST_KEY}
 
 service:
   pipelines:
     profiles:
       receivers: [otlp]   # or the eBPF profiler's receiver
-      exporters: [otlp_http/oriel]
+      exporters: [otlp_http/opklar]
 `}</Code>
         <p>
           Each sample is filed under its resource’s <code>service.name</code>; a whole-host profiler sets none, so its samples are filed under the process they ran in (<code>process.executable.name</code>). Native frames the profiler could not name read as the library and address, such as <code>libc.so.6+0x2a1f0</code>. Samples linked to a span open from the trace like any other. The version read is development version 1; a client that sends a later one in <code>OTLP-Profiles-Development-Version</code> is refused.
@@ -1046,7 +1068,7 @@ service:
         <H2 id="stores">Stores (every service)</H2>
         <Settings
           rows={[
-            ['CLICKHOUSE_URL', '', 'Required. http(s)://user:password@host:8123/oriel. Use https:// to encrypt.'],
+            ['CLICKHOUSE_URL', '', 'Required. http(s)://user:password@host:8123/opklar. Use https:// to encrypt.'],
             ['REDIS_URL', '', 'Required. redis://:password@host:6379, or rediss:// for TLS.'],
             ['KAFKA_BROKERS', '', 'Required. Comma-separated host:port.'],
             ['KAFKA_TLS', 'false', 'Encrypt connections to the brokers.'],
@@ -1058,9 +1080,9 @@ service:
         <Settings
           rows={[
             ['PORT', '8081', 'Where the console and query API listen.'],
-            ['ORIEL_PUBLIC_URL', '', 'The address people open; links in emails use it, and only it.'],
-            ['ORIEL_INGEST_URL', 'http://localhost:8080', 'Where the console tells apps to send.'],
-            ['ORIEL_GRPC_URL', 'localhost:50051', 'The same, for gRPC.'],
+            ['OPKLAR_PUBLIC_URL', '', 'The address people open; links in emails use it, and only it.'],
+            ['OPKLAR_INGEST_URL', 'http://localhost:8080', 'Where the console tells apps to send.'],
+            ['OPKLAR_GRPC_URL', 'localhost:50051', 'The same, for gRPC.'],
             ['COOKIE_SECURE', 'true', 'Secure session cookies (HTTPS only). false only for plain-HTTP trials.'],
             ['TRUST_PROXY', 'false', 'Which proxies to believe for the client address: true, or addresses and ranges.'],
             ['TRUSTED_ORIGINS', '', 'Other origins allowed to make cookie-authenticated changes.'],
@@ -1069,7 +1091,7 @@ service:
             ['SIGNINS_PER_MINUTE', '20', 'Sign-in attempts a minute from one address.'],
             ['SIGNUPS_PER_HOUR', '10', 'Sign-ups an hour from one address.'],
             ['SMTP_URL', '', 'smtp://user:password@host:587 (STARTTLS) or smtps://…:465. Without it, no email.'],
-            ['ALERT_EMAIL_FROM', `${NAME} alerts <alerts@oriel.localhost>`, 'The sender of every email.'],
+            ['ALERT_EMAIL_FROM', `${NAME} alerts <alerts@opklar.localhost>`, 'The sender of every email.'],
             ['ALERT_EVAL_SECONDS', '60', 'How often alert rules are evaluated.'],
             ['SELF_PROJECT', '', `A project id for ${NAME}’s own telemetry; SELF_PROJECT_ACCESS=all shares it with every account.`],
             ['OIDC_*', '', <>Single sign-on: see <Link href="/docs/security#sso">Security</Link>.</>],
@@ -1185,24 +1207,24 @@ service:
         </p>
         <H2 id="object-storage">Older data in object storage</H2>
         <p>
-          Add a storage policy named <code>oriel_tiered</code>, with a volume named <code>cold</code> on an S3-compatible bucket, to ClickHouse; then choose after how many days data moves there. It is still queried, a little slower.
+          Add a storage policy named <code>opklar_tiered</code>, with a volume named <code>cold</code> on an S3-compatible bucket, to ClickHouse; then choose after how many days data moves there. It is still queried, a little slower.
         </p>
-        <Code lang="html" file="/etc/clickhouse-server/config.d/oriel-storage.xml">{`
+        <Code lang="html" file="/etc/clickhouse-server/config.d/opklar-storage.xml">{`
 <clickhouse>
   <storage_configuration>
     <disks>
       <cold>
         <type>s3</type>
-        <endpoint>https://s3.eu-west-1.amazonaws.com/your-bucket/oriel/</endpoint>
+        <endpoint>https://s3.eu-west-1.amazonaws.com/your-bucket/opklar/</endpoint>
       </cold>
     </disks>
     <policies>
-      <oriel_tiered>
+      <opklar_tiered>
         <volumes>
           <hot><disk>default</disk></hot>
           <cold><disk>cold</disk></cold>
         </volumes>
-      </oriel_tiered>
+      </opklar_tiered>
     </policies>
   </storage_configuration>
 </clickhouse>
@@ -1242,11 +1264,11 @@ curl "${CONSOLE}/v1/services?from=2026-12-21T00:00:00Z" \\
         </p>
         <Code lang="sh">{`
 curl -fsS "${CONSOLE}/v1/configuration/export" \\
-  -H 'x-api-key: <query key>' > oriel.json
+  -H 'x-api-key: <query key>' > opklar.json
 curl -fsS -X POST "${CONSOLE}/v1/configuration/import?dry_run=true" \\
-  -H 'x-api-key: <query key>' -H 'content-type: application/json' --data-binary @oriel.json
+  -H 'x-api-key: <query key>' -H 'content-type: application/json' --data-binary @opklar.json
 curl -fsS -X POST "${CONSOLE}/v1/configuration/import" \\
-  -H 'x-api-key: <query key>' -H 'content-type: application/json' --data-binary @oriel.json
+  -H 'x-api-key: <query key>' -H 'content-type: application/json' --data-binary @opklar.json
 `}</Code>
         <H2 id="setup-history">Setup history</H2>
         <p>

@@ -8,7 +8,7 @@ import { partialSuccess, SignalPublisher, warning } from '../../lib/signals.ts'
 import { EventIngestService } from '../events/service.ts'
 import { exportEvents, type ExportLogsRequest as EventLogsRequest } from './otlp.ts'
 
-const logsTotal = meter.createCounter('oriel.ingest.logs', { description: 'Log records received' })
+const logsTotal = meter.createCounter('opklar.ingest.logs', { description: 'Log records received' })
 
 /** OTLP logs: every record is stored as a log; records with an event name also become product events. */
 @Service(SignalPublisher, EventIngestService, INGEST_CONFIG)

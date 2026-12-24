@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "Oriel",
+    name: "Opklar",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "Oriel", targets: ["Oriel"])],
+    products: [.library(name: "Opklar", targets: ["Opklar"])],
     targets: [
-        .target(name: "Oriel"),
+        .target(name: "Opklar"),
         // Stands in for the app in the example shop: drives traffic through the gateway.
-        .executableTarget(name: "shopper", dependencies: ["Oriel"]),
+        .executableTarget(name: "shopper", dependencies: ["Opklar"]),
     ]
 )

@@ -11,10 +11,10 @@ export type Framework = {
 
 const env = (file: string, prefix: string) => (t: ReplayTarget) => ({
   file,
-  code: `${prefix}ORIEL_URL=${t.console}
-${prefix}ORIEL_INGEST_URL=${t.ingest}
-${prefix}ORIEL_KEY=${t.key}
-${prefix}ORIEL_MASKING=fields`,
+  code: `${prefix}OPKLAR_URL=${t.console}
+${prefix}OPKLAR_INGEST_URL=${t.ingest}
+${prefix}OPKLAR_KEY=${t.key}
+${prefix}OPKLAR_MASKING=fields`,
 })
 
 /** The part every bundled app shares: it works in the browser only, and does nothing when only imported. */
@@ -22,23 +22,23 @@ const LOADER = `type Settings = { url?: string; ingest?: string; key?: string; m
 
 declare global {
   interface Window {
-    oriel?: { replay?: { identify: (userId: string) => void; stop: () => void } }
+    opklar?: { replay?: { identify: (userId: string) => void; stop: () => void } }
   }
 }
 
 let user: string | undefined
 
 /** Loads session replay, once. Without an address and a key it does nothing. */
-export function startOriel({ url, ingest, key, masking }: Settings) {
-  if (!url || !ingest || !key || document.getElementById('oriel-replay')) return
+export function startOpklar({ url, ingest, key, masking }: Settings) {
+  if (!url || !ingest || !key || document.getElementById('opklar-replay')) return
   const script = document.createElement('script')
-  script.id = 'oriel-replay'
-  script.src = \`\${url}/console/oriel-replay.js\`
+  script.id = 'opklar-replay'
+  script.src = \`\${url}/console/opklar-replay.js\`
   script.dataset.key = key
   script.dataset.endpoint = ingest
   if (masking) script.dataset.masking = masking
   script.onload = () => {
-    if (user !== undefined) window.oriel?.replay?.identify(user)
+    if (user !== undefined) window.opklar?.replay?.identify(user)
   }
   document.head.append(script)
 }
@@ -46,20 +46,20 @@ export function startOriel({ url, ingest, key, masking }: Settings) {
 /** Who is signed in, or null for nobody. Call it whenever that changes, even before the script has loaded. */
 export function identifyUser(id: string | null) {
   user = id ?? ''
-  window.oriel?.replay?.identify(user)
+  window.opklar?.replay?.identify(user)
 }`
 
 const REACT = `import { useEffect } from 'react'
-import { identifyUser, startOriel } from './oriel'
+import { identifyUser, startOpklar } from './opklar'
 
 /** \`userId\`: undefined until you know who it is, null when nobody is signed in. */
-export function Oriel({ userId }: { userId?: string | null }) {
+export function Opklar({ userId }: { userId?: string | null }) {
   useEffect(() => {
-    startOriel({
-      url: import.meta.env.VITE_ORIEL_URL,
-      ingest: import.meta.env.VITE_ORIEL_INGEST_URL,
-      key: import.meta.env.VITE_ORIEL_KEY,
-      masking: import.meta.env.VITE_ORIEL_MASKING,
+    startOpklar({
+      url: import.meta.env.VITE_OPKLAR_URL,
+      ingest: import.meta.env.VITE_OPKLAR_INGEST_URL,
+      key: import.meta.env.VITE_OPKLAR_KEY,
+      masking: import.meta.env.VITE_OPKLAR_MASKING,
     })
   }, [])
   useEffect(() => {
@@ -74,11 +74,11 @@ export const FRAMEWORKS: Framework[] = [
   {
     id: 'nextjs',
     label: 'Next.js',
-    note: `Render <Oriel userId={user?.id ?? null} /> once in the root layout, from a client component inside your auth provider. ${BUILD_TIME}`,
+    note: `Render <Opklar userId={user?.id ?? null} /> once in the root layout, from a client component inside your auth provider. ${BUILD_TIME}`,
     files: (t) => [
       env('.env.production', 'NEXT_PUBLIC_')(t),
       {
-        file: 'app/oriel.tsx',
+        file: 'app/opklar.tsx',
         code: `'use client'
 
 import Script from 'next/script'
@@ -86,28 +86,28 @@ import { useEffect, useState } from 'react'
 
 declare global {
   interface Window {
-    oriel?: { replay?: { identify: (userId: string) => void; stop: () => void } }
+    opklar?: { replay?: { identify: (userId: string) => void; stop: () => void } }
   }
 }
 
-const url = process.env.NEXT_PUBLIC_ORIEL_URL
-const ingest = process.env.NEXT_PUBLIC_ORIEL_INGEST_URL
-const key = process.env.NEXT_PUBLIC_ORIEL_KEY
+const url = process.env.NEXT_PUBLIC_OPKLAR_URL
+const ingest = process.env.NEXT_PUBLIC_OPKLAR_INGEST_URL
+const key = process.env.NEXT_PUBLIC_OPKLAR_KEY
 
 /** \`userId\`: undefined until you know who it is, null when nobody is signed in. */
-export function Oriel({ userId }: { userId?: string | null }) {
+export function Opklar({ userId }: { userId?: string | null }) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    if (ready && userId !== undefined) window.oriel?.replay?.identify(userId ?? '')
+    if (ready && userId !== undefined) window.opklar?.replay?.identify(userId ?? '')
   }, [ready, userId])
 
   if (!url || !ingest || !key) return null
   return (
     <Script
-      src={\`\${url}/console/oriel-replay.js\`}
+      src={\`\${url}/console/opklar-replay.js\`}
       data-key={key}
       data-endpoint={ingest}
-      data-masking={process.env.NEXT_PUBLIC_ORIEL_MASKING}
+      data-masking={process.env.NEXT_PUBLIC_OPKLAR_MASKING}
       strategy="afterInteractive"
       onReady={() => setReady(true)}
     />
@@ -119,14 +119,14 @@ export function Oriel({ userId }: { userId?: string | null }) {
   {
     id: 'react',
     label: 'React',
-    note: `For React with Vite. Render <Oriel userId={user?.id ?? null} /> once, near the top of your app and inside your auth provider. ${BUILD_TIME}`,
-    files: (t) => [env('.env.production', 'VITE_')(t), { file: 'src/oriel.ts', code: LOADER }, { file: 'src/OrielReplay.tsx', code: REACT }],
+    note: `For React with Vite. Render <Opklar userId={user?.id ?? null} /> once, near the top of your app and inside your auth provider. ${BUILD_TIME}`,
+    files: (t) => [env('.env.production', 'VITE_')(t), { file: 'src/opklar.ts', code: LOADER }, { file: 'src/OpklarReplay.tsx', code: REACT }],
   },
   {
     id: 'react-router',
     label: 'React Router, Remix',
-    note: `For React Router in framework mode, and Remix on Vite. Render <Oriel userId={user?.id ?? null} /> once in app/root.tsx, beside <Outlet />. It runs in the browser only, so server rendering is not affected. ${BUILD_TIME}`,
-    files: (t) => [env('.env.production', 'VITE_')(t), { file: 'app/oriel.ts', code: LOADER }, { file: 'app/OrielReplay.tsx', code: REACT }],
+    note: `For React Router in framework mode, and Remix on Vite. Render <Opklar userId={user?.id ?? null} /> once in app/root.tsx, beside <Outlet />. It runs in the browser only, so server rendering is not affected. ${BUILD_TIME}`,
+    files: (t) => [env('.env.production', 'VITE_')(t), { file: 'app/opklar.ts', code: LOADER }, { file: 'app/OpklarReplay.tsx', code: REACT }],
   },
   {
     id: 'vue',
@@ -134,18 +134,18 @@ export function Oriel({ userId }: { userId?: string | null }) {
     note: `For Vue 3 with Vite. Put the watch where your app knows who is signed in. ${BUILD_TIME}`,
     files: (t) => [
       env('.env.production', 'VITE_')(t),
-      { file: 'src/oriel.ts', code: LOADER },
+      { file: 'src/opklar.ts', code: LOADER },
       {
         file: 'src/main.ts',
         code: `import { createApp } from 'vue'
 import App from './App.vue'
-import { startOriel } from './oriel'
+import { startOpklar } from './opklar'
 
-startOriel({
-  url: import.meta.env.VITE_ORIEL_URL,
-  ingest: import.meta.env.VITE_ORIEL_INGEST_URL,
-  key: import.meta.env.VITE_ORIEL_KEY,
-  masking: import.meta.env.VITE_ORIEL_MASKING,
+startOpklar({
+  url: import.meta.env.VITE_OPKLAR_URL,
+  ingest: import.meta.env.VITE_OPKLAR_INGEST_URL,
+  key: import.meta.env.VITE_OPKLAR_KEY,
+  masking: import.meta.env.VITE_OPKLAR_MASKING,
 })
 
 createApp(App).mount('#app')`,
@@ -155,7 +155,7 @@ createApp(App).mount('#app')`,
         code: `<script setup lang="ts">
 import { watch } from 'vue'
 import { user } from './auth'
-import { identifyUser } from './oriel'
+import { identifyUser } from './opklar'
 
 watch(() => user.value?.id, (id) => identifyUser(id ?? null), { immediate: true })
 </script>`,
@@ -172,17 +172,17 @@ watch(() => user.value?.id, (id) => identifyUser(id ?? null), { immediate: true 
         file: 'nuxt.config.ts',
         code: `export default defineNuxtConfig({
   runtimeConfig: {
-    // Filled from NUXT_PUBLIC_ORIEL_URL and the rest.
-    public: { orielUrl: '', orielIngestUrl: '', orielKey: '', orielMasking: '' },
+    // Filled from NUXT_PUBLIC_OPKLAR_URL and the rest.
+    public: { opklarUrl: '', opklarIngestUrl: '', opklarKey: '', opklarMasking: '' },
   },
 })`,
       },
-      { file: 'app/utils/oriel.ts', code: LOADER },
+      { file: 'app/utils/opklar.ts', code: LOADER },
       {
-        file: 'app/plugins/oriel.client.ts',
+        file: 'app/plugins/opklar.client.ts',
         code: `export default defineNuxtPlugin(() => {
-  const { orielUrl, orielIngestUrl, orielKey, orielMasking } = useRuntimeConfig().public
-  startOriel({ url: orielUrl, ingest: orielIngestUrl, key: orielKey, masking: orielMasking })
+  const { opklarUrl, opklarIngestUrl, opklarKey, opklarMasking } = useRuntimeConfig().public
+  startOpklar({ url: opklarUrl, ingest: opklarIngestUrl, key: opklarKey, masking: opklarMasking })
 
   // Your own composable for who is signed in.
   const user = useUser()
@@ -199,7 +199,7 @@ watch(() => user.value?.id, (id) => identifyUser(id ?? null), { immediate: true 
       {
         file: 'src/environments/environment.ts',
         code: `export const environment = {
-  oriel: {
+  opklar: {
     url: '${t.console}',
     ingest: '${t.ingest}',
     key: '${t.key}',
@@ -207,20 +207,20 @@ watch(() => user.value?.id, (id) => identifyUser(id ?? null), { immediate: true 
   },
 }`,
       },
-      { file: 'src/app/oriel.ts', code: LOADER },
+      { file: 'src/app/opklar.ts', code: LOADER },
       {
         file: 'src/app/app.config.ts',
         code: `import { type ApplicationConfig, effect, inject, provideAppInitializer } from '@angular/core'
 import { environment } from '../environments/environment'
 import { Auth } from './auth'
-import { identifyUser, startOriel } from './oriel'
+import { identifyUser, startOpklar } from './opklar'
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideAppInitializer(() => {
       // Your own service, with who is signed in as a signal.
       const auth = inject(Auth)
-      startOriel(environment.oriel)
+      startOpklar(environment.opklar)
       effect(() => identifyUser(auth.user()?.id ?? null))
     }),
   ],
@@ -234,22 +234,22 @@ export const appConfig: ApplicationConfig = {
     note: `For SvelteKit with Svelte 5. Without SvelteKit, put the same script in App.svelte. ${BUILD_TIME}`,
     files: (t) => [
       env('.env.production', 'VITE_')(t),
-      { file: 'src/lib/oriel.ts', code: LOADER },
+      { file: 'src/lib/opklar.ts', code: LOADER },
       {
         file: 'src/routes/+layout.svelte',
         code: `<script lang="ts">
   import { onMount } from 'svelte'
-  import { identifyUser, startOriel } from '../lib/oriel'
+  import { identifyUser, startOpklar } from '../lib/opklar'
 
   // user: from your own +layout.server.ts.
   let { data, children } = $props()
 
   onMount(() =>
-    startOriel({
-      url: import.meta.env.VITE_ORIEL_URL,
-      ingest: import.meta.env.VITE_ORIEL_INGEST_URL,
-      key: import.meta.env.VITE_ORIEL_KEY,
-      masking: import.meta.env.VITE_ORIEL_MASKING,
+    startOpklar({
+      url: import.meta.env.VITE_OPKLAR_URL,
+      ingest: import.meta.env.VITE_OPKLAR_INGEST_URL,
+      key: import.meta.env.VITE_OPKLAR_KEY,
+      masking: import.meta.env.VITE_OPKLAR_MASKING,
     }),
   )
   $effect(() => identifyUser(data.user?.id ?? null))
@@ -265,18 +265,18 @@ export const appConfig: ApplicationConfig = {
     note: `For Solid 1 with Vite. In Solid 2, render comes from @solidjs/web, and the effect is createEffect(() => user()?.id ?? null, (id) => { identifyUser(id) }). ${BUILD_TIME}`,
     files: (t) => [
       env('.env.production', 'VITE_')(t),
-      { file: 'src/oriel.ts', code: LOADER },
+      { file: 'src/opklar.ts', code: LOADER },
       {
         file: 'src/index.tsx',
         code: `import { render } from 'solid-js/web'
 import App from './App'
-import { startOriel } from './oriel'
+import { startOpklar } from './opklar'
 
-startOriel({
-  url: import.meta.env.VITE_ORIEL_URL,
-  ingest: import.meta.env.VITE_ORIEL_INGEST_URL,
-  key: import.meta.env.VITE_ORIEL_KEY,
-  masking: import.meta.env.VITE_ORIEL_MASKING,
+startOpklar({
+  url: import.meta.env.VITE_OPKLAR_URL,
+  ingest: import.meta.env.VITE_OPKLAR_INGEST_URL,
+  key: import.meta.env.VITE_OPKLAR_KEY,
+  masking: import.meta.env.VITE_OPKLAR_MASKING,
 })
 
 render(() => <App />, document.getElementById('root')!)`,
@@ -285,7 +285,7 @@ render(() => <App />, document.getElementById('root')!)`,
         file: 'src/App.tsx',
         code: `import { createEffect } from 'solid-js'
 import { user } from './auth'
-import { identifyUser } from './oriel'
+import { identifyUser } from './opklar'
 
 export default function App() {
   createEffect(() => identifyUser(user()?.id ?? null))
@@ -297,20 +297,20 @@ export default function App() {
   {
     id: 'astro',
     label: 'Astro',
-    note: `Render <Oriel userId={…} /> in the <head> of your layout. is:inline keeps the tag as it is, which the script needs to read its settings. ${BUILD_TIME}`,
+    note: `Render <Opklar userId={…} /> in the <head> of your layout. is:inline keeps the tag as it is, which the script needs to read its settings. ${BUILD_TIME}`,
     files: (t) => [
       env('.env', 'PUBLIC_')(t),
       {
-        file: 'src/components/Oriel.astro',
+        file: 'src/components/Opklar.astro',
         code: `---
-const { PUBLIC_ORIEL_URL: url, PUBLIC_ORIEL_INGEST_URL: ingest, PUBLIC_ORIEL_KEY: key, PUBLIC_ORIEL_MASKING: masking } = import.meta.env
+const { PUBLIC_OPKLAR_URL: url, PUBLIC_OPKLAR_INGEST_URL: ingest, PUBLIC_OPKLAR_KEY: key, PUBLIC_OPKLAR_MASKING: masking } = import.meta.env
 const { userId = null } = Astro.props
 ---
 {url && ingest && key && (
   <>
-    <script is:inline src={\`\${url}/console/oriel-replay.js\`} data-key={key} data-endpoint={ingest} data-masking={masking} defer></script>
+    <script is:inline src={\`\${url}/console/opklar-replay.js\`} data-key={key} data-endpoint={ingest} data-masking={masking} defer></script>
     <script is:inline define:vars={{ userId }}>
-      addEventListener('DOMContentLoaded', () => window.oriel?.replay?.identify(userId ?? ''))
+      addEventListener('DOMContentLoaded', () => window.opklar?.replay?.identify(userId ?? ''))
     </script>
   </>
 )}`,
@@ -324,14 +324,14 @@ const { userId = null } = Astro.props
     files: (t) => [
       {
         file: 'layout.html',
-        code: `<script src="${t.console}/console/oriel-replay.js"
+        code: `<script src="${t.console}/console/opklar-replay.js"
         data-key="${t.key}"
         data-endpoint="${t.ingest}"
         data-masking="fields" defer></script>
-<meta name="oriel-user" content="">
+<meta name="opklar-user" content="">
 <script>
   addEventListener('DOMContentLoaded', () => {
-    window.oriel?.replay?.identify(document.querySelector('meta[name=oriel-user]').content)
+    window.opklar?.replay?.identify(document.querySelector('meta[name=opklar-user]').content)
   })
 </script>`,
       },

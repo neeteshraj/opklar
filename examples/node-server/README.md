@@ -9,7 +9,7 @@ What it sends:
 | Traces | A server span per request, named by route (`POST /api/checkout`), and a client span for each call to the catalog and orders, which continue the trace |
 | Logs | Warnings for slow reports, errors when a service behind it fails; each carries its trace id |
 | Metrics | `http.server.request.duration` and `http.client.request.duration` from the instrumentation, plus `gateway.checkouts` |
-| Events | `product_viewed` and `checkout_started`, through the small event client in `oriel.ts` |
+| Events | `product_viewed` and `checkout_started`, through the small event client in `opklar.ts` |
 
 ## In your own service
 

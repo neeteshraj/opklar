@@ -139,7 +139,7 @@ export function keyFrom(headers: Record<string, string | string[] | undefined>) 
   const [scheme, value = ''] = auth.split(' ')
   if (/^bearer$/i.test(scheme ?? '')) return value
   if (/^(apikey|basic)$/i.test(scheme ?? '')) {
-    if (value.startsWith('oriel_')) return value
+    if (/^(opklar|oriel)_/.test(value)) return value
     // Elasticsearch clients send base64("id:key"); basic auth base64("user:password"). The key is the second part.
     const decoded = Buffer.from(value, 'base64').toString()
     const colon = decoded.indexOf(':')

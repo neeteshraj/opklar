@@ -1,24 +1,24 @@
 # The example shop: five services in five languages, traced with OpenTelemetry, sending to an Opklar
 # started with `make up` from the repository root.
 #
-#   ORIEL_API_KEY=<an ingest key from Settings> docker compose -f examples/docker-compose.yml up -d --build
+#   OPKLAR_API_KEY=<an ingest key from Settings> docker compose -f examples/docker-compose.yml up -d --build
 #
 #   shopper (Swift) -> gateway (Node) -> catalog (Python) -> Redis
 #                                     -> orders (.NET) -> catalog (Python)
 #                                                      -> payments (Java)
 #
 # Every service reads the same standard OpenTelemetry variables; nothing in them is specific to Opklar.
-name: oriel-examples
+name: opklar-examples
 
 x-telemetry: &telemetry
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTLP_URL:-http://ingestion-api:8080}
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=${ORIEL_API_KEY:?set ORIEL_API_KEY to an ingest key from Settings}
+  OTEL_EXPORTER_OTLP_HEADERS: x-api-key=${OPKLAR_API_KEY:?set OPKLAR_API_KEY to an ingest key from Settings}
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENVIRONMENT:-examples},service.namespace=shop
   OTEL_METRIC_EXPORT_INTERVAL: "10000"
   # The product event clients: same server and key.
-  ORIEL_URL: ${OTLP_URL:-http://ingestion-api:8080}
-  ORIEL_API_KEY: ${ORIEL_API_KEY}
+  OPKLAR_URL: ${OTLP_URL:-http://ingestion-api:8080}
+  OPKLAR_API_KEY: ${OPKLAR_API_KEY}
 
 services:
   gateway:
@@ -67,8 +67,8 @@ services:
   shopper:
     build: swift-ios
     environment:
-      ORIEL_URL: ${OTLP_URL:-http://ingestion-api:8080}
-      ORIEL_API_KEY: ${ORIEL_API_KEY}
+      OPKLAR_URL: ${OTLP_URL:-http://ingestion-api:8080}
+      OPKLAR_API_KEY: ${OPKLAR_API_KEY}
       GATEWAY_URL: http://gateway:3000
       RATE: ${RATE:-3}
     depends_on: [gateway, catalog, orders, payments]
@@ -77,5 +77,5 @@ services:
 # Opklar's own network, so the services reach ingestion-api by name.
 networks:
   default:
-    name: oriel_default
+    name: opklar_default
     external: true

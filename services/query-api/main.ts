@@ -5,6 +5,7 @@ import { createClient } from '@clickhouse/client'
 import { Redis } from 'ioredis'
 import { createAuthenticator } from '../shared/auth.ts'
 import { fromRoot } from '../shared/paths.ts'
+import { installedAs, setting } from '../shared/names.ts'
 import { ROW_JSON } from '../shared/tokens.ts'
 import { createApp } from './app.ts'
 
@@ -25,13 +26,13 @@ const app = await createApp({
     alertEvalSeconds: Number(process.env.ALERT_EVAL_SECONDS ?? 60),
     secretsKey: secretsKey(process.env.SECRETS_KEY),
     browserUrl: process.env.BROWSER_URL || null,
-    notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: process.env.ORIEL_PUBLIC_URL },
+    notifier: { smtpUrl: process.env.SMTP_URL, emailFrom: process.env.ALERT_EMAIL_FROM, publicUrl: setting('OPKLAR_PUBLIC_URL'), source: installedAs(env('CLICKHOUSE_URL')) },
     auth: {
       signup: (['open', 'first', 'closed'] as const).find((m) => m === process.env.SIGNUP) ?? 'first',
       // Secure unless explicitly turned off for plain-HTTP local development.
       secureCookies: process.env.COOKIE_SECURE !== 'false',
-      ingestUrl: process.env.ORIEL_INGEST_URL ?? 'http://localhost:8080',
-      grpcUrl: process.env.ORIEL_GRPC_URL ?? 'localhost:50051',
+      ingestUrl: setting('OPKLAR_INGEST_URL') ?? 'http://localhost:8080',
+      grpcUrl: setting('OPKLAR_GRPC_URL') ?? 'localhost:50051',
       trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
       selfProject: process.env.SELF_PROJECT ? { id: process.env.SELF_PROJECT, access: process.env.SELF_PROJECT_ACCESS === 'all' ? 'all' : 'first' } : undefined,
       sso: process.env.SAML_ENTRY_POINT

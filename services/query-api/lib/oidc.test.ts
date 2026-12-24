@@ -17,13 +17,13 @@ function token(claims: object, o: { alg?: string; key?: KeyObject } = {}) {
   const sig = alg === 'ES256' ? sign('sha256', Buffer.from(data), { key: o.key ?? ec.privateKey, dsaEncoding: 'ieee-p1363' }) : sign('sha256', Buffer.from(data), o.key ?? rsa.privateKey)
   return `${data}.${sig.toString('base64url')}`
 }
-const good = { iss: ISS, sub: 'u1', aud: 'oriel', exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: 'n1', email: 'a@b.co', email_verified: true }
-const opts = (key: KeyObject = rsa.publicKey) => ({ issuer: ISS, clientId: 'oriel', nonce: 'n1', key: async () => key, now: NOW })
+const good = { iss: ISS, sub: 'u1', aud: 'opklar', exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: 'n1', email: 'a@b.co', email_verified: true }
+const opts = (key: KeyObject = rsa.publicKey) => ({ issuer: ISS, clientId: 'opklar', nonce: 'n1', key: async () => key, now: NOW })
 
 test('a well-formed token from the provider is accepted', async () => {
   assert.equal((await verifyIdToken(token(good), opts())).email, 'a@b.co')
   assert.equal((await verifyIdToken(token(good, { alg: 'ES256' }), opts(ec.publicKey))).sub, 'u1')
-  assert.equal((await verifyIdToken(token({ ...good, aud: ['x', 'oriel'] }), opts())).sub, 'u1')
+  assert.equal((await verifyIdToken(token({ ...good, aud: ['x', 'opklar'] }), opts())).sub, 'u1')
 })
 
 test('anything else is refused', async () => {

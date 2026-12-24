@@ -7,8 +7,8 @@ export const accepted = new Counter('events_accepted')
 export const ackLatency = new Trend('ack_latency', true)
 const KEY = __ENV.API_KEY || 'load-ingest-key'
 // The Makefile passes the host ports from .env, for a stack moved off the defaults.
-const INGEST = `http://localhost:${__ENV.ORIEL_INGEST_PORT || 8080}`
-const GRPC = `localhost:${__ENV.ORIEL_GRPC_PORT || 50051}`
+const INGEST = `http://localhost:${__ENV.OPKLAR_INGEST_PORT || 8080}`
+const GRPC = `localhost:${__ENV.OPKLAR_GRPC_PORT || 50051}`
 const PAGES = ['/', '/products', '/cart', '/checkout']
 
 export function makeBatch(eventName, prefix = 'load') {
@@ -37,7 +37,7 @@ export function sendRest(batch) {
 }
 
 const client = new grpc.Client()
-client.load(['../contracts'], 'oriel.proto')
+client.load(['../contracts'], 'opklar.proto')
 let connected = false
 export function sendGrpc(batch) {
   if (!connected) {
@@ -45,7 +45,7 @@ export function sendGrpc(batch) {
     connected = true
   }
   const start = Date.now()
-  const res = client.invoke('oriel.v1.Oriel/IngestBatch', batch, { metadata: { 'x-api-key': KEY } })
+  const res = client.invoke('opklar.v1.Opklar/IngestBatch', batch, { metadata: { 'x-api-key': KEY } })
   ackLatency.add(Date.now() - start)
   return { status: res.status === grpc.StatusOK ? 202 : res.status, body: res.message }
 }

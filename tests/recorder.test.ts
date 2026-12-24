@@ -12,28 +12,30 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
 
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => p && existsSync(p))
+/** What a page marks as private, by our classes and by the ones from when Opklar was called Oriel: none of these words may leave it. */
+const PRIVATE = ['opklar', 'oriel'].map((name) => `<div class="${name}-block"><p>secret sealed</p><button id="${name}-sealed">secret button</button></div><p class="${name}-mask">secret line <b>secret child</b> <a id="${name}-masked" href="#">secret link</a></p>`).join('')
 type Chunk = { session_id: string; chunk: number; user_id: string; anonymous_id: string; clicks: number; requests: { url: string }[]; events: { type: number; data: any }[]; errors: { message: string; type: string; stack: string; page: string }[]; service: string; release: string }
 
 test('a recording is about one person: signing out, or someone else signing in, begins another', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const chunks: Chunk[] = []
   const vitals: { user_id?: string; anonymous_id: string }[] = []
-  const script = readFileSync(new URL('../console/dist/oriel-replay.js', import.meta.url))
+  const script = readFileSync(new URL('../console/dist/opklar-replay.js', import.meta.url))
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = []
     for await (const p of req) parts.push(p as Buffer)
     const body = Buffer.concat(parts)
-    if (req.url === '/oriel-replay.js') return res.setHeader('content-type', 'text/javascript').end(script)
+    if (req.url === '/opklar-replay.js') return res.setHeader('content-type', 'text/javascript').end(script)
     if (req.url?.startsWith('/app.js')) return res.setHeader('content-type', 'text/javascript').end(`function pay() { throw new RangeError('card of ann') }\ndocument.querySelector('#pay').onclick = () => pay()`)
     if (req.url === '/v1/replay') chunks.push(JSON.parse(gunzipSync(body).toString()))
     if (req.url === '/v1/events/batch') vitals.push(...JSON.parse(body.toString()).events)
     if (req.url === '/slow') await sleep(1500)
     if (req.url !== '/') return res.end('{}')
     const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    res.setHeader('content-type', 'text/html').end(`<!doctype html><title>Shop</title><h1 id="who">nobody</h1><button id="b">Go</button><button id="pay">Pay</button><script src="/app.js?v=1"></script><script src="/oriel-replay.js" data-key="k" data-endpoint="${at}" data-release="1.2"></script>`)
+    res.setHeader('content-type', 'text/html').end(`<!doctype html><title>Shop</title><h1 id="who">nobody</h1><button id="b">Go</button><button id="pay">Pay</button>${PRIVATE}<script src="/app.js?v=1"></script><script src="/opklar-replay.js" data-key="k" data-endpoint="${at}" data-release="1.2"></script>`)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
-  const profile = mkdtempSync(join(tmpdir(), 'oriel-recorder-'))
+  const profile = mkdtempSync(join(tmpdir(), 'opklar-recorder-'))
   const port = 9950 + Math.floor(Math.random() * 40)
   const chrome = spawn(CHROME!, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
   try {
@@ -64,12 +66,12 @@ test('a recording is about one person: signing out, or someone else signing in, 
     await send('Runtime.enable')
     const load = async () => {
       await send('Page.navigate', { url })
-      await until(() => evaluate(`document.readyState === 'complete' && !!window.oriel?.replay`), 'the page')
+      await until(() => evaluate(`document.readyState === 'complete' && !!window.opklar?.replay`), 'the page')
       await sleep(150)
     }
     // The page shows who is signed in, then says so to the recorder: as an app does.
-    const become = (name: string) => evaluate(`document.querySelector('#who').textContent = ${JSON.stringify(name || 'signed out')}; oriel.replay.identify(${JSON.stringify(name)}); oriel.replay.sessionId`)
-    const session = () => evaluate('oriel.replay.sessionId') as Promise<string>
+    const become = (name: string) => evaluate(`document.querySelector('#who').textContent = ${JSON.stringify(name || 'signed out')}; opklar.replay.identify(${JSON.stringify(name)}); opklar.replay.sessionId`)
+    const session = () => evaluate('opklar.replay.sessionId') as Promise<string>
 
     const of = (s: string) => chunks.filter((c) => c.session_id === s).sort((a, b) => a.chunk - b.chunk)
     const text = (s: string) => JSON.stringify(of(s).map((c) => c.events))
@@ -77,6 +79,8 @@ test('a recording is about one person: signing out, or someone else signing in, 
     await load()
     const first = await session()
     await evaluate(`document.querySelector('#b').click()`)
+    assert.equal(await evaluate('window.oriel === window.opklar'), true, 'pages that call it by its former name reach it')
+    for (const name of ['opklar', 'oriel']) await evaluate(`document.querySelector('#${name}-sealed').click(); document.querySelector('#${name}-masked').click(); document.querySelector('.${name}-mask b').textContent = 'secret change'`)
     assert.equal(await become('ann'), first, 'signing in keeps the session')
     assert.equal(await become('ann'), first, 'the same person again changes nothing')
     await evaluate(`document.querySelector('#pay').dispatchEvent(new Event('click'))`)
@@ -102,7 +106,7 @@ test('a recording is about one person: signing out, or someone else signing in, 
     // Asleep with something still to send, as a closed laptop is: that belongs to the recording before the sleep.
     await evaluate(`document.querySelector('#who').textContent = 'before the sleep'; new Promise((r) => setTimeout(r, 50)).then(() => { const now = Date.now.bind(Date); Date.now = () => now() + 31 * 60_000 })`)
     await until(() => text(later).includes('before the sleep'), 'what waited through the sleep')
-    await evaluate(`oriel.replay.stop(); oriel.replay.identify('')`)
+    await evaluate(`opklar.replay.stop(); opklar.replay.identify('')`)
     await sleep(300)
 
     const users = (s: string) => [...new Set(of(s).map((c) => c.user_id))]
@@ -117,12 +121,13 @@ test('a recording is about one person: signing out, or someone else signing in, 
       const types = events.map((e) => e.type)
       assert.ok(types.includes(2), 'a full picture of the page')
       assert.ok(!types.includes(3) || types.indexOf(2) < types.indexOf(3), 'before any change to it')
-      assert.ok(events.some((e) => e.type === 5 && e.data.tag === 'oriel.privacy'), 'what was hidden')
+      assert.ok(events.some((e) => e.type === 5 && e.data.tag === 'opklar.privacy'), 'what was hidden')
       assert.equal(new Set(of(s).map((c) => c.anonymous_id)).size, 1)
     }
     assert.equal(new Set([first, out, cy, dee].map((s) => of(s)[0]!.anonymous_id)).size, 4, 'an anonymous id is one person’s')
     assert.ok(!text(cy).includes('private to dee'))
-    assert.equal(of(first).reduce((n, c) => n + c.clicks, 0), 3, 'clicks still waiting to be sent go with the person who made them')
+    assert.ok(text(first).includes('nobody') && !JSON.stringify(chunks).includes('secret'), 'what the page marks as private stays in it')
+    assert.equal(of(first).reduce((n, c) => n + c.clicks, 0), 7, 'clicks still waiting to be sent go with the person who made them')
     await sleep(1500)
     assert.ok(!chunks.some((c) => c.session_id !== first && c.requests.some((r) => r.url.includes('/slow'))), "ann's request, answered after she left, is not anyone else's")
     // A value is about whoever the page was about when it settled.

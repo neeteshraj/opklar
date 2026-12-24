@@ -11,8 +11,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")" || exit 1
-PROJECT=${COMPOSE_PROJECT_NAME:-oriel}
-RAW=${ORIEL_RAW_URL:-https://raw.githubusercontent.com/neeteshraj/oriel/main/deploy}
+RAW=${OPKLAR_RAW_URL:-${ORIEL_RAW_URL:-https://raw.githubusercontent.com/neeteshraj/opklar/main/deploy}}
 YES=0
 [[ ${1:-} == --yes || ${1:-} == -y ]] && YES=1
 
@@ -42,8 +41,8 @@ fi
 step "Getting the files"
 # In a folder of another project this would start its containers and write into its settings.
 for f in docker-compose.yml .env; do
-  if [[ -f $f ]] && ! grep -q ORIEL_ "$f"; then
-    fail "The $f in $PWD belongs to something else. Give Opklar a folder of its own: mkdir oriel && mv install.sh oriel/ && cd oriel && ./install.sh"
+  if [[ -f $f ]] && ! grep -qE 'OPKLAR_|ORIEL_' "$f"; then
+    fail "The $f in $PWD belongs to something else. Give Opklar a folder of its own: mkdir opklar && mv install.sh opklar/ && cd opklar && ./install.sh"
   fi
 done
 for f in docker-compose.yml .env.example; do
@@ -54,6 +53,11 @@ done
 
 # ---------------------------------------------------------------- .env
 [[ -f .env ]] || { cp .env.example .env && chmod 600 .env && ok "created .env from .env.example"; }
+# An installation from when Opklar was called Oriel keeps its names: settings, containers, volumes and database. The
+# compose file tells one by this key too.
+P=OPKLAR NAME=opklar
+grep -q '^ORIEL_SELF_KEY=' .env && P=ORIEL NAME=oriel
+PROJECT=${COMPOSE_PROJECT_NAME:-$NAME}
 get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2-; }
 set_env() {
   local tmp; tmp=$(mktemp)
@@ -62,7 +66,7 @@ set_env() {
 }
 
 step "Secrets"
-for key in CLICKHOUSE_PASSWORD REDIS_PASSWORD ORIEL_SELF_KEY; do
+for key in CLICKHOUSE_PASSWORD REDIS_PASSWORD ${P}_SELF_KEY; do
   if [[ -n $(get "$key") ]]; then ok "$key is set"; continue; fi
   # Hex only: these go inside connection URLs, where other characters need escaping.
   set_env "$key" "$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -119,21 +123,21 @@ choose() {
 }
 
 step "Ports"
-choose ORIEL_PORT "console and query API" 8081
-choose ORIEL_INGEST_PORT "OTLP over HTTP" 8080
-choose ORIEL_GRPC_PORT "OTLP over gRPC" 50051
-PORT=$(get ORIEL_PORT) INGEST=$(get ORIEL_INGEST_PORT) GRPC=$(get ORIEL_GRPC_PORT)
+choose ${P}_PORT "console and query API" 8081
+choose ${P}_INGEST_PORT "OTLP over HTTP" 8080
+choose ${P}_GRPC_PORT "OTLP over gRPC" 50051
+PORT=$(get ${P}_PORT) INGEST=$(get ${P}_INGEST_PORT) GRPC=$(get ${P}_GRPC_PORT)
 
 # The addresses Opklar shows people follow the ports, unless they were set to a real host name.
 step "Addresses"
 host_of() { sed -E 's#^[a-z]+://##; s#[:/].*$##' <<<"$1"; }
-public=$(get ORIEL_PUBLIC_URL)
+public=$(get ${P}_PUBLIC_URL)
 if [[ -z $public || $(host_of "$public") =~ ^(localhost|127\.0\.0\.1)$ ]]; then
-  set_env ORIEL_PUBLIC_URL "http://localhost:$PORT"
-  set_env ORIEL_INGEST_URL "http://localhost:$INGEST"
-  set_env ORIEL_GRPC_URL "localhost:$GRPC"
+  set_env ${P}_PUBLIC_URL "http://localhost:$PORT"
+  set_env ${P}_INGEST_URL "http://localhost:$INGEST"
+  set_env ${P}_GRPC_URL "localhost:$GRPC"
   # Plain HTTP on localhost: a Secure cookie would never come back, so sign-in would fail.
-  [[ $(get COOKIE_SECURE) == false ]] || { set_env COOKIE_SECURE false; warn "COOKIE_SECURE set to false for plain HTTP on localhost. Behind HTTPS, set ORIEL_PUBLIC_URL to the https address and COOKIE_SECURE=true."; }
+  [[ $(get COOKIE_SECURE) == false ]] || { set_env COOKIE_SECURE false; warn "COOKIE_SECURE set to false for plain HTTP on localhost. Behind HTTPS, set ${P}_PUBLIC_URL to the https address and COOKIE_SECURE=true."; }
   ok "console at http://localhost:$PORT"
 else
   ok "console at $public (from .env; your proxy forwards to port $PORT)"
@@ -141,8 +145,8 @@ fi
 
 # ---------------------------------------------------------------- start
 step "Starting Opklar"
-docker compose -p "$PROJECT" config -q 2>/tmp/oriel-config.$$ || { cat /tmp/oriel-config.$$ >&2; rm -f /tmp/oriel-config.$$; fail "docker-compose.yml or .env is not valid (above)."; }
-rm -f /tmp/oriel-config.$$
+docker compose -p "$PROJECT" config -q 2>/tmp/opklar-config.$$ || { cat /tmp/opklar-config.$$ >&2; rm -f /tmp/opklar-config.$$; fail "docker-compose.yml or .env is not valid (above)."; }
+rm -f /tmp/opklar-config.$$
 printf '  %spulling images (the first time takes a few minutes)%s\n' "$D" "$N"
 docker compose -p "$PROJECT" pull --quiet --policy missing || fail "Could not pull the images. If the Opklar image is private, run: docker login ghcr.io"
 ok "images ready"
@@ -162,16 +166,16 @@ docker compose -p "$PROJECT" ps --format '  {{.Service}}: {{.Status}}'
 curl -fsS "http://localhost:$PORT/healthz" >/dev/null 2>&1 && ok "console answers on port $PORT" || warn "the console did not answer on http://localhost:$PORT/healthz yet"
 curl -fsS "http://localhost:$INGEST/healthz" >/dev/null 2>&1 && ok "ingestion answers on port $INGEST" || warn "ingestion did not answer on http://localhost:$INGEST/healthz yet"
 
-public=$(get ORIEL_PUBLIC_URL)
-printf '\n%s%sOriel is running.%s\n' "$B" "$G" "$N"
+public=$(get ${P}_PUBLIC_URL)
+printf '\n%s%sOpklar is running.%s\n' "$B" "$G" "$N"
 cat <<EOF
 
   Console       $public/console   (sign up: the first account owns this server)
-  OTLP/HTTP     $(get ORIEL_INGEST_URL)
-  OTLP/gRPC     $(get ORIEL_GRPC_URL)
+  OTLP/HTTP     $(get ${P}_INGEST_URL)
+  OTLP/gRPC     $(get ${P}_GRPC_URL)
 
   Send telemetry with your project's ingest key in the x-api-key header (Settings shows it).
   Stop:     docker compose -p $PROJECT down          (data is kept)
-  Upgrade:  set ORIEL_VERSION in .env, run ./install.sh again
+  Upgrade:  set ${P}_VERSION in .env, run ./install.sh again
   Logs:     docker compose -p $PROJECT logs -f query-api
 EOF

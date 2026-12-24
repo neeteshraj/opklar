@@ -71,7 +71,7 @@ export function useApplyPreferences() {
   }, [p.motion])
   // Live from the start of a browser session, unless live was already switched on or off in this one.
   useEffect(() => {
-    if (p.live && sessionStorage.getItem('oriel.live') === null) setLive(p.live)
+    if (p.live && sessionStorage.getItem('opklar.live') === null) setLive(p.live)
   }, [p.live])
 }
 

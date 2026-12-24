@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -f docker/Dockerfile -t oriel .
+      - run: docker build -f docker/Dockerfile -t opklar .
       # Pinned by commit: this action's tags were hijacked in 2026 (GHSA-69fq-xp46-6x23).
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with: { image-ref: oriel, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+        with: { image-ref: opklar, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }

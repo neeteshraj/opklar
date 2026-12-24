@@ -19,7 +19,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
     items: [
       ['Is there a hosted or managed version?', `No. It is only software you run yourself. The project does not operate servers that hold anyone’s telemetry, does not sell hosting, and has no plans to. If someone offers “${NAME} as a service”, they are not the project.`],
       ['Where does my data live?', 'On your servers. Telemetry is queued in Redpanda (or your Kafka), stored in your ClickHouse, and Redis holds accounts, projects, members, API keys and sessions. Nothing leaves your network unless you send it somewhere, such as an alert to Slack.'],
-      ['Can I run it on Kubernetes?', <>Yes. The Helm chart in <code>charts/oriel</code> runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. Each pod first runs an idempotent setup step, so there is no install order to manage.</>],
+      ['Can I run it on Kubernetes?', <>Yes. The Helm chart in <code>charts/opklar</code> runs the three services against the Kafka (or Redpanda), ClickHouse and Redis you already operate. Each pod first runs an idempotent setup step, so there is no install order to manage.</>],
     ],
   },
   {
@@ -48,7 +48,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
     items: [
       ['What do I need?', 'For one machine, Docker with about 6 GB of memory. The installer brings ClickHouse, Redpanda and Redis, checks the ports it needs, and prints the console’s address when everything is healthy.'],
       ['How much disk will it use?', 'Less than you might expect, because ClickHouse compresses telemetry well. On a real system we measured about 60 bytes on disk for a log line, 80 for a span and 9 for a metric point. Ten million log lines and ten million spans a day, kept for the default 15 days, come to about 21\u00a0GB. The Usage page shows how much you send each day.'],
-      ['How do I upgrade?', <>Run the installer again: it keeps your settings and data. Or pin <code>ORIEL_VERSION</code> to a release, change it, and run <code>docker compose up -d</code>. The schema migrates on start.</>],
+      ['How do I upgrade?', <>Run the installer again: it keeps your settings and data. Or pin <code>OPKLAR_VERSION</code> to a release, change it, and run <code>docker compose up -d</code>. The schema migrates on start.</>],
       ['How do I back it up?', 'Back up both stores. ClickHouse holds the telemetry and your dashboards, alerts, SLOs and pipelines: use its own backup tools. Redis holds accounts, projects, members and API keys: keep its persistence on and copy its snapshots. Losing Redis means signing everyone up again and issuing new keys.'],
       ['Who can see and change what?', 'Everyone in a project reads everything in it. Roles decide who may change things: viewers change nothing, editors work with dashboards, alerts, SLOs and service settings, admins manage keys, members and roles. You can define your own roles.'],
       ['Does it watch itself?', `Yes. Its own services send their traces and metrics to a project called “${NAME} (this server)”, including retried inserts and dead letters, which you can alert on.`],
@@ -75,7 +75,7 @@ const GROUPS: { id: string; title: string; items: [string, React.ReactNode][] }[
       ['How do I report a security problem?', 'Privately, through the repository’s private vulnerability reporting, not in a public issue. Give the maintainers time to fix it before you disclose it.'],
       ['Can I contribute?', 'Please do. Contributions are accepted under the same MIT licence. Open an issue first for anything large, so the work fits where the project is going.'],
       ['What does the name mean?', `${NAME} comes from the Danish “opklare”: to clear something up, the way a detective clears up a case. Say it OP-klar. The logo is ∵, the sign for “because”, made of a window’s three lights.`],
-      ['Why do the commands say “oriel”?', 'That was the project’s first name. Commands, settings and file names still use it, so nothing that runs today breaks.'],
+      ['What was Oriel?', <>The name of {NAME} in versions 0.3 to 0.6.0. What was set up under it goes on working: its data, settings, keys and script addresses. <Link href="/docs/install#oriel">What to leave as it is</Link> when you upgrade.</>],
     ],
   },
 ]

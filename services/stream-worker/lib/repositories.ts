@@ -7,7 +7,7 @@ import { DB, PRODUCER } from '../../shared/tokens.ts'
 import { type Pipeline, pipelineSchema } from '../../shared/log-pipeline.ts'
 import type { DeadLetterRow, Outgoing } from './processor.ts'
 
-const insertDuration = metrics.getMeter('oriel').createHistogram('oriel.worker.clickhouse_insert.duration', {
+const insertDuration = metrics.getMeter('opklar').createHistogram('opklar.worker.clickhouse_insert.duration', {
   unit: 's',
   advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30] },
 })

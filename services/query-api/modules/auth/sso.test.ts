@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
+import { sessionToken } from './controller.ts'
 import type { AuthConfig, SsoConfig } from './schema.ts'
 import { AuthService, hashPassword } from './service.ts'
 
@@ -22,14 +23,14 @@ const idp = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const form = new URLSearchParams(raw)
-    if (req.headers.authorization !== `Basic ${Buffer.from('oriel:s3cret').toString('base64')}`) return send(401, { error: 'invalid_client' })
+    if (req.headers.authorization !== `Basic ${Buffer.from('opklar:s3cret').toString('base64')}`) return send(401, { error: 'invalid_client' })
     const grant = codes.get(form.get('code') ?? '')
     codes.delete(form.get('code') ?? '')
     const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url')
     if (!grant || grant.challenge !== challenge) return send(400, { error: 'invalid_grant' })
     const enc = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url')
     const now = Math.floor(Date.now() / 1000)
-    const data = `${enc({ alg: 'RS256', kid: 'k1' })}.${enc({ iss: issuer, aud: 'oriel', sub: 's', iat: now, exp: now + 300, ...grant.claims })}`
+    const data = `${enc({ alg: 'RS256', kid: 'k1' })}.${enc({ iss: issuer, aud: 'opklar', sub: 's', iat: now, exp: now + 300, ...grant.claims })}`
     return send(200, { id_token: `${data}.${sign('sha256', Buffer.from(data), privateKey).toString('base64url')}`, token_type: 'Bearer' })
   }
   send(404, {})
@@ -89,7 +90,7 @@ const service = (over: Partial<SsoConfig> = {}) => new AuthService(repo as never
 
 /** What a browser and the provider do between start and finish: the provider issues a code for these claims. */
 async function signIn(s: AuthService, claims: Record<string, unknown>, o: { binding?: string; next?: string } = {}) {
-  const { url, binding } = await s.ssoStart(o.next ?? '/', 'https://oriel.example/v1/auth/sso/callback', 'https://oriel.example')
+  const { url, binding } = await s.ssoStart(o.next ?? '/', 'https://opklar.example/v1/auth/sso/callback', 'https://opklar.example')
   const q = new URL(url).searchParams
   assert.equal(q.get('code_challenge_method'), 'S256')
   const code = `c-${Math.random()}`
@@ -100,9 +101,22 @@ async function signIn(s: AuthService, claims: Record<string, unknown>, o: { bind
 before(async () => {
   await new Promise<void>((ok) => idp.listen(0, '127.0.0.1', ok))
   issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`
-  sso = { name: 'Acme SSO', issuer, clientId: 'oriel', clientSecret: 's3cret', domains: ['acme.example'], role: 'viewer', trustMfa: false, only: false }
+  sso = { name: 'Acme SSO', issuer, clientId: 'opklar', clientSecret: 's3cret', domains: ['acme.example'], role: 'viewer', trustMfa: false, only: false }
 })
 after(() => idp.close())
+
+test('the session cookie: a hardened one, and the one from when Opklar was called Oriel counts until it is replaced', () => {
+  const s = service()
+  const [now, then] = s.cookie('t1')
+  assert.match(now!, /^__Host-opklar_session=t1; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=[1-9]/)
+  assert.match(then!, /^__Host-oriel_session=; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=0$/)
+  assert.ok(s.cookie(null).every((c) => /_session=; .*Max-Age=0$/.test(c)))
+  const read = (cookie?: string) => sessionToken({ headers: { cookie } }, s.cookieName)
+  assert.equal(read('a=1; __Host-oriel_session=t0'), 't0')
+  assert.equal(read('__Host-oriel_session=t0; __Host-opklar_session=t1'), 't1')
+  assert.equal(read('oriel_session=t0; opklar_session=t1'), undefined) // without the prefix anyone could have set it
+  assert.equal(read(), undefined)
+})
 
 test('an existing account signs in, back to the page it came from', async () => {
   repo = memoryRepo()

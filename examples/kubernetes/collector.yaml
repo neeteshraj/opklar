@@ -4,7 +4,7 @@
 #                 metrics, tagged with their pod, deployment, namespace and node.
 #   otel-cluster  one replica: what only the API server knows: pod phases, restarts, deployments,
 #                 node readiness and allocatable CPU and memory, and the cluster's events.
-# Both send to Opklar over OTLP with an ingest key. up.sh fills in ORIEL_OTLP_URL and the key's Secret.
+# Both send to Opklar over OTLP with an ingest key. up.sh fills in OPKLAR_OTLP_URL and the key's Secret.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -94,8 +94,8 @@ data:
       batch: {}
     exporters:
       otlphttp:
-        endpoint: ${env:ORIEL_OTLP_URL}
-        headers: { x-api-key: "${env:ORIEL_API_KEY}" }
+        endpoint: ${env:OPKLAR_OTLP_URL}
+        headers: { x-api-key: "${env:OPKLAR_API_KEY}" }
     service:
       pipelines:
         traces: { receivers: [otlp], processors: [k8sattributes, resource, batch], exporters: [otlphttp] }
@@ -113,7 +113,7 @@ spec:
     spec:
       serviceAccountName: otel-collector
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: collector
           image: otel/opentelemetry-collector-contrib:0.140.0
@@ -122,9 +122,9 @@ spec:
           env:
             - { name: K8S_NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: K8S_NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
-            - { name: CLUSTER_NAME, value: oriel-demo }
-            - { name: ORIEL_OTLP_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: CLUSTER_NAME, value: opklar-demo }
+            - { name: OPKLAR_OTLP_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
           ports:
             - { containerPort: 4317 }
             - { containerPort: 4318 }
@@ -170,8 +170,8 @@ data:
       batch: {}
     exporters:
       otlphttp:
-        endpoint: ${env:ORIEL_OTLP_URL}
-        headers: { x-api-key: "${env:ORIEL_API_KEY}" }
+        endpoint: ${env:OPKLAR_OTLP_URL}
+        headers: { x-api-key: "${env:OPKLAR_API_KEY}" }
     service:
       pipelines:
         metrics: { receivers: [k8s_cluster], processors: [resource, batch], exporters: [otlphttp] }
@@ -188,16 +188,16 @@ spec:
     spec:
       serviceAccountName: otel-collector
       # Opklar on the machine running the cluster, by a name rather than an address (up.sh fills in the address).
-      hostAliases: [{ ip: ORIEL_HOST_IP, hostnames: [oriel-ingestion] }]
+      hostAliases: [{ ip: OPKLAR_HOST_IP, hostnames: [opklar-ingestion] }]
       containers:
         - name: collector
           image: otel/opentelemetry-collector-contrib:0.140.0
           imagePullPolicy: IfNotPresent
           args: [--config=/conf/config.yaml]
           env:
-            - { name: CLUSTER_NAME, value: oriel-demo }
-            - { name: ORIEL_OTLP_URL, value: ORIEL_OTLP_URL_VALUE }
-            - { name: ORIEL_API_KEY, valueFrom: { secretKeyRef: { name: oriel, key: api-key } } }
+            - { name: CLUSTER_NAME, value: opklar-demo }
+            - { name: OPKLAR_OTLP_URL, value: OPKLAR_OTLP_URL_VALUE }
+            - { name: OPKLAR_API_KEY, valueFrom: { secretKeyRef: { name: opklar, key: api-key } } }
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 500m, memory: 384Mi }

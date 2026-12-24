@@ -1,8 +1,12 @@
 image:
-  repository: ghcr.io/neeteshraj/oriel
+  repository: ghcr.io/neeteshraj/opklar
   tag: "" # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []
+# In every resource's name, after the release's. Empty: opklar, or oriel for a release installed when the chart was
+# called that. Tools that render the chart without asking the cluster (helm template, Argo CD) cannot see such a release:
+# set oriel for it there.
+nameOverride: ""
 
 # Where the infrastructure runs. The chart does not install it.
 kafka:
@@ -20,7 +24,7 @@ kafka:
 # CLICKHOUSE_URL, REDIS_URL and (optional) API_KEYS, SMTP_URL, KAFKA_SASL_PASSWORD and OIDC_CLIENT_SECRET.
 existingSecret: ""
 clickhouse:
-  url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/oriel
+  url: "" # required unless existingSecret, e.g. http://user:password@clickhouse:8123/opklar
 redis:
   url: "" # required unless existingSecret, e.g. redis://:password@redis-master:6379
 # Created or updated on every start, never removed: "ingest:<key>:<project>,query:<key>:<project>"
@@ -98,7 +102,7 @@ queryApi:
   service:
     type: ClusterIP
     port: 8081
-  # Where people open the console, for links in alert notifications (e.g. https://oriel.example.com).
+  # Where people open the console, for links in alert notifications (e.g. https://opklar.example.com).
   publicUrl: ""
   # A Chrome DevTools endpoint for browser checks, e.g. http://headless-chrome:9222 (a headless Chrome you run
   # beside Opklar, such as chromedp/headless-shell). Empty: browser checks fail, saying so.

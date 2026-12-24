@@ -5,7 +5,7 @@ import { dueAt, render, stats } from './report.ts'
 const base = {
   project: 'Shop <prod>',
   projectId: 'p1',
-  console: 'https://oriel.example',
+  console: 'https://opklar.example',
   from: Date.parse('2026-12-14T09:00:00Z'),
   to: Date.parse('2026-12-21T09:00:00Z'),
   worse_deploys: [{ service: 'checkout', version: '2.0.0', at: '2026-12-15T10:00:00Z' }],
@@ -31,7 +31,7 @@ test('render: subject, text and escaped HTML, with links into the console', () =
   assert.equal(r.subject, 'Shop <prod>: 1 incident this week, 1 action item open')
   assert.match(r.text, /Incidents: 1 \(1 critical\)\nTime to acknowledge: median 30s\nTime to resolve: median 10m, longest 10m/)
   assert.match(r.text, /- Add a lock test \(inventory\), from Orders are failing, 2026-12-15/)
-  assert.match(r.text, /https:\/\/oriel\.example\/console\/incidents\?view=actions&project=p1/)
+  assert.match(r.text, /https:\/\/opklar\.example\/console\/incidents\?view=actions&project=p1/)
   assert.match(r.html, /<h1[^>]*>Shop &#60;prod&#62;: 1 incident this week/)
   assert.match(r.html, /Orders &#60;failing&#62; \(1\)/)
   assert.doesNotMatch(r.html, /<failing>|<prod>/)

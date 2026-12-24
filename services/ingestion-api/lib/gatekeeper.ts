@@ -7,7 +7,7 @@ import { IngestError } from './errors.ts'
 
 export type Transport = 'http' | 'grpc' | 'otlp_http' | 'otlp_grpc' | 'elastic_bulk' | 'prometheus_remote_write'
 
-const duration = meter.createHistogram('oriel.ingest.duration', {
+const duration = meter.createHistogram('opklar.ingest.duration', {
   unit: 's',
   description: 'Time to acknowledge a batch',
   advice: { explicitBucketBoundaries: [0.002, 0.005, 0.01, 0.015, 0.025, 0.05, 0.1, 0.25, 1, 5] },

@@ -9,7 +9,7 @@ import { mountRpcs } from './lib/rpc.ts'
 import { ElasticController } from './modules/elastic/controller.ts'
 import { PrometheusController } from './modules/prometheus/controller.ts'
 import { EventController } from './modules/events/controller.ts'
-import { orielDefinition } from './modules/events/proto.ts'
+import { opklarDefinition, orielDefinition } from './modules/events/proto.ts'
 import { LogController as LogsController } from './modules/logs/controller.ts'
 import { otlpDefinition } from './modules/logs/otlp.ts'
 import { MetricController } from './modules/metrics/controller.ts'
@@ -54,8 +54,9 @@ export function createHttpServer(container: Container): FastifyInstance {
   })
   // OTLP/HTTP protobuf arrives raw; each route decodes its own message type.
   app.addContentTypeParser('application/x-protobuf', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
-  // Session replay chunks: gzipped JSON, kept compressed (the route unpacks only to check them).
-  app.addContentTypeParser('application/x-oriel-replay', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
+  // Session replay chunks: gzipped JSON, kept compressed (the route unpacks only to check them). Open pages may still
+  // run the script that sends them by their former name.
+  app.addContentTypeParser(['application/x-opklar-replay', 'application/x-oriel-replay'], { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     const status = err instanceof IngestError ? err.status : (err.statusCode ?? 500)
@@ -89,7 +90,7 @@ export function createHttpServer(container: Container): FastifyInstance {
 
 export function createGrpcServer(container: Container) {
   const server = new Server({ 'grpc.max_receive_message_length': 4 * 1024 * 1024 })
-  const protos = [orielDefinition, otlpDefinition, traceDefinition, metricsDefinition, profilesDefinition].map((d) => loadPackageDefinition(d) as GrpcObject)
+  const protos = [opklarDefinition, orielDefinition, otlpDefinition, traceDefinition, metricsDefinition, profilesDefinition].map((d) => loadPackageDefinition(d) as GrpcObject)
   mountRpcs(server, container, CONTROLLERS, protos)
   return {
     listen: (port: number) =>

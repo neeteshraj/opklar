@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 // Live mode: while on, every time range slides with the clock and the page refreshes each `every` seconds.
 // It lasts for the browser session, across pages, and pauses while the tab is hidden.
-const KEY = 'oriel.live'
+const KEY = 'opklar.live'
 export const LIVE_EVERY = [5, 10, 30, 60] as const
 
 let every = Number(sessionStorage.getItem(KEY)) || 0

@@ -66,8 +66,8 @@ export function heartbeatMissed(c: Pick<Check, 'interval_seconds' | 'grace_secon
   return `no ping since ${new Date(lastPing).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
-/** The agent version a probe agent sent (x-probe-version), 1 when it sent none. */
-const agentVersion = (version: string) => Number(/oriel-probe\/(\d+)/.exec(version)?.[1]) || 1
+/** The agent version a probe agent sent (x-probe-version: opklar-probe/5, or oriel-probe/5 from before the rename), 1 when it sent none. */
+const agentVersion = (version: string) => Number(/(?:opklar|oriel)-probe\/(\d+)/.exec(version)?.[1]) || 1
 
 /**
  * Whether an agent can run a check: agents before version 2 would probe a step check's URL alone, and before 3
@@ -328,7 +328,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
     const id = locationId(name)
     // By name as well: ids given before accents were read (s-o-paulo) stay as they are.
     if (id === SERVER || existing.some((l) => l.id === id || l.name === name)) throw fail(409, `a location called ${id} already exists`)
-    const token = `oriel_probe_${randomBytes(24).toString('base64url')}`
+    const token = `opklar_probe_${randomBytes(24).toString('base64url')}`
     const loc: ProbeLocation = { id, name, created_at: new Date().toISOString() }
     await this.repo.saveLocation(project, loc, createHash('sha256').update(token).digest('hex'))
     return { ...loc, token }

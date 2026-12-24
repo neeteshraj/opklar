@@ -1,12 +1,33 @@
 // Who a page's recording is about: the signed-in person, and an anonymous id for the browser. The anonymous id
 // belongs to one person at most: Opklar links it to whoever signs in, so when they leave, a new one begins.
-const DEVICE = 'oriel.anonymous_id'
-const USER = 'oriel.replay.user'
-const TAB = 'oriel.replay.anonymous'
-type Store = Pick<Storage, 'getItem' | 'setItem'>
+const DEVICE = 'opklar.anonymous_id'
+const USER = 'opklar.replay.user'
+const TAB = 'opklar.replay.anonymous'
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+/**
+ * Takes over what a page kept when Opklar was called Oriel. Moved, not copied: a former id left behind would come back
+ * after its person signed out. One that is there was written last, by a page still running the former script.
+ */
+export function takeOver(store: Store, key: string) {
+  const former = key.replace('opklar', 'oriel')
+  const value = store.getItem(former)
+  if (value === null) return
+  store.setItem(key, value)
+  store.removeItem(former)
+}
+
+/** What a page calls us by: window.opklar, and window.oriel as before the rename. */
+export function expose(parts: object) {
+  const w = window as unknown as { opklar?: object; oriel?: object }
+  w.opklar = w.oriel = Object.assign(w.opklar ?? w.oriel ?? {}, parts)
+}
 
 /** `tab` is sessionStorage, `device` localStorage. */
 export function identity(tab: Store, device: Store, random: () => string) {
+  takeOver(tab, USER)
+  takeOver(tab, TAB)
+  takeOver(device, DEVICE)
   // Kept for the tab's session, so pages after the sign-in still name the person.
   let user = tab.getItem(USER) ?? ''
   // Their own anonymous id with them: another tab may have signed out, and begun a new one, since.

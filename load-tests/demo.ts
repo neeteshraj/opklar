@@ -12,8 +12,8 @@ import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-const URL = process.env.ORIEL_URL ?? `http://localhost:${process.env.ORIEL_INGEST_PORT ?? 8080}`
-const KEY = process.env.ORIEL_API_KEY ?? 'dev-ingest-key'
+const URL = process.env.OPKLAR_URL ?? `http://localhost:${process.env.OPKLAR_INGEST_PORT ?? 8080}`
+const KEY = process.env.OPKLAR_API_KEY ?? 'dev-ingest-key'
 const RATE = Number(process.argv[2] ?? 20)
 
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())

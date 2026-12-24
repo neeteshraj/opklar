@@ -105,7 +105,7 @@ export function AuditLog({ owner, project }: { owner: boolean; project: boolean 
               {Object.entries(RANGES).map(([k, [label]]) => <DropdownMenuCheckboxItem key={k} checked={k === range} onSelect={() => setRange(k as Range)}>{label}</DropdownMenuCheckboxItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => download(rows, `oriel-audit-${scope}-${new Date().toISOString().slice(0, 10)}.csv`)}><Download /> Export CSV</Button>
+          <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => download(rows, `opklar-audit-${scope}-${new Date().toISOString().slice(0, 10)}.csv`)}><Download /> Export CSV</Button>
         </>
       }
       sheet={entry && <EntrySheet entry={entry} onClose={() => setChosen(undefined)} />}

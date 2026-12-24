@@ -1,10 +1,10 @@
 # Sourced by bench.sh and chaos.sh, from the repository root.
-sql() { docker compose exec -T clickhouse clickhouse-client --user oriel --password oriel -q "$1"; }
+sql() { docker compose exec -T clickhouse clickhouse-client --user opklar --password opklar -q "$1"; }
 
-stored_events() { sql "SELECT uniqExact(event_id) FROM oriel.raw_events WHERE startsWith(anonymous_id, '$1_')"; }
+stored_events() { sql "SELECT uniqExact(event_id) FROM opklar.raw_events WHERE startsWith(anonymous_id, '$1_')"; }
 
 lag() {
-  docker compose exec -T redpanda rpk group describe oriel-worker oriel-worker-retry |
+  docker compose exec -T redpanda rpk group describe opklar-worker opklar-worker-retry |
     awk '/^TOTAL-LAG/ {sum += $2} END {print sum + 0}'
 }
 

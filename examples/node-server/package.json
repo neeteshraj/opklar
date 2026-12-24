@@ -1,5 +1,5 @@
 {
-  "name": "oriel-example-gateway",
+  "name": "opklar-example-gateway",
   "private": true,
   "type": "module",
   "description": "The gateway of the example shop: a Node service traced with the OpenTelemetry SDK",

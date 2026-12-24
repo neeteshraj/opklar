@@ -62,15 +62,15 @@ async function sendReplay(run: string, traceId: string) {
     events: [
       { type: 4, timestamp: at, data: { href: 'https://shop.test/checkout', width: 800, height: 600 } },
       { type: 2, timestamp: at + 1, data: { node: page, initialOffset: { top: 0, left: 0 } } },
-      note(2, 'oriel.privacy', { masking: 'strict', text: 'all', mask: '', block: '', console: 'errors' }),
+      note(2, 'opklar.privacy', { masking: 'strict', text: 'all', mask: '', block: '', console: 'errors' }),
       // The visitor goes into the field.
       { type: 3, timestamp: at + 1000, data: { source: 2, type: 5, id: 7 } },
-      note(1500, 'oriel.click', { target: 'button#pay', text: '' }),
-      note(2500, 'oriel.console', { level: 'warn', message: 'retrying' }),
-      note(5000, 'oriel.page', { href: 'https://shop.test/cart' }),
+      note(1500, 'opklar.click', { target: 'button#pay', text: '' }),
+      note(2500, 'opklar.console', { level: 'warn', message: 'retrying' }),
+      note(5000, 'opklar.page', { href: 'https://shop.test/cart' }),
     ],
   }
-  const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-oriel-replay', 'x-api-key': keys.ingest }, body: gzipSync(JSON.stringify(body)) })
+  const res = await fetch(`${INGEST_URL}/v1/replay`, { method: 'POST', headers: { 'content-type': 'application/x-opklar-replay', 'x-api-key': keys.ingest }, body: gzipSync(JSON.stringify(body)) })
   assert.ok(res.ok, `the recording was refused: ${res.status}`)
   for (let i = 0; i < 50; i++) {
     if ((await fetch(`${QUERY_URL}/v1/replays/${id}`, { headers: { 'x-api-key': keys.query } })).ok) return id
@@ -121,7 +121,7 @@ const keys = { ingest: '', query: '' }
 
 test('console pages render without errors', { skip: !CHROME && 'no Chrome found (set CHROME)' }, async () => {
   const run = crypto.randomUUID().slice(0, 8)
-  const profile = mkdtempSync(join(tmpdir(), 'oriel-console-'))
+  const profile = mkdtempSync(join(tmpdir(), 'opklar-console-'))
   const port = 9300 + Math.floor(Math.random() * 600)
   const chrome = spawn(CHROME!, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: 'ignore' })
   try {
@@ -185,7 +185,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await press('Continue')
     await until(`document.querySelectorAll('[data-secret]').length === 1`, 'the new ingest key, shown once')
     keys.ingest = await evaluate(`document.querySelector('[data-secret]').textContent`)
-    assert.match(keys.ingest, /^oriel_ingest_/)
+    assert.match(keys.ingest, /^opklar_ingest_/)
     // The replay guide has the files for each framework, with this project's own key in them.
     await press('Session replay')
     await until(`document.querySelectorAll('[aria-label=Framework] [role=radio]').length >= 10`, 'the frameworks')
@@ -199,7 +199,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       const res = await fetch('/v1/projects/' + projects[0].id + '/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Console test', scope: 'query' }) })
       return (await res.json()).key
     })()`)
-    assert.match(keys.query, /^oriel_query_/)
+    assert.match(keys.query, /^opklar_query_/)
     // Signed out and back in, with a wrong password first.
     await evaluate(`fetch('/v1/auth/signout', { method: 'POST', headers: { origin: location.origin } })`)
     await send('Page.navigate', { url: `${BASE}/` })
@@ -319,7 +319,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     // A schedule's calendar link, made by clicking, opens its feed without a session.
     await evaluate(`(async () => {
       const { projects, user } = await (await fetch('/v1/auth/me')).json()
-      await fetch('/v1/oncall/schedules', { method: 'POST', headers: { 'content-type': 'application/json', 'x-oriel-project': projects[0].id }, body: JSON.stringify({ name: 'Primary', members: [user.email, 'bo@example.com'], rotation: 'weekly', start: '2026-12-07' }) })
+      await fetch('/v1/oncall/schedules', { method: 'POST', headers: { 'content-type': 'application/json', 'x-opklar-project': projects[0].id }, body: JSON.stringify({ name: 'Primary', members: [user.email, 'bo@example.com'], rotation: 'weekly', start: '2026-12-07' }) })
     })()`)
     await send('Page.navigate', { url: `${BASE}/oncall` })
     await until(`!!document.querySelector('[aria-label="Calendar link"]')`, 'the schedule')
@@ -387,6 +387,24 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       assert.ok(i < 49, 'the new panel was not saved')
       await sleep(100)
     }
+
+    // The button in the weekly report's preview opens a tab of its own: in the frame the console would refuse to show.
+    await send('Page.navigate', { url: `${BASE}/settings?section=report` })
+    await until(`!!document.querySelector('iframe[title="The report"]')?.contentDocument?.querySelector('a')`, "the weekly report's preview")
+    const button = await evaluate(`(() => {
+      const letter = document.querySelector('iframe[title="The report"]'), link = [...letter.contentDocument.querySelectorAll('a')].at(-1)
+      link.scrollIntoView({ block: 'center' })
+      const [frame, at] = [letter, link].map((e) => e.getBoundingClientRect())
+      return { x: frame.x + at.x + at.width / 2, y: frame.y + at.y + at.height / 2 }
+    })()`)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...button, button: 'left', clickCount: 1 })
+    for (let i = 0, tab: any; !tab; i++) {
+      assert.ok(i < 80, "the report's button opened no tab")
+      await sleep(125)
+      tab = ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as any[]).find((t) => t.type === 'page' && t.url.includes('/console/incidents'))
+      if (tab) await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`)
+    }
+    await send('Page.bringToFront')
 
     assert.deepEqual(errors, [])
     // The overview calls nothing clear on an answer it did not get: it says what failed.

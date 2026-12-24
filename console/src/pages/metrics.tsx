@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { SearchField } from '@/components/filters'
 import { LineChart } from '@/components/icons'
 import { Empty, ErrorBox, Lamp, Once, Sparkline, State } from '@/components/kit'
-import { AREAS, areaOf, isFiring, isSilent, type MetricRule, reporterOf, toneOf, trendOf, unitInWords } from '@/components/metric-words'
+import { AREAS, areaOf, isFiring, isSilent, type MetricRule, nameNow, reporterOf, toneOf, trendOf, unitInWords } from '@/components/metric-words'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { type AlertRule, type MetricInfo, type MetricResult, useApi } from '@/lib/api'
@@ -23,11 +23,11 @@ export function MetricsPage() {
   const catalogue = useApi<{ metrics: MetricInfo[] }>('/v1/metrics')
   const alerts = useApi<{ rules: AlertRule[] }>('/v1/alerts', {}, { refetchInterval: 30_000 })
   const all = catalogue.data?.metrics ?? []
-  const rulesOf = (m: MetricInfo) => (alerts.data?.rules ?? []).filter((r): r is MetricRule => r.enabled && r.query.source === 'metrics' && r.query.metric === m.metric)
+  const rulesOf = (m: MetricInfo) => (alerts.data?.rules ?? []).filter((r): r is MetricRule => r.enabled && r.query.source === 'metrics' && nameNow(r.query.metric) === m.metric)
   const time = { range: preset, from, to }
   const back = () => navigate({ search: time })
 
-  const one = all.find((m) => m.metric === metric)
+  const one = all.find((m) => m.metric === nameNow(metric))
   if (one) return <MetricPage key={one.metric} info={one} rules={alerts.data && rulesOf(one)} noRules={alerts.error} back={back} />
   if (metric)
     return (

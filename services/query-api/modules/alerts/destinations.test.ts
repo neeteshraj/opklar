@@ -11,7 +11,7 @@ const m = (kind: Message['kind'], severity: 'critical' | 'warning' | 'info' = 'c
   value: 1200,
   breaches: [],
   at: '2026-12-21T10:00:00.000Z',
-  link: 'https://oriel.example/console/alerts/r1',
+  link: 'https://opklar.example/console/alerts/r1',
 })
 const KEY = 'R0123456789abcdefABCDEF012345678'
 
@@ -21,7 +21,10 @@ test('PagerDuty: one incident per rule, triggered then resolved, in the chosen r
   assert.equal(fire.body.event_action, 'trigger')
   assert.equal(fire.body.dedup_key, 'oriel-r1')
   assert.equal(fire.body.payload.severity, 'critical')
-  assert.equal(fire.body.links[0].href, 'https://oriel.example/console/alerts/r1')
+  assert.equal(fire.body.payload.source, 'opklar')
+  const former = outgoing({ type: 'pagerduty', routing_key: KEY, region: 'us' }, m('firing'), 'oriel').body as Record<string, any>
+  assert.equal(former.payload.source, 'oriel', 'routing rules made when it was called that go on matching')
+  assert.equal(fire.body.links[0].href, 'https://opklar.example/console/alerts/r1')
   const done = outgoing({ type: 'pagerduty', routing_key: KEY, region: 'eu' }, m('resolved')) as { url: string; body: Record<string, any> }
   assert.equal(done.url, 'https://events.eu.pagerduty.com/v2/enqueue')
   assert.deepEqual(done.body, { routing_key: KEY, dedup_key: 'oriel-r1', event_action: 'resolve' })
@@ -42,7 +45,7 @@ test('Opsgenie: create by alias with a priority from severity, close by alias', 
 test('Teams, Discord and Telegram get their own message shapes', () => {
   const teams = outgoing({ type: 'teams', url: 'https://prod.example.logic.azure.com/workflows/x' }, m('firing')).body as any
   assert.equal(teams.attachments[0].contentType, 'application/vnd.microsoft.card.adaptive')
-  assert.equal(teams.attachments[0].content.actions[0].url, 'https://oriel.example/console/alerts/r1')
+  assert.equal(teams.attachments[0].content.actions[0].url, 'https://opklar.example/console/alerts/r1')
   const discord = outgoing({ type: 'discord', url: 'https://discord.com/api/webhooks/1/x' }, m('resolved')).body as any
   assert.deepEqual(discord.allowed_mentions, { parse: [] })
   assert.equal(discord.embeds[0].color, 0x30a46c)
@@ -52,7 +55,7 @@ test('Teams, Discord and Telegram get their own message shapes', () => {
 })
 
 test('a replay to watch reaches every kind of channel', () => {
-  const replay = 'https://oriel.example/console/replays/s_1?at=2026-12-21T09%3A59%3A00.000Z'
+  const replay = 'https://opklar.example/console/replays/s_1?at=2026-12-21T09%3A59%3A00.000Z'
   const url = 'https://example.com/hook'
   for (const ch of [
     { type: 'webhook' as const, url },
@@ -74,7 +77,7 @@ test('channel settings are checked', () => {
   assert.ok(!channelSchema.safeParse({ type: 'pagerduty', routing_key: 'short' }).success)
   assert.ok(!channelSchema.safeParse({ type: 'telegram', bot_token: 'nope', chat_id: '1' }).success)
   assert.ok(!channelSchema.safeParse({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: 'not a chat' }).success)
-  assert.ok(channelSchema.safeParse({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: '@oriel_alerts' }).success)
+  assert.ok(channelSchema.safeParse({ type: 'telegram', bot_token: '123456789:AAEXAMPLEexampleEXAMPLEexample0001', chat_id: '@opklar_alerts' }).success)
 })
 
 test('channels shown without their secrets', async () => {

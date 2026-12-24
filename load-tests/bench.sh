@@ -12,7 +12,7 @@ echo "Docker: $(docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes memory
 echo "Load:   10000 events/s in batches of 50, $DURATION per protocol, k6 on the same machine"
 for protocol in rest grpc; do
   run="bench$(date +%s)"
-  k6 run --quiet -e ORIEL_INGEST_PORT="${ORIEL_INGEST_PORT:-8080}" -e ORIEL_GRPC_PORT="${ORIEL_GRPC_PORT:-50051}" -e PROTOCOL=$protocol -e DURATION="$DURATION" -e RUN_ID="$run" load-tests/k6-steady.js >"$out" || failed=1
+  k6 run --quiet -e OPKLAR_INGEST_PORT="${OPKLAR_INGEST_PORT:-8080}" -e OPKLAR_GRPC_PORT="${OPKLAR_GRPC_PORT:-50051}" -e PROTOCOL=$protocol -e DURATION="$DURATION" -e RUN_ID="$run" load-tests/k6-steady.js >"$out" || failed=1
   echo
   echo "| protocol | events/s | accepted | p50 | p95 | p99 | max | failed batches |"
   grep '^|' "$out"

@@ -79,7 +79,7 @@ export function Places({ checks, canEdit }: { checks?: Check[]; canEdit: boolean
       {fresh && (
         <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-3">
           <p className="max-w-[62ch] text-pretty"><b className="font-semibold">{fresh.name}</b> is ready. Run this there: it holds the place's token, which is shown only now.</p>
-          <div className="w-full"><CodeBlock code={['docker run -d --restart unless-stopped --name oriel-probe \\', `  -e ORIEL_URL=${location.origin} \\`, `  -e ORIEL_PROBE_TOKEN=${fresh.token} \\`, '  ghcr.io/neeteshraj/oriel node dist/services/probe-agent/main.js'].join('\n')} /></div>
+          <div className="w-full"><CodeBlock code={['docker run -d --restart unless-stopped --name opklar-probe \\', `  -e OPKLAR_URL=${location.origin} \\`, `  -e OPKLAR_PROBE_TOKEN=${fresh.token} \\`, '  ghcr.io/neeteshraj/opklar node dist/services/probe-agent/main.js'].join('\n')} /></div>
           <p className="text-muted-foreground">Then choose {fresh.name} in each check that should run there.</p>
           <Button size="sm" variant="outline" onClick={() => setFresh(undefined)}>Done</Button>
         </div>

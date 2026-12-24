@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: `Send OpenTelemetry, Prometheus, Filebeat, Logstash, Vector, Fluent Bit, Kubernetes and product events to your own ${NAME}, without rewriting anything.`,
 }
 
-const HOST = 'http://oriel.internal:8080'
+const HOST = 'http://opklar.internal:8080'
 const SETUPS: Setup[] = [
   {
     logo: 'opentelemetry', lang: 'env', label: 'OpenTelemetry', file: '.env',
@@ -21,12 +21,12 @@ const SETUPS: Setup[] = [
   {
     icon: 'funnel', lang: 'yaml', label: 'Collector', file: 'otel-collector.yaml',
     note: 'Running a Collector already? Add one more exporter. Every receiver you use keeps working.',
-    code: `exporters:\n  otlphttp/oriel:\n    endpoint: ${HOST}\n    headers: { x-api-key: "\${env:ORIEL_INGEST_KEY}" }\n\nservice:\n  pipelines:\n    traces:  { receivers: [otlp], processors: [batch], exporters: [otlphttp/oriel] }\n    metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/oriel] }\n    logs:    { receivers: [otlp], processors: [batch], exporters: [otlphttp/oriel] }`,
+    code: `exporters:\n  otlphttp/opklar:\n    endpoint: ${HOST}\n    headers: { x-api-key: "\${env:OPKLAR_INGEST_KEY}" }\n\nservice:\n  pipelines:\n    traces:  { receivers: [otlp], processors: [batch], exporters: [otlphttp/opklar] }\n    metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/opklar] }\n    logs:    { receivers: [otlp], processors: [batch], exporters: [otlphttp/opklar] }`,
   },
   {
     icon: 'globe-simple', lang: 'html', label: 'Browser', file: 'index.html',
     note: 'Session replay, web vitals, errors in the page and the trace behind each request. The key may ship in the page: it can only send. Upload your source maps in the build, and errors show your own code.',
-    code: `<script src="https://oriel.example.com/console/oriel-replay.js"\n        data-key="<ingest key>"\n        data-endpoint="https://ingest.example.com"\n        data-release="5.0.0" defer></script>`,
+    code: `<script src="https://opklar.example.com/console/opklar-replay.js"\n        data-key="<ingest key>"\n        data-endpoint="https://ingest.example.com"\n        data-release="5.0.0" defer></script>`,
   },
   {
     logo: 'prometheus', lang: 'yaml', label: 'Prometheus', file: 'prometheus.yml',
@@ -36,22 +36,22 @@ const SETUPS: Setup[] = [
   {
     logo: 'beats', lang: 'yaml', label: 'Filebeat', file: 'filebeat.yml',
     note: 'It answers the Elasticsearch bulk API, so Filebeat, Logstash, Vector and Fluent Bit send as they would to Elasticsearch.',
-    code: `output.elasticsearch:\n  hosts: ["${HOST}"]\n  api_key: "oriel:\${ORIEL_INGEST_KEY}"\nsetup.ilm.enabled: false\nsetup.template.enabled: false`,
+    code: `output.elasticsearch:\n  hosts: ["${HOST}"]\n  api_key: "opklar:\${OPKLAR_INGEST_KEY}"\nsetup.ilm.enabled: false\nsetup.template.enabled: false`,
   },
   {
     logo: 'fluentbit', lang: 'conf', label: 'Fluent Bit', file: 'fluent-bit.conf',
     note: 'Its es output works too. Both keep the fields of a record as attributes.',
-    code: `[OUTPUT]\n    Name            opentelemetry\n    Match           *\n    Host            oriel.internal\n    Port            8080\n    Logs_uri        /v1/logs\n    Header          x-api-key \${ORIEL_INGEST_KEY}`,
+    code: `[OUTPUT]\n    Name            opentelemetry\n    Match           *\n    Host            opklar.internal\n    Port            8080\n    Logs_uri        /v1/logs\n    Header          x-api-key \${OPKLAR_INGEST_KEY}`,
   },
   {
     logo: 'kubernetes', lang: 'sh', label: 'Kubernetes', file: 'Terminal',
     note: 'An agent on every node reads the kubelet, the host and your apps. One collector reads pods, deployments and events.',
-    code: `kubectl create namespace observability\nkubectl -n observability create secret generic oriel --from-literal=api-key=$ORIEL_INGEST_KEY\n\ncurl -sL https://oriel.example.com/console/setup/kubernetes-collector.yaml \\\n  | sed -e '/hostAliases/d' -e 's#ORIEL_OTLP_URL_VALUE#"${HOST}"#' -e 's#oriel-demo#my-cluster#' \\\n  | kubectl apply -f -`,
+    code: `kubectl create namespace observability\nkubectl -n observability create secret generic opklar --from-literal=api-key=$OPKLAR_INGEST_KEY\n\ncurl -sL https://opklar.example.com/console/setup/kubernetes.yaml \\\n  | sed -e '/hostAliases/d' -e 's#OPKLAR_OTLP_URL_VALUE#"${HOST}"#' -e 's#opklar-demo#my-cluster#' \\\n  | kubectl apply -f -`,
   },
   {
     icon: 'cursor-click', lang: 'sh', label: 'Events', file: 'Terminal',
     note: 'Any program can send what people did. Sending the same event_id again is safe, so try again after a timeout, a 429 or a 503.',
-    code: `curl -X POST ${HOST}/v1/events/batch \\\n  -H "x-api-key: $ORIEL_INGEST_KEY" -H 'content-type: application/json' \\\n  -d '{"batch_id":"'$(uuidgen)'","sent_at":"'$(date -u +%FT%TZ)'","events":[\n        {"event_id":"'$(uuidgen)'","event_name":"ticket_bought",\n         "timestamp":"'$(date -u +%FT%TZ)'","user_id":"u_42","properties":{"total":1198}}]}'`,
+    code: `curl -X POST ${HOST}/v1/events/batch \\\n  -H "x-api-key: $OPKLAR_INGEST_KEY" -H 'content-type: application/json' \\\n  -d '{"batch_id":"'$(uuidgen)'","sent_at":"'$(date -u +%FT%TZ)'","events":[\n        {"event_id":"'$(uuidgen)'","event_name":"ticket_bought",\n         "timestamp":"'$(date -u +%FT%TZ)'","user_id":"u_42","properties":{"total":1198}}]}'`,
   },
 ]
 

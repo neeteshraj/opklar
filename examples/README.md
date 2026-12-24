@@ -24,7 +24,7 @@ What you will see: traces through four services, `PaymentDeclined` exceptions fr
 Start Opklar first (`make up` in the repository root), then take an ingest key from Settings → API keys:
 
 ```sh
-ORIEL_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
+OPKLAR_API_KEY=<your ingest key> docker compose -f examples/docker-compose.yml up -d --build
 ```
 
 `RATE=10` sends more visits a second (3 by default). The gateway is on http://localhost:3000. Stop with `docker compose -f examples/docker-compose.yml down`.
@@ -37,15 +37,15 @@ Every service reads only the standard variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, 
 
 ```sh
 docker compose -f examples/docker-compose.yml build   # the images the cluster runs
-ORIEL_API_KEY=<your ingest key> examples/kubernetes/up.sh
+OPKLAR_API_KEY=<your ingest key> examples/kubernetes/up.sh
 examples/kubernetes/down.sh                           # removes the cluster
 ```
 
-It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touches your kubectl context. [collector.yaml](kubernetes/collector.yaml) works on any cluster: apply it with your Opklar URL and an ingest key in a Secret named `oriel`.
+It keeps its own kubeconfig in `examples/kubernetes/.kubeconfig` and never touches your kubectl context. [collector.yaml](kubernetes/collector.yaml) works on any cluster: apply it with your Opklar URL and an ingest key in a Secret named `opklar`.
 
 ## The event clients
 
-The `oriel` files in each directory are small clients for Opklar's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.
+The `opklar` files in each directory are small clients for Opklar's product event API: they batch in the background and resend on failure with the same event ids, so nothing is counted twice. The Swift client also keeps unsent events on disk, the way a mobile app would.
 
 ## Dashboards
 

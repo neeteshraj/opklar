@@ -2,6 +2,7 @@ import { env, kafkaConnection, kafkaExtra, kafkaLogger, log, onShutdown } from '
 import { createClient } from '@clickhouse/client'
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { Container } from '../shared/di.ts'
+import { databaseOf } from '../shared/names.ts'
 import { DB, PRODUCER, ROW_JSON } from '../shared/tokens.ts'
 import { startConsumers } from './lib/consumer.ts'
 import { EventConsumer } from './modules/events/consumer.ts'
@@ -34,7 +35,7 @@ const producer = kafka.producer({
 await producer.connect()
 
 const container = new Container().provide(DB, clickhouse).provide(PRODUCER, producer)
-const consumers = await startConsumers(kafka, container, CONSUMERS, { batchRows: 1000, batchWaitMs: 500, partitions: 6 })
+const consumers = await startConsumers(kafka, container, CONSUMERS, { database: databaseOf(env('CLICKHOUSE_URL')), batchRows: 1000, batchWaitMs: 500, partitions: 6 })
 log.info('stream worker started')
 
 onShutdown(async () => {

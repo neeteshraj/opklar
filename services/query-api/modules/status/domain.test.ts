@@ -18,7 +18,7 @@ test("a status page's own domain serves that page, and only it", () => {
   assert.equal(at('/console/'), '/status/acme/console/')
   assert.equal(at('/status/other'), '/status/acme/status/other')
   // Other hosts, the console's included, are untouched.
-  assert.equal(at('/v1/auth/me', 'oriel.acme.com'), '/v1/auth/me')
+  assert.equal(at('/v1/auth/me', 'opklar.acme.com'), '/v1/auth/me')
   assert.equal(at('/', 'STATUS.ACME.COM'), '/status/acme')
 })
 

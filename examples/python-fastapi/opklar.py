@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-log = logging.getLogger("oriel")
+log = logging.getLogger("opklar")
 MAX_BATCH = 500
 MAX_BUFFER = 10_000
 
@@ -17,8 +17,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class Oriel:
-    """Use as `async with Oriel(url, key) as client`. Leaving the block sends what is left."""
+class Opklar:
+    """Use as `async with Opklar(url, key) as client`. Leaving the block sends what is left."""
 
     def __init__(self, url: str, api_key: str, interval: float = 1.0):
         self._http = httpx.AsyncClient(base_url=url, headers={"x-api-key": api_key}, timeout=10)
@@ -27,7 +27,7 @@ class Oriel:
         self._buffer: deque[dict] = deque(maxlen=MAX_BUFFER)
         self._stopping = asyncio.Event()
 
-    async def __aenter__(self) -> "Oriel":
+    async def __aenter__(self) -> "Opklar":
         self._task = asyncio.create_task(self._run())
         return self
 

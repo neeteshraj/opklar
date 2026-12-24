@@ -22,7 +22,7 @@ import { ruleSchema } from '../alerts/schema.ts'
 import { UptimeRepository } from '../uptime/repository.ts'
 import { idsToNames, Refs } from './references.ts'
 
-export const PROJECT_FORMAT = 'oriel.project/1'
+export const PROJECT_FORMAT = 'opklar.project/1'
 const KINDS = ['dashboards', 'alert_rules', 'schedules', 'routes', 'uptime_checks', 'slos', 'status_pages'] as const
 
 type Ok<S> = Exclude<Plan<S>, { errors: string[] }>

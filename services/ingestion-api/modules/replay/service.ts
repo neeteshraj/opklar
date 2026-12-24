@@ -6,7 +6,7 @@ import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import { IngestError } from '../../lib/errors.ts'
 import { SignalPublisher } from '../../lib/signals.ts'
 
-const chunksTotal = meter.createCounter('oriel.ingest.replay.chunks', { description: 'Session replay chunks received' })
+const chunksTotal = meter.createCounter('opklar.ingest.replay.chunks', { description: 'Session replay chunks received' })
 
 /** Session replay chunks from web pages, queued as they came (still compressed), one session per partition key. */
 @Service(SignalPublisher, INGEST_CONFIG)
@@ -20,7 +20,7 @@ export class ReplayIngestService {
   }
 
   async ingest(project: string, body: unknown, userAgent: string) {
-    if (!Buffer.isBuffer(body)) throw new IngestError(400, 'send the chunk as gzipped JSON with content-type application/x-oriel-replay')
+    if (!Buffer.isBuffer(body)) throw new IngestError(400, 'send the chunk as gzipped JSON with content-type application/x-opklar-replay')
     let row: ReplayRow
     try {
       row = toReplayRow(project, body, userAgent)

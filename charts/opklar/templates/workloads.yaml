@@ -2,10 +2,10 @@
 {{- $components := dict
   "ingestion-api" (dict "values" .Values.ingestionApi "ports" (list (dict "name" "http" "port" .Values.ingestionApi.service.httpPort) (dict "name" "grpc" "port" .Values.ingestionApi.service.grpcPort)) "extraEnv" (list (dict "name" "RATE_LIMIT_EVENTS_PER_SEC" "value" (toString .Values.ingestionApi.rateLimitEventsPerSec)) (dict "name" "PORT" "value" (toString .Values.ingestionApi.service.httpPort)) (dict "name" "GRPC_PORT" "value" (toString .Values.ingestionApi.service.grpcPort))))
   "stream-worker" (dict "values" .Values.streamWorker "ports" (list) "extraEnv" (list))
-  "query-api" (dict "values" .Values.queryApi "ports" (list (dict "name" "http" "port" .Values.queryApi.service.port)) "extraEnv" (list (dict "name" "PORT" "value" (toString .Values.queryApi.service.port)) (dict "name" "ORIEL_PUBLIC_URL" "value" .Values.queryApi.publicUrl) (dict "name" "BROWSER_URL" "value" .Values.queryApi.browserUrl) (dict "name" "ALERT_EVAL_SECONDS" "value" (toString .Values.queryApi.alertEvalSeconds)) (dict "name" "ALERT_EMAIL_FROM" "value" .Values.queryApi.alertEmailFrom) (dict "name" "SIGNUP" "value" .Values.queryApi.signup) (dict "name" "ORIEL_INGEST_URL" "value" .Values.queryApi.ingestUrl) (dict "name" "ORIEL_GRPC_URL" "value" .Values.queryApi.grpcUrl) (dict "name" "TRUST_PROXY" "value" (toString .Values.queryApi.trustProxy)) (dict "name" "SMTP_URL" "valueFrom" (dict "secretKeyRef" (dict "name" (include "oriel.secretName" .) "key" "SMTP_URL" "optional" true)))))
+  "query-api" (dict "values" .Values.queryApi "ports" (list (dict "name" "http" "port" .Values.queryApi.service.port)) "extraEnv" (list (dict "name" "PORT" "value" (toString .Values.queryApi.service.port)) (dict "name" "OPKLAR_PUBLIC_URL" "value" .Values.queryApi.publicUrl) (dict "name" "BROWSER_URL" "value" .Values.queryApi.browserUrl) (dict "name" "ALERT_EVAL_SECONDS" "value" (toString .Values.queryApi.alertEvalSeconds)) (dict "name" "ALERT_EMAIL_FROM" "value" .Values.queryApi.alertEmailFrom) (dict "name" "SIGNUP" "value" .Values.queryApi.signup) (dict "name" "OPKLAR_INGEST_URL" "value" .Values.queryApi.ingestUrl) (dict "name" "OPKLAR_GRPC_URL" "value" .Values.queryApi.grpcUrl) (dict "name" "TRUST_PROXY" "value" (toString .Values.queryApi.trustProxy)) (dict "name" "SMTP_URL" "valueFrom" (dict "secretKeyRef" (dict "name" (include "opklar.secretName" .) "key" "SMTP_URL" "optional" true)))))
 }}
 {{- range $name, $c := $components }}
-{{- $fullname := printf "%s-%s" (include "oriel.fullname" $root) $name | trunc 63 | trimSuffix "-" }}
+{{- $fullname := printf "%s-%s" (include "opklar.fullname" $root) $name | trunc 63 | trimSuffix "-" }}
 {{- $selector := dict "app.kubernetes.io/instance" $root.Release.Name "app.kubernetes.io/component" $name }}
 ---
 apiVersion: apps/v1
@@ -13,7 +13,7 @@ kind: Deployment
 metadata:
   name: {{ $fullname }}
   labels:
-    {{- include "oriel.labels" $root | nindent 4 }}
+    {{- include "opklar.labels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $name }}
 spec:
   replicas: {{ $c.values.replicas }}
@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "oriel.labels" $root | nindent 8 }}
+        {{- include "opklar.labels" $root | nindent 8 }}
         app.kubernetes.io/component: {{ $name }}
       annotations:
         # Restart pods when credentials or API keys change.
@@ -41,17 +41,17 @@ spec:
       # Idempotent: topics, ClickHouse schema and API keys. Every pod runs it, so no install order is needed.
       initContainers:
         - name: setup
-          image: {{ include "oriel.image" $root }}
+          image: {{ include "opklar.image" $root }}
           imagePullPolicy: {{ $root.Values.image.pullPolicy }}
           command: [node, dist/services/setup/main.js]
           env:
-            {{- include "oriel.env" $root | nindent 12 }}
+            {{- include "opklar.env" $root | nindent 12 }}
             - name: TOPIC_PARTITIONS
               value: {{ $root.Values.kafka.partitions | quote }}
             - name: TOPIC_REPLICATION_FACTOR
               value: {{ $root.Values.kafka.replicationFactor | quote }}
             - name: API_KEYS
-              valueFrom: { secretKeyRef: { name: {{ include "oriel.secretName" $root }}, key: API_KEYS, optional: true } }
+              valueFrom: { secretKeyRef: { name: {{ include "opklar.secretName" $root }}, key: API_KEYS, optional: true } }
           securityContext: &container-security
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -59,18 +59,18 @@ spec:
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
       containers:
         - name: {{ $name }}
-          image: {{ include "oriel.image" $root }}
+          image: {{ include "opklar.image" $root }}
           imagePullPolicy: {{ $root.Values.image.pullPolicy }}
           command: [node, dist/services/{{ $name }}/main.js]
           env:
-            {{- include "oriel.env" $root | nindent 12 }}
+            {{- include "opklar.env" $root | nindent 12 }}
             - name: OTEL_SERVICE_NAME
               value: {{ $name }}
             {{- with $c.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
-            {{- if and (eq $name "query-api") $root.Values.oidc.issuer }}{{ include "oriel.oidcEnv" $root | nindent 12 }}{{ end }}
-            {{- if and (eq $name "query-api") $root.Values.saml.entryPoint }}{{ include "oriel.samlEnv" $root | nindent 12 }}{{ end }}
-            {{- if and (eq $name "query-api") $root.Values.scim.enabled }}{{ include "oriel.scimEnv" $root | nindent 12 }}{{ end }}
-            {{- if eq $name "query-api" }}{{ include "oriel.secretsEnv" $root | nindent 12 }}{{ end }}
+            {{- if and (eq $name "query-api") $root.Values.oidc.issuer }}{{ include "opklar.oidcEnv" $root | nindent 12 }}{{ end }}
+            {{- if and (eq $name "query-api") $root.Values.saml.entryPoint }}{{ include "opklar.samlEnv" $root | nindent 12 }}{{ end }}
+            {{- if and (eq $name "query-api") $root.Values.scim.enabled }}{{ include "opklar.scimEnv" $root | nindent 12 }}{{ end }}
+            {{- if eq $name "query-api" }}{{ include "opklar.secretsEnv" $root | nindent 12 }}{{ end }}
           {{- with $c.ports }}
           ports:
             {{- range . }}
@@ -103,7 +103,7 @@ kind: Service
 metadata:
   name: {{ $fullname }}
   labels:
-    {{- include "oriel.labels" $root | nindent 4 }}
+    {{- include "opklar.labels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $name }}
 spec:
   type: {{ $c.values.service.type }}

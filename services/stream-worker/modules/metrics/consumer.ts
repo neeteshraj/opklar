@@ -6,8 +6,8 @@ import { MetricProcessor } from './service.ts'
 
 @Consumer(MetricProcessor)
 export class MetricConsumer extends BaseController<MetricProcessor> {
-  @Subscribe(TOPICS.metrics, 'oriel-worker-metrics')
-  @Subscribe(TOPICS.metricsRetry, 'oriel-worker-metrics-retry')
+  @Subscribe(TOPICS.metrics, 'worker-metrics')
+  @Subscribe(TOPICS.metricsRetry, 'worker-metrics-retry')
   flush(messages: Incoming[]) {
     return this.service.process(messages)
   }

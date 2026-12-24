@@ -59,6 +59,7 @@ export function calendar(saved: Schedule, who?: string, now = Date.now()) {
     if (mine && x.who.toLowerCase() !== mine) continue
     lines.push(
       'BEGIN:VEVENT',
+      // As it was when Opklar was called Oriel: by another id a calendar would show the shift twice.
       `UID:${s.id}-${x.from}@oriel`,
       `DTSTAMP:${stamp(now)}`,
       `DTSTART:${stamp(x.from)}`,

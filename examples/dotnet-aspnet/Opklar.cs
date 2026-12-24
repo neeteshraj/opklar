@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
-namespace Oriel;
+namespace Opklar;
 
 public sealed record TrackedEvent(
     [property: JsonPropertyName("event_name")] string EventName,
@@ -15,9 +15,9 @@ public sealed record TrackedEvent(
 }
 
 /// <summary>Queues events in memory and sends them in batches from a background service.</summary>
-public sealed class OrielClient(IHttpClientFactory http, ILogger<OrielClient> logger) : BackgroundService
+public sealed class OpklarClient(IHttpClientFactory http, ILogger<OpklarClient> logger) : BackgroundService
 {
-    public const string HttpClientName = "oriel";
+    public const string HttpClientName = "opklar";
     private const int MaxBatch = 500;
     private static readonly System.Text.Json.JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -71,17 +71,17 @@ public sealed class OrielClient(IHttpClientFactory http, ILogger<OrielClient> lo
     }
 }
 
-public static class OrielExtensions
+public static class OpklarExtensions
 {
-    public static IServiceCollection AddOriel(this IServiceCollection services, Uri url, string apiKey)
+    public static IServiceCollection AddOpklar(this IServiceCollection services, Uri url, string apiKey)
     {
-        services.AddHttpClient(OrielClient.HttpClientName, c =>
+        services.AddHttpClient(OpklarClient.HttpClientName, c =>
         {
             c.BaseAddress = url;
             c.Timeout = TimeSpan.FromSeconds(10);
             c.DefaultRequestHeaders.Add("X-API-Key", apiKey);
         });
-        services.AddSingleton<OrielClient>();
-        return services.AddHostedService(p => p.GetRequiredService<OrielClient>());
+        services.AddSingleton<OpklarClient>();
+        return services.AddHostedService(p => p.GetRequiredService<OpklarClient>());
     }
 }

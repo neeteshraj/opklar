@@ -2,7 +2,7 @@ import { histogramQuantile } from '../../../shared/metric.ts'
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
-import { type Labels, MetricRepository, type PointRow } from './repository.ts'
+import { byPresentName, type Labels, MetricRepository, type PointRow } from './repository.ts'
 import { AGGS, kindOf, type MetricQuery } from './schema.ts'
 
 const STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_400]
@@ -14,7 +14,7 @@ export type MetricSeries = { labels: Labels; points: [number, number | null][] }
 export class MetricService extends BaseService<MetricRepository> {
   async catalog(project: string) {
     const metrics = await this.repo.catalog(project)
-    return metrics.map((m) => ({ ...m, kind: kindOf(m), aggregations: AGGS[kindOf(m)] }))
+    return byPresentName(metrics).map((m) => ({ ...m, kind: kindOf(m), aggregations: AGGS[kindOf(m)] }))
   }
 
   /** What can be grouped and filtered on: "service", then attribute and resource keys. */

@@ -3,14 +3,14 @@
 // where to, and with which key, come from the standard OTEL_EXPORTER_OTLP_* variables.
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using Oriel;
+using Opklar;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddOriel(new Uri(builder.Configuration["ORIEL_URL"] ?? "http://localhost:8080"), builder.Configuration["ORIEL_API_KEY"] ?? "dev-ingest-key");
+builder.Services.AddOpklar(new Uri(builder.Configuration["OPKLAR_URL"] ?? "http://localhost:8080"), builder.Configuration["OPKLAR_API_KEY"] ?? "dev-ingest-key");
 
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "orders"))
@@ -27,7 +27,7 @@ var placed = meter.CreateCounter<long>("orders.placed", description: "Orders, by
 var value = meter.CreateHistogram<double>("orders.value", unit: "USD", description: "Value of each placed order");
 var source = new ActivitySource("orders");
 
-app.MapPost("/orders", async (OrderRequest req, IHttpClientFactory http, OrielClient oriel, ILogger<Program> log) =>
+app.MapPost("/orders", async (OrderRequest req, IHttpClientFactory http, OpklarClient opklar, ILogger<Program> log) =>
 {
     var catalog = http.CreateClient("catalog");
     var product = await catalog.GetFromJsonAsync<Product>($"/products/{req.ProductId}").ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : null);
@@ -66,7 +66,7 @@ app.MapPost("/orders", async (OrderRequest req, IHttpClientFactory http, OrielCl
     value.Record(amount);
     log.LogInformation("order {OrderId} placed: {Quantity} x {Product} for {Amount}", orderId, req.Quantity, product.Name, amount);
     // A product event too: what the business cares about, beside the telemetry.
-    oriel.Track(new TrackedEvent("order_placed", req.Customer, Properties: new Dictionary<string, object> { ["order_id"] = orderId, ["amount"] = amount, ["product_id"] = req.ProductId }));
+    opklar.Track(new TrackedEvent("order_placed", req.Customer, Properties: new Dictionary<string, object> { ["order_id"] = orderId, ["amount"] = amount, ["product_id"] = req.ProductId }));
     return Results.Created($"/orders/{orderId}", new { order_id = orderId, amount });
 });
 

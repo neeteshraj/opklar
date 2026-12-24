@@ -17,13 +17,16 @@ export type Message = {
 }
 export type Outgoing = { url: string; headers: Record<string, string>; body: unknown }
 
-/** One incident per rule in PagerDuty and Opsgenie, so firing again updates it and resolving closes it. */
+/**
+ * One incident per rule in PagerDuty and Opsgenie, so firing again updates it and resolving closes it. The key begins
+ * as it did when Opklar was called Oriel: under another, an incident open at the upgrade would never be closed.
+ */
 const incidentKey = (m: Message) => (m.kind === 'test' ? `oriel-test-${m.rule.id}-${Date.parse(m.at) || 0}` : `oriel-${m.rule.id}`)
 const JSON_TYPE = { 'content-type': 'application/json' }
 // The colour of the side bar in Teams, Discord and Slack-like cards.
 const COLOUR = { firing: 0xe5484d, resolved: 0x30a46c, test: 0x7262ff }
 
-export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): Outgoing {
+export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message, source = 'opklar'): Outgoing {
   const links = [...(m.link ? [{ text: 'Open in Opklar', url: m.link }] : []), ...(m.replay ? [{ text: 'Watch a replay', url: m.replay }] : [])]
   switch (ch.type) {
     case 'webhook':
@@ -48,7 +51,7 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
           event_action: 'trigger',
           payload: {
             summary: m.headline.slice(0, 1024),
-            source: 'oriel',
+            source,
             severity: m.kind === 'test' ? 'info' : (m.rule.severity ?? 'warning'),
             timestamp: m.at,
             component: m.rule.name,
@@ -75,7 +78,8 @@ export function outgoing(ch: Exclude<Channel, { type: 'email' }>, m: Message): O
           description: `${m.message}${m.link ? `\n\nOpen in Opklar: ${m.link}` : ''}${m.replay ? `\nWatch a replay: ${m.replay}` : ''}`.slice(0, 15000),
           priority,
           source: 'Opklar',
-          tags: ['oriel', ...(m.rule.severity ? [m.rule.severity] : [])],
+          // Both names: rules at Opsgenie may go by the former one.
+          tags: ['opklar', 'oriel', ...(m.rule.severity ? [m.rule.severity] : [])],
           details: { rule: m.rule.name, ...(m.value !== null ? { value: String(m.value) } : {}), ...(m.link ? { link: m.link } : {}) },
         },
       }

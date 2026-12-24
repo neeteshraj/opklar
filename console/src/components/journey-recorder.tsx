@@ -7,7 +7,7 @@ import { ErrorBox, Field } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { api } from '@/lib/api'
+import { api, projectHeaders } from '@/lib/api'
 import { useProjectId } from '@/lib/session'
 
 const KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace'])
@@ -69,7 +69,7 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
     const tick = async () => {
       while (!stop) {
         try {
-          const r = await fetch(`/v1/uptime/recordings/${id}/frame`, { headers: project ? { 'x-oriel-project': project } : {}, credentials: 'same-origin' })
+          const r = await fetch(`/v1/uptime/recordings/${id}/frame`, { headers: projectHeaders(project), credentials: 'same-origin' })
           if (r.status === 404) {
             setError('The recording closed (ten idle minutes, or the server restarted). Start again.')
             return
