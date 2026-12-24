@@ -18,16 +18,17 @@ clean: ## Stop the stack and DELETE its data
 logs: ## Follow the service logs
 	$(COMPOSE) logs -f ingestion-api stream-worker query-api
 
-test: node_modules ## Lint, typecheck, build and unit tests
+test: node_modules console/node_modules ## Lint, typecheck, build and unit tests
 	npm run lint && npm run typecheck && npm test
 
-check: node_modules ## Everything CI checks, on this machine, at once (needs Docker, helm, jq and trivy)
+check: node_modules console/node_modules ## Everything CI checks, on this machine, at once (needs Docker, helm, jq and trivy)
 	bash scripts/release.sh check
 
-release: node_modules ## The checks, then the image for amd64 and arm64: PUSH=1 publishes it to ghcr.io
+release: node_modules console/node_modules ## The checks, then the image for amd64 and arm64: PUSH=1 publishes it to ghcr.io
 	bash scripts/release.sh release
 
-e2e: node_modules ## End-to-end tests (needs `make up`)
+e2e: node_modules console/node_modules ## End-to-end tests (needs `make up`)
+	npm run build --prefix console
 	npm run e2e
 
 demo: node_modules ## Send demo traffic (traces from six services, plus events) until Ctrl-C: make demo RATE=20
@@ -56,6 +57,10 @@ replay-dlq: ## Re-enqueue dead letters: make replay-dlq -- --since=1h --error=TE
 
 node_modules: package-lock.json
 	npm ci
+	@touch $@
+
+console/node_modules: console/package-lock.json
+	npm ci --prefix console
 	@touch $@
 
 .PHONY: help up demo down clean logs test check release e2e bench burst chaos replay-dlq helm-test
