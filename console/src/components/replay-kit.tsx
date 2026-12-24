@@ -1,7 +1,7 @@
 // Small pieces that the lists of visits and the player share, kept apart from rrweb so that the lists do not load it.
 import { Fragment } from 'react'
 import type { Tone } from '@/components/kit'
-import { compact } from '@/lib/format'
+import { compact, many } from '@/lib/format'
 
 export const mmss = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`
 
@@ -25,7 +25,6 @@ export function wrongsOf(v: { rage: number; errors: number; dead: number; failed
   ]
   return all.filter((w) => w.n > 0).sort((a, b) => Number(b.tone === 'red') - Number(a.tone === 'red'))
 }
-export const many = (n: number, what: string) => `${compact(n)} ${what}${n === 1 ? '' : 's'}`
 
 /** A number of what went wrong, in the middle of quiet words. */
 export const INK = { red: 'font-semibold text-error', amber: 'font-semibold text-warn' }

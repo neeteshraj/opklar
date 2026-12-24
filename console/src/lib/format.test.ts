@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fromField, setDisplay, toField } from './display.ts'
-import { between, bytes, clock, dateOf, duration, moment, percent, rate, roughly, until, when } from './format.ts'
+import { between, bytes, clock, dateOf, duration, many, moment, percent, rate, roughly, until, when } from './format.ts'
 
 test('clock: the chosen zone and clock; milliseconds today, before any AM/PM; the date otherwise', () => {
   setDisplay({ timezone: 'UTC', clock: '24h' })
@@ -22,6 +22,7 @@ test('numbers with their units, as one says them', () => {
   assert.deepEqual(say(rate, 0.157, 3.9, 38.4, 1234, 45_600), ['9.42/min', '3.9/s', '38.4/s', '1,234/s', '45.6K/s'])
   assert.deepEqual(say(percent, 0, 0.0005, 0.031, 0.4237, 0.9995, 1), ['0%', '0.05%', '3.1%', '42.4%', '99.95%', '100%'])
   assert.deepEqual(say(bytes, 512, 200 * 1024 ** 2, 1.5 * 1024 ** 3), ['512 B', '200 MB', '1.5 GB'])
+  assert.deepEqual([0, 1, 2, 45_600].map((n) => many(n, 'line')), ['0 lines', '1 line', '2 lines', '45.6K lines'])
 })
 
 test('when it began and until when it goes on, as one says it', () => {

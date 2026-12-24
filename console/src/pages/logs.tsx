@@ -13,7 +13,7 @@ import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { api, type LogFacets, type LogHistogram, type LogLine, type LogPage, type Params, useApi } from '@/lib/api'
 import { formatTime, hourOf } from '@/lib/display'
-import { ago, clock, compact, percent } from '@/lib/format'
+import { ago, clock, compact, many, percent } from '@/lib/format'
 import { usePreferences } from '@/lib/preferences'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -85,7 +85,7 @@ export function LogsPage() {
     <>
       <PageBar
         title="Logs"
-        state={!!all && (search.level ? `${compact(all)} ${all === 1 ? 'line' : 'lines'}` : bad ? <State tone="red">{compact(bad)} {bad === 1 ? 'error' : 'errors'} in {compact(all)} lines</State> : <State tone="green">{compact(all)} lines, no errors</State>)}
+        state={!!all && (search.level ? many(all, 'line') : bad ? <State tone="red">{many(bad, 'error')} in {many(all, 'line')}</State> : <State tone="green">{many(all, 'line')}, no errors</State>)}
       >
         <SavedViews page="logs" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
         <Button variant="outline" size="sm" aria-pressed={!!search.live} onClick={() => set({ live: search.live ? undefined : true })}>
@@ -260,7 +260,7 @@ function Patterns({ filters, onOpen }: { filters: Params; onOpen: (q: string) =>
       <section aria-label="Log patterns" className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {!!data?.patterns.length && (
           <p className="text-muted-foreground">
-            {data.patterns.length} kinds of message in {data.truncated ? `the latest ${compact(data.sampled)}` : compact(data.sampled)} lines. What differs from line to line is grey.
+            {many(data.patterns.length, 'kind')} of message in {data.truncated && 'the latest '}{many(data.sampled, 'line')}. What differs from line to line is grey.
           </p>
         )}
         <DataTable

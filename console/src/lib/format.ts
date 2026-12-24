@@ -11,6 +11,8 @@ const signedPct = nf({ style: 'percent', maximumFractionDigits: 1, signDisplay: 
 export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 export const fmt = (v: number | null | undefined) => (!isNum(v) ? '–' : Number.isInteger(v) ? integer.format(v) : decimal.format(v))
 export const compact = (v: number | null | undefined) => (!isNum(v) ? '–' : Math.abs(v) < 10_000 ? fmt(v) : compactNf.format(v))
+/** A number and what it counts: 1 line, 2 lines. */
+export const many = (n: number, what: string) => `${compact(n)} ${what}${n === 1 ? '' : 's'}`
 /** One decimal; two close to nothing and close to everything, where 0.05% and 99.95% must not be rounded away. */
 export const percent = (v: number | null | undefined) => (!isNum(v) ? '–' : (v < 0.01 || v > 0.99 ? pctFine : pct).format(v))
 export const signedPercent = (v: number | null | undefined) => (!isNum(v) ? '–' : signedPct.format(v))

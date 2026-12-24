@@ -9,7 +9,7 @@ import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { type NodeKind, type Protocol, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
-import { compact, duration, percent } from '@/lib/format'
+import { duration, many, percent } from '@/lib/format'
 import { dotsFor, type Zone } from '@/lib/health'
 import { useProjectId } from '@/lib/session'
 import { useTheme } from '@/lib/theme'
@@ -250,7 +250,7 @@ export function ServiceMapPage() {
   )
 }
 
-const figures = (c: Call) => `${c.label ?? CALLS[c.protocol]}${c.detail ? ` ${c.detail}` : ''}, ${compact(c.calls)} calls, p95 ${duration(c.p95_ms)}${c.error_rate > 0 ? `, ${percent(c.error_rate)} fail` : ''}`
+const figures = (c: Call) => `${c.label ?? CALLS[c.protocol]}${c.detail ? ` ${c.detail}` : ''}, ${many(c.calls, 'call')}, p95 ${duration(c.p95_ms)}${c.error_rate > 0 ? `, ${percent(c.error_rate)} fail` : ''}`
 
 /** A soft sheet behind the parts of each group, drawn round where they are now, so it follows those moved by hand. */
 function sheets(parts: PartNode[], grouping: Grouping, room: Room): GroupNode[] {
