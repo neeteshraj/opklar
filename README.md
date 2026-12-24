@@ -93,8 +93,22 @@ Opklar aims to cover everything an observability platform should, then go furthe
 
 ### Next
 
-- [ ] PromQL in metric panels and alert rules, so that Grafana dashboards and Prometheus rules can be brought over
-- [ ] Later: replay of mobile apps (native SDKs)
+**PromQL and Grafana**
+
+- [ ] PromQL in metric panels
+- [ ] PromQL in alert rules
+- [ ] Prometheus rule files brought over as alert rules
+- [ ] Grafana dashboards brought over
+- [ ] A Prometheus query API, so that Grafana can read from Opklar
+
+**Console**
+
+- [ ] SLOs edited in the console, not only made and deleted
+- [ ] A project deleted with all its data
+
+**Later**
+
+- [ ] Replay of mobile apps (native SDKs)
 
 ### Done
 
