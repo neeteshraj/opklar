@@ -91,11 +91,112 @@ Every view's state lives in the URL, so any view can be bookmarked or shared.
 
 Opklar aims to cover everything an observability platform should, then go further by joining it with product data.
 
-| | |
-|---|---|
-| **Done** | Traces and APM, service map, external and database calls, logs with live tail and trace links, metrics (explorer, runtime, database connection pools), dashboards over metrics, traces, logs and exceptions, alerts on all four (thresholds, anomalies, new exceptions and regressions; to email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and webhooks), exceptions grouped by cause with the service where each failure started, source maps for minified browser stacks, Kubernetes and hosts, product events, funnels with the errors and slow requests behind each drop-off, retention, one person's timeline across events, requests, logs and errors, who an incident affected, dashboard variables, on-call covers for a swap or a day off, a calendar feed of each on-call schedule for any calendar to subscribe to, alert silencing, by hand or planned ahead for chosen services (once or every day or week), alert rules exported and imported as JSON, a project's whole setup (dashboards, rules, on-call, uptime, SLOs, status pages) as one file, with a dry run of what an import would change, a history of every setup change with who made it and the settings before and after, and any version restored (deleted items brought back under their id), on-call schedules with routing and escalation, Apdex and key operations, LLM calls, log pipelines, long retention with object storage, audit trail, two-factor sign-in, single sign-on (OpenID Connect and SAML 2.0) with SCIM provisioning of people and of groups as project roles (set in the console or in settings, custom roles included), automatic sign-out, erasure of one person's data, uptime checks with TLS certificate expiry, TCP port and DNS record checks, heartbeats from scheduled jobs (late, failed, and how long runs take), tags to filter checks and pause them together, checks exported and imported as JSON, uptime outages routed to whoever is on call and escalated when nobody acknowledges, and kept as incidents with their timeline and review, alert rules and dashboard panels on uptime results (time taken, failures, browser vitals), multi-step API checks with assertions and values carried between steps, with secrets kept encrypted, browser checks in a real Chrome with timings, journeys (clicks, typing, pages in order, written or recorded by clicking through the site) and a screenshot when they fail, run from the server or from probe agents with a browser of their own, web vitals from browser checks beside those from real visits, public status pages (on their own domains too) with incidents and maintenance windows (repeating too) (which hold uptime alerts and stay out of uptime), email subscribers on status pages, uptime checks from more than one place with probe agents, session replay joined to traces (masked in the browser: strict, form fields only, or off; one person to a recording), rage clicks and dead clicks found in replays, with alerts that link to a replay to watch and dashboard panels on them, replays of the people an exception happened to, or an incident touched, on its page, their rage and dead clicks and page errors on the person's timeline, errors thrown in the page grouped with the backend's exceptions by the original code from source maps, one group across builds, each with its replay, the share of visits and people free of them per release and against the release before, with alerts and dashboard panels on it, Core Web Vitals per page from real visits, with alerts and dashboard panels on them, deployments judged on their first half hour, with alerts when one makes things worse and markers on charts, continuous profiling from the Pyroscope SDKs with flame graphs, each trace's own profile, and profiles compared before and after a deploy, OpenTelemetry profiles (OTLP over HTTP and gRPC, and so the eBPF profiler), and JFR from the Java agent, alerts and dashboard panels on a function's share of CPU or memory, incidents with a timeline of alerts, actions, deploys, new exceptions and notes, and reviews drafted from it, with their action items tracked across incidents, a weekly reliability report by email, alert noise (rules that flap, fire all the time or go ignored) with fixes applied in one step after replaying them on past data, and replay of any rule in the editor before it is saved, error budgets on uptime checks |
-| **Next** | PromQL in metric panels and alert rules, so that Grafana dashboards and Prometheus rules can be brought over |
-| **Beyond** | Replay of mobile apps (native SDKs) |
+### Next
+
+- [ ] PromQL in metric panels and alert rules, so that Grafana dashboards and Prometheus rules can be brought over
+- [ ] Later: replay of mobile apps (native SDKs)
+
+### Done
+
+**Services and traces**
+
+- [x] Traces and APM
+- [x] Service map
+- [x] External calls, database calls and LLM calls
+- [x] Apdex and key operations
+- [x] SLOs with error budgets, on services and on uptime checks
+- [x] Deployments judged on their first half hour, marked on charts, with alerts when one makes things worse
+
+**Logs, metrics and infrastructure**
+
+- [x] Logs with live tail and trace links
+- [x] Log pipelines
+- [x] Metrics: explorer, runtime and database connection pools
+- [x] Kubernetes and hosts
+- [x] Long retention with object storage
+
+**Dashboards**
+
+- [x] Panels over metrics, traces, logs and exceptions
+- [x] Panels on uptime, web vitals, rage clicks, error-free visits and a function's share of CPU or memory
+- [x] Variables
+
+**Exceptions**
+
+- [x] Grouped by cause, with the service where each failure started
+- [x] Source maps for minified browser stacks
+- [x] Errors thrown in the page grouped with the backend's: one group across builds, each with its replay
+- [x] Share of visits and people free of errors, per release and against the release before
+
+**Alerts**
+
+- [x] On metrics, traces, logs and exceptions: thresholds, anomalies, new exceptions and regressions
+- [x] On uptime, web vitals, rage clicks, error-free visits and a function's share of CPU or memory
+- [x] Sent to email, Slack, PagerDuty, Opsgenie, Microsoft Teams, Discord, Telegram and webhooks
+- [x] Silences, by hand or planned ahead for chosen services: once, or every day or week
+- [x] Any rule replayed on past data before it is saved
+- [x] Noisy rules found (flapping, always firing, ignored) and fixed in one step
+
+**On call and incidents**
+
+- [x] On-call schedules with routing and escalation
+- [x] Covers for a swap or a day off
+- [x] A calendar feed of each schedule
+- [x] Incidents with a timeline of alerts, actions, deploys, new exceptions and notes
+- [x] Who an incident affected
+- [x] Reviews drafted from the timeline, with their action items tracked across incidents
+- [x] A weekly reliability report by email
+
+**Uptime**
+
+- [x] HTTP, TCP port and DNS record checks, with TLS certificate expiry
+- [x] Heartbeats from scheduled jobs: late, failed, and how long runs take
+- [x] Multi-step API checks with assertions, values carried between steps and encrypted secrets
+- [x] Browser checks in a real Chrome, with timings, web vitals and a screenshot when they fail
+- [x] Journeys through several pages, written or recorded by clicking through the site
+- [x] Checks from more than one place, with probe agents that can bring their own browser
+- [x] Outages routed to whoever is on call, escalated when nobody acknowledges, and kept as incidents
+- [x] Tags to filter checks and pause them together
+
+**Status pages**
+
+- [x] Public pages, on their own domains too
+- [x] Incidents and email subscribers
+- [x] Maintenance windows, repeating too, that hold uptime alerts and stay out of uptime
+
+**Product analytics and session replay**
+
+- [x] Product events and retention
+- [x] Funnels, with the errors and slow requests behind each drop-off
+- [x] One person's timeline across events, requests, logs, errors and rage clicks
+- [x] Session replay joined to traces, one person to a recording
+- [x] Masking in the browser: strict, form fields only, or off
+- [x] Rage clicks and dead clicks found in replays, with alerts that link to one to watch
+- [x] Replays of the people an exception or an incident touched, on its page
+- [x] Core Web Vitals per page from real visits
+
+**Profiling**
+
+- [x] Continuous profiling from the Pyroscope SDKs, with flame graphs
+- [x] OpenTelemetry profiles over HTTP and gRPC, so the eBPF profiler too
+- [x] JFR from the Java agent
+- [x] Each trace's own profile
+- [x] Profiles compared before and after a deploy
+
+**Setup**
+
+- [x] A project's whole setup as one file, with a dry run of what an import would change
+- [x] Alert rules and uptime checks exported and imported as JSON
+- [x] A history of every change, with who made it and the settings before and after
+- [x] Any earlier version restored, deleted items included
+
+**Access and privacy**
+
+- [x] Two-factor sign-in and automatic sign-out
+- [x] Single sign-on with OpenID Connect and SAML 2.0
+- [x] People provisioned with SCIM, and groups as project roles, custom roles included
+- [x] Audit trail
+- [x] Erasure of one person's data
 
 ## Reliability
 
