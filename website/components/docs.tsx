@@ -577,7 +577,7 @@ remote_write:
             <strong>Traces</strong> open as a waterfall or a flame graph: zoom into any span, search by name, service or id, see each span’s logs beside it, and the critical path the request waited on.
           </li>
           <li>
-            <strong>Service map</strong>, <strong>datastores</strong> and <strong>external calls</strong> come from the spans themselves: databases, caches, queues and third-party APIs, each with its rate, errors and latency. Calls to a language model go by its provider’s name.
+            <strong>Service map</strong>, <strong>datastores</strong> and <strong>external calls</strong> come from the spans themselves: databases, caches, queues and third-party APIs, each with its rate, errors and latency. On the map, dots run along every line from caller to called, closer together the busier it is, and red leads to what is broken. Calls to a language model go by its provider’s name.
           </li>
           <li>
             <strong>Kubernetes and hosts</strong> show nodes, pods and machines from the Collector’s metrics, linked to the services on them.
@@ -1181,7 +1181,7 @@ service:
       <>
         <H2 id="retention">Retention</H2>
         <p>
-          The server owner sets it under Settings, Data retention, and ClickHouse applies it. By default traces, logs and exceptions are kept 15 days, metrics 30, product events until deleted. Session replays are kept 30 days, profiles 15, the audit trail 400. To plan the disk, count on about 60 bytes for a log line, 80 for a span and 9 for a metric point, as measured on a real system.
+          The server owner sets it under Settings, Data retention, and ClickHouse applies it. By default traces, logs and exceptions are kept 15 days, metrics 30, product events until deleted. Session replays are kept 30 days, profiles 15, the audit trail 400. A page asked for a longer range shows all there is. To plan the disk, count on about 60 bytes for a log line, 80 for a span and 9 for a metric point, as measured on a real system.
         </p>
         <H2 id="object-storage">Older data in object storage</H2>
         <p>

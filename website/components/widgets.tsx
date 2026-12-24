@@ -36,14 +36,15 @@ const CALLS: [number, number, boolean][] = [[0, 1, false], [1, 2, false], [1, 3,
 
 const ring = (share: number) => ({ strokeDasharray: `${share} 100` })
 
-/** What calls what. Red is the search that got slow, and the database it waits for. */
+/** What calls what, with dots on their way from caller to called. Red is the search that got slow, and the database it waits for. */
 export const ServiceMap = () => (
   <svg className="service-map" viewBox="0 0 700 470" aria-hidden="true">
     {CALLS.map(([a, b, bad]) => {
       const [, x1, y1] = NODES[a]!
       const [, x2, y2] = NODES[b]!
       const mid = (x1 + x2) / 2
-      return <path key={`${a}-${b}`} className={bad ? 'bad' : undefined} d={`M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`} />
+      const d = `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`
+      return <g key={`${a}-${b}`} className={bad ? 'bad' : undefined}><path d={d} /><path className="dots" d={d} /></g>
     })}
     {NODES.map(([n, x, y, icon, bad]) => (
       <g key={n} transform={`translate(${x} ${y})`} className={bad ? 'bad' : undefined}>

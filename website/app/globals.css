@@ -157,7 +157,12 @@ h3 { font-size: clamp(25px, 2.2vw, 34px); line-height: 1.15; }
 /* What calls what */
 .service-map { display: block; width: 100%; height: 100%; }
 .service-map path { fill: none; stroke: #c4cad2; stroke-width: 2; }
-.service-map path.bad { stroke: var(--red); stroke-width: 3; }
+.service-map .dots { display: none; stroke: var(--faint); }
+.service-map .bad path { stroke: var(--red); }
+@media (prefers-reduced-motion: no-preference) {
+  .service-map .dots { display: inline; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0 24; animation: along .8s linear infinite; }
+  @keyframes along { to { stroke-dashoffset: -24; } }
+}
 .service-map circle { fill: #fff; stroke: #c4cad2; stroke-width: 1.5; }
 .service-map .bad circle { fill: var(--red); stroke: var(--red); }
 .service-map g { fill: var(--fg); }
