@@ -329,7 +329,8 @@ function TitleInput({ value, onDone }: { value: string; onDone: (title: string) 
 
 /** A filter that belongs to this dashboard: one value of an attribute, from those that were sent. */
 function VariablePill({ variable: v, value, range, onChange }: { variable: DashboardVariable; value?: string; range: { from: number; to: number }; onChange: (v?: string) => void }) {
-  const values = useApi<{ values: { value: string; count: number }[] }>('/v1/attributes/values', { key: v.key, from: iso(range.from), to: iso(range.to) }, { staleTime: 60_000 })
+  // The server looks through seven days at most for these: of a longer range, the latest.
+  const values = useApi<{ values: { value: string; count: number }[] }>('/v1/attributes/values', { key: v.key, from: iso(Math.max(range.from, range.to - 7 * 86_400_000)), to: iso(range.to) }, { staleTime: 60_000 })
   return <FilterMenu single label={v.label} options={values.data?.values} value={value ? [value] : []} onChange={(x) => onChange(x?.[0])} empty={whyEmpty(values, `Nothing sent ${v.key} in this range`)} />
 }
 

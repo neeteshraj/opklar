@@ -280,7 +280,12 @@ test('logs: every record stored, searchable by text, level, service, attribute a
   const facets = (await read(`/v1/logs/facets?service=${svc}&level=error`)).body
   assert.deepEqual(facets.levels.map((l: any) => l.value).sort(), ['debug', 'error', 'info', 'warn']) // a facet ignores its own filter
   assert.equal(facets.services.find((f: any) => f.value === svc)?.count, 1)
-  assert.equal((await read('/v1/logs?from=2020-01-01T00:00:00Z')).status, 400)
+  assert.equal((await q('from=2020-01-01T00:00:00Z')).body.logs.length, 5) // further back than logs are kept: all there is
+})
+
+test('a range longer than something is kept is answered with all there is of it', async () => {
+  const kept = ['/v1/logs/histogram?', '/v1/logs/facets?', '/v1/logs/patterns?', '/v1/logs/series?', '/v1/exceptions?', '/v1/exceptions/series?', '/v1/services?', '/v1/operations?', '/v1/traces?', '/v1/traces/compare?by=errors&', '/v1/traces/series?measure=p95&', '/v1/traces/series?measure=p95&where=region:eu&', '/v1/replays?', '/v1/replays/releases?', '/v1/profiles/types?', '/v1/uptime/vitals?', '/v1/incidents?']
+  for (const path of kept) assert.equal((await read(`${path}from=2020-01-01T00:00:00Z`)).status, 200, path)
 })
 
 test('log patterns: lines differing only in ids, numbers and quoted values group together', async () => {
@@ -1023,7 +1028,6 @@ test('trace and log series for dashboard panels: rate, errors, latency, counts, 
   // An attribute filter reads raw spans: api in eu only.
   const eu = await series('/v1/traces/series', 'measure=rate&step=3600&where=region:eu')
   assert.equal(Math.round(total(eu.series[0]) * 3600), 5)
-  assert.equal((await read(`/v1/traces/series?from=${new Date(Date.now() - 20 * 86_400_000).toISOString()}&where=region:eu`)).status, 400)
 
   await eventually(async () => {
     const byLevel = byLabel(await series('/v1/logs/series', 'group_by=level&step=3600'), 'level')

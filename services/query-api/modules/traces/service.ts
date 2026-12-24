@@ -1,6 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
+import { retention } from '../../lib/retention.ts'
 import { lines, stepsOf } from '../../lib/series.ts'
 import { classifyDatastore, classifyOutside, classifyService, type NodeKind, protocolLabel } from './node-kinds.ts'
 import { TraceRepository } from './repository.ts'
@@ -290,8 +291,9 @@ export class TraceService extends BaseService<TraceRepository> {
   }
 
   /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. `zeros`: false for only what there was. */
-  async series(project: string, q: SeriesQuery, w: Window, zeros = true) {
-    if (q.where?.length && w.to - w.from > 15 * DAY) throw fail(400, 'where: attribute filters read raw spans, which are kept for 15 days')
+  async series(project: string, q: SeriesQuery, asked: Window, zeros = true) {
+    // Attribute filters read the raw spans, which may be kept less long than the rollup.
+    const w = q.where?.length ? { ...asked, from: Math.max(asked.from, asked.to - retention().traces * DAY) } : asked
     const { step, origin } = stepsOf(w, q.step, SERIES_STEPS)
     const rows = await this.repo.series(project, q, w, step, origin)
     // The rollup holds whole minutes: the one the window begins in is not read, and is no 0.

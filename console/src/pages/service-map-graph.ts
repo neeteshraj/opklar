@@ -88,7 +88,8 @@ export const NARROW: Room = { width: 126, height: 128, gap: 6 }
  */
 export function layout({ parts, calls }: Graph, grouping: Grouping, { width, height, gap }: Room) {
   const g = new dagre.graphlib.Graph({ compound: grouping !== 'none' })
-  g.setGraph({ rankdir: 'LR', nodesep: 18, edgesep: 36, ranksep: gap })
+  // Greedy: where parts call each other in a ring, the one that calls most and is called least comes first.
+  g.setGraph({ rankdir: 'LR', acyclicer: 'greedy', nodesep: 18, edgesep: 36, ranksep: gap })
   g.setDefaultEdgeLabel(() => ({}))
   for (const { node } of parts) {
     g.setNode(node.id, { width, height })
@@ -108,4 +109,41 @@ export function layout({ parts, calls }: Graph, grouping: Grouping, { width, hei
     spots: new Map(parts.map(({ node: { id } }) => [id, { x: g.node(id).x - width / 2, y: g.node(id).y - height / 2 }])),
     via: new Map(calls.map((c) => [c.id, between(c)])),
   }
+}
+
+type Spot = { x: number; y: number }
+/** How a line gets to the called: past the columns between, at these points; back, along a lane, when it stands to the left; or round the side of the column both stand in. */
+export type Way = { past: Spot[]; lane?: number; beside?: boolean }
+
+/** The height at which a line passes these parts without touching a circle or a name, with the least detour on its way from one height to another. */
+function clear(parts: Spot[], from: number, to: number, height: number) {
+  const free = (y: number) => parts.every((p) => y < p.y - 8 || y > p.y + height)
+  const detour = (y: number) => Math.abs(y - from) + Math.abs(y - to)
+  return [from, to, ...parts.flatMap((p) => [p.y - 10, p.y + height + 2])].filter(free).sort((a, b) => detour(a) - detour(b))[0]!
+}
+
+/** The way of every line: as laid out, or, where a part moved by hand is at its end or in its way, past what stands between now. */
+export function ways(calls: Call[], places: ReturnType<typeof layout>, moved: Record<string, Spot>, { width, height }: Room): Map<string, Way> {
+  const at = (id: string) => moved[id] ?? places.spots.get(id)!
+  const all = [...places.spots.keys()].map(at)
+  const byHand = Object.keys(moved).filter((id) => places.spots.has(id)).map(at)
+  // Lines leave and arrive at the middle of the circles, 30 below the top of their rooms.
+  const middle = (p: Spot) => p.y + 30
+  return new Map(calls.map((c): [string, Way] => {
+    const [from, to] = [at(c.source), at(c.target)]
+    const across = to.x - from.x
+    if (Math.abs(across) < 80) return [c.id, { past: [], beside: true }]
+    if (across < 0) return [c.id, { past: [], lane: clear(all.filter((p) => p.x > to.x - width && p.x < from.x + width), middle(from), middle(to), height) }]
+    const laidOut = places.via.get(c.id)!
+    const inTheWay = byHand.some((p) => laidOut.some((v) => v.x > p.x && v.x < p.x + width && v.y > p.y - 8 && v.y < p.y + height))
+    if (!moved[c.source] && !moved[c.target] && !inTheWay) return [c.id, { past: laidOut }]
+    const columns: Spot[][] = []
+    for (const p of all.filter((p) => p.x > from.x + width / 2 && p.x < to.x - width / 2).sort((a, b) => a.x - b.x)) {
+      const last = columns.at(-1)
+      if (last && p.x < last[0]!.x + width) last.push(p)
+      else columns.push([p])
+    }
+    let y = middle(from)
+    return [c.id, { past: columns.map((column) => ({ x: (column[0]!.x + column.at(-1)!.x + width) / 2, y: (y = clear(column, y, middle(to), height)) })) }]
+  }))
 }

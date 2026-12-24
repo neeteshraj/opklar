@@ -1,11 +1,11 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, windowSchema } from '../../lib/http.ts'
+import { DAY, keptWindow } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { AuditService } from './service.ts'
 
-const query = windowSchema(7 * DAY, 400 * DAY, 'the audit trail is kept for 400 days').and(
+const query = keptWindow(7 * DAY, () => 400 * DAY).and(
   z.object({
     actor: z.string().max(254).optional(),
     outcome: z.enum(['ok', 'denied', 'failed']).optional(),

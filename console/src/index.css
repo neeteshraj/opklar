@@ -293,11 +293,16 @@
   background: color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
-/* The service map's moving dots, for people who have not asked their system for less motion. */
-@media (prefers-reduced-motion: reduce) {
-  .flow-dots {
-    display: none;
-  }
+/* The service map's dots, on their way along a line: --gap apart, all at one speed. */
+.flow-dots {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 0 var(--gap);
+  animation: flow linear infinite;
+}
+@keyframes flow {
+  to { stroke-dashoffset: calc(-1 * var(--gap)); }
 }
 /* The service map sits on the page's own surface, in either theme. */
 .react-flow {

@@ -41,6 +41,14 @@ export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset
   return { from: to - PRESETS[preset].ms, to, label: PRESETS[preset].label, preset }
 }
 
+/** "Traces, logs and exceptions are kept for 15 days, metrics for 30." What is kept for good is not named. */
+export function keptFor(days: Record<string, number | null>) {
+  const lengths = [...new Set(Object.values(days).filter((n) => n !== null))].sort((a, b) => a - b)
+  const kinds = (n: number) => new Intl.ListFormat('en-GB').format(Object.keys(days).filter((k) => days[k] === n))
+  const all = lengths.map((n, i) => (i ? `${kinds(n)} for ${n}` : `${kinds(n)} are kept for ${n} days`)).join(', ')
+  return `${all[0]!.toUpperCase()}${all.slice(1)}.`
+}
+
 export const iso = (t: number) => new Date(t).toISOString()
 
 type Span = { from: number; to: number }

@@ -20,8 +20,8 @@ export const stepParam = z.union([z.literal('whole'), z.coerce.number().int().mi
 export type Step = z.infer<typeof stepParam>
 
 export type Window = { from: number; to: number }
-/** from and to: by default the last `fallback` ms, at most `max` ms long (a function: read at each request). */
-export const windowSchema = (fallback: number, max: number | (() => number), tooLong: string | (() => string)) =>
+/** from and to: by default the last `fallback` ms. */
+const asked = (fallback: number) =>
   z
     .object({ from: isoTime.optional(), to: isoTime.optional() })
     .transform((w): Window => {
@@ -29,7 +29,8 @@ export const windowSchema = (fallback: number, max: number | (() => number), too
       return { to, from: w.from ?? to - fallback }
     })
     .refine((w) => w.from < w.to, { path: ['from'], message: 'must be before to' })
-    .superRefine((w, ctx) => {
-      const limit = typeof max === 'function' ? max() : max
-      if (w.to - w.from > limit) ctx.addIssue({ code: 'custom', path: ['from'], message: typeof tooLong === 'function' ? tooLong() : tooLong })
-    })
+/** A window of at most `max` ms, for what would be too much to read at once. */
+export const windowSchema = (fallback: number, max: number, tooLong: string) =>
+  asked(fallback).refine((w) => w.to - w.from <= max, { path: ['from'], message: tooLong })
+/** A window on what is `kept` only so many ms (read at each request). Asked for more, it is all there is: nothing older exists. */
+export const keptWindow = (fallback: number, kept: () => number) => asked(fallback).transform((w): Window => ({ ...w, from: Math.max(w.from, w.to - kept()) }))

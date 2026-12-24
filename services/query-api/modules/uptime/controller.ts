@@ -3,7 +3,7 @@ import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
 import { z } from 'zod'
-import { DAY, repeated, stepParam, windowSchema } from '../../lib/http.ts'
+import { DAY, keptWindow, repeated, stepParam } from '../../lib/http.ts'
 import { uptimeQuerySchema } from '../dashboards/schema.ts'
 import { checkSchema } from './schema.ts'
 import { UptimeService } from './service.ts'
@@ -25,7 +25,8 @@ const inputBody = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('goto'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
 ])
 
-const vitalsWindow = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days: uptime results are kept 90 days')
+/** Results are kept 90 days. */
+const window = keptWindow(7 * DAY, () => 90 * DAY)
 const seriesQuery = uptimeQuerySchema.omit({ source: true, check: true }).extend({ check: repeated(z.string().max(64)).optional(), step: stepParam })
 
 @Controller('/v1/uptime', UptimeService)
@@ -81,7 +82,7 @@ export class UptimeController extends BaseController<UptimeService> {
   @Get('/series')
   series(req: FastifyRequest) {
     const { step, check, ...q } = this.parse(seriesQuery, req.query)
-    return this.service.series(req.project, { source: 'uptime', ...q, check }, this.parse(vitalsWindow, req.query), step)
+    return this.service.series(req.project, { source: 'uptime', ...q, check }, this.parse(window, req.query), step)
   }
 
   /** Web vitals from every browser check, over the last week. */
@@ -92,7 +93,7 @@ export class UptimeController extends BaseController<UptimeService> {
 
   @Get('/:id/vitals')
   vitals(req: ById) {
-    return this.service.vitals(req.project, req.params.id, this.parse(vitalsWindow, req.query))
+    return this.service.vitals(req.project, req.params.id, this.parse(window, req.query))
   }
 
   /** The latest failure's screenshot of a browser check, as a JPEG. */

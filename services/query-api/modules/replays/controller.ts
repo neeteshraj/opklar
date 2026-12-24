@@ -1,13 +1,14 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, repeated, stepParam, windowSchema } from '../../lib/http.ts'
+import { DAY, keptWindow, repeated, stepParam } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { replaysFields, WHOLE_VISITS, wholeVisits } from '../dashboards/schema.ts'
 import { fingerprint } from '../exceptions/schema.ts'
 import { ReplayService } from './service.ts'
 
-const window = windowSchema(DAY, 30 * DAY, 'replays are kept for 30 days')
+/** Replays are kept 30 days. */
+const window = keptWindow(DAY, () => 30 * DAY)
 const seriesQuery = replaysFields
   .omit({ source: true })
   .extend({ service: repeated(z.string().max(256)).optional(), step: stepParam })

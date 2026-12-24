@@ -10,18 +10,18 @@ import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { type NodeKind, type Protocol, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
 import { duration, many, percent } from '@/lib/format'
-import { dotsFor, type Zone } from '@/lib/health'
+import { gapFor, type Zone } from '@/lib/health'
 import { useProjectId } from '@/lib/session'
 import { useTheme } from '@/lib/theme'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { type Call, type Focus, type Graph, groupOf, type Grouping, judged, layout, lit, NARROW, type Part, ROOM, type Room, standing } from './service-map-graph'
+import { type Call, type Focus, type Graph, groupOf, type Grouping, judged, layout, lit, NARROW, type Part, ROOM, type Room, standing, type Way, ways } from './service-map-graph'
 
 type Lines = 'curved' | 'structured'
 type Spots = Record<string, { x: number; y: number }>
 type PartNode = Node<{ part: Part; dim: boolean }, 'part'>
 type GroupNode = Node<{ name: string }, 'sheet'>
-type CallEdge = Edge<{ call: Call; via: { x: number; y: number }[]; lines: Lines; dim: boolean; close: boolean; told: boolean }, 'call'>
+type CallEdge = Edge<{ call: Call; way: Way; lines: Lines; dim: boolean; told: boolean }, 'call'>
 
 /** What each kind of part is called, and the icon that says so. */
 const KINDS: Record<NodeKind, { icon: Icon; label: string }> = {
@@ -41,6 +41,9 @@ const ZONES: { zone: Zone; label: string; circle: string }[] = [
 ]
 const circleOf = (zone: Zone) => ZONES.find((z) => z.zone === zone)!.circle
 const ALL: Focus = { kinds: [], zones: [], protocols: [] }
+/** The dots on the lines: how fast they go, in pixels a second, and their light on the way to what needs a look. */
+const SPEED = 36
+const DOTS: Partial<Record<Zone, string>> = { bad: 'var(--red)', warn: 'var(--amber)' }
 
 /** Kept in this browser. Another key (another project, another grouping) has a value of its own. */
 function useStored<T>(key: string, initial: T) {
@@ -115,6 +118,7 @@ export function ServiceMapPage() {
   const edges = useMemo(() => {
     if (!graph || !places) return []
     const on = lit(graph, focus, part?.node.id).calls
+    const way = ways(graph.calls, places, moved, room)
     // The red ones last, so that they lie on top where lines share their way.
     return [...graph.calls].sort((a, b) => +(a.zone === 'bad') - +(b.zone === 'bad')).map((c): CallEdge => ({
       id: c.id,
@@ -124,10 +128,9 @@ export function ServiceMapPage() {
       selectable: false,
       zIndex: 1,
       ariaLabel: `${c.source} to ${c.target}, ${figures(c)}`,
-      // A part moved by hand has left the way the layout found for its lines.
-      data: { call: c, via: moved[c.source] || moved[c.target] ? [] : places.via.get(c.id)!, lines, dim: !on.has(c.id), close: !!part && on.has(c.id), told: told === c.id },
+      data: { call: c, way: way.get(c.id)!, lines, dim: !on.has(c.id), told: told === c.id },
     }))
-  }, [graph, places, moved, focus, part, lines, told])
+  }, [graph, places, moved, room, focus, part, lines, told])
 
   const choose = (id?: string) => {
     navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, node: id }) as never, replace: true })
@@ -212,6 +215,8 @@ export function ServiceMapPage() {
             onFocus={tell}
             onBlur={() => setTold(null)}
             nodesConnectable={false}
+            // A click with an unsteady hand is still a click.
+            nodeDragThreshold={4}
             selectNodesOnDrag={false}
             deleteKeyCode={null}
             selectionKeyCode={null}
@@ -224,6 +229,7 @@ export function ServiceMapPage() {
             proOptions={{ hideAttribution: true }}
             ariaLabelConfig={{ 'node.a11yDescription.default': 'Enter opens its details, and Enter again goes into them. The arrow keys move it, Escape closes the details.', 'edge.a11yDescription.default': '' }}
           >
+            <Arrow />
             <FlowPanel position="bottom-left" className={cn('!right-0 !m-0 flex items-center gap-4 px-(--page-x) pb-4', part && 'lg:pr-[27rem]')}>
               {/* An open part has the light to itself: the legend's picks wait until it is closed. */}
               {part ? <span className="mr-auto" /> : <Legend graph={graph} focus={focus} onFocus={setFocus} />}
@@ -297,24 +303,55 @@ function Circle({ data: { part: { node, zone, why }, dim }, selected }: NodeProp
   )
 }
 
-/** A call: the busier, the thicker. Red on the way to what is broken; dashed when it goes through a queue. */
+/** A line from the right of one circle to the left of another, or as its way has it, and the middle of it. */
+function drawn(from: { x: number; y: number }, to: { x: number; y: number }, { past, lane, beside }: Way, straight: boolean): [path: string, x: number, y: number] {
+  // Beside or back, it keeps clear of the names, which are wider than their circles.
+  const leg = { sourceX: from.x, sourceY: from.y, sourcePosition: Position.Right, targetX: to.x, targetY: to.y, targetPosition: Position.Left, borderRadius: 10, offset: 52 }
+  if (beside) {
+    const end = to.x + 60
+    const far = Math.max(from.x, end) + 52
+    const curved = `M${from.x},${from.y} C${far + 18},${from.y} ${far + 18},${to.y} ${end},${to.y}`
+    return [straight ? getSmoothStepPath({ ...leg, targetX: end, targetPosition: Position.Right })[0] : curved, far, (from.y + to.y) / 2]
+  }
+  if (lane !== undefined) {
+    const middle = (from.x + to.x) / 2
+    const curved = `M${from.x},${from.y} C${from.x + 90},${from.y} ${from.x + 90},${lane} ${middle},${lane} S${to.x - 90},${to.y} ${to.x},${to.y}`
+    return [straight ? getSmoothStepPath({ ...leg, centerY: lane })[0] : curved, middle, lane]
+  }
+  const stops = [from, ...past, to]
+  const legs = stops.slice(1).map((stop, i) => {
+    const part = { ...leg, sourceX: stops[i]!.x, sourceY: stops[i]!.y, targetX: stop.x, targetY: stop.y, offset: 18 }
+    return straight ? getSmoothStepPath(part) : getBezierPath(part)
+  })
+  const [, x, y] = legs[legs.length >> 1]!
+  // One line, not one for each leg: dashes and dots begin anew at every "move to".
+  return [legs.map(([d], i) => (i ? d.replace(/^M[^A-Z]*/, '') : d)).join(' '), x, y]
+}
+
+/**
+ * A call: the busier, the thicker, with dots on their way from caller to called, closer together too. Red on the way to
+ * what is broken, amber dots to what is slow; dashed when it goes through a queue.
+ */
 function Line({ data, ...ends }: EdgeProps<CallEdge>) {
   const zoom = useViewportStore((s) => (data?.told ? s.transform[2] : 1))
   if (!data) return null
-  const { call, via, dim, told } = data
-  const stops = [{ x: ends.sourceX, y: ends.sourceY }, ...via, { x: ends.targetX, y: ends.targetY }]
-  const legs = stops.slice(1).map((to, i) => {
-    const leg = { sourceX: stops[i]!.x, sourceY: stops[i]!.y, sourcePosition: Position.Right, targetX: to.x, targetY: to.y, targetPosition: Position.Left }
-    return data.lines === 'structured' ? getSmoothStepPath({ ...leg, borderRadius: 10, offset: 18 }) : getBezierPath(leg)
-  })
-  const path = legs.map((l) => l[0]).join(' ')
-  const [, x, y] = legs[legs.length >> 1]!
+  const { call, dim, told } = data
+  const [path, x, y] = drawn({ x: ends.sourceX, y: ends.sourceY }, { x: ends.targetX, y: ends.targetY }, data.way, data.lines === 'structured')
   const width = 1.25 + 0.5 * Math.log10(1 + call.perSecond * 60)
-  const color = call.zone === 'bad' ? 'var(--red)' : told ? 'var(--foreground)' : 'var(--bar)'
+  const gap = gapFor(call.perSecond)
   return (
     <>
-      <BaseEdge path={path} interactionWidth={16} style={{ stroke: color, strokeWidth: told ? width + 0.75 : width, strokeDasharray: call.protocol === 'messaging' ? '5 4' : undefined, opacity: dim ? 0.2 : 1, transition: 'opacity 200ms' }} />
-      {(told || data.close) && <FlowDots path={path} perSecond={call.perSecond} color={call.zone === 'bad' ? 'var(--error)' : 'var(--muted-foreground)'} />}
+      <BaseEdge
+        path={path}
+        interactionWidth={16}
+        markerEnd="url(#called)"
+        style={{ stroke: call.zone === 'bad' ? 'var(--red)' : told ? 'var(--faint)' : 'var(--bar)', strokeWidth: told ? width + 0.75 : width, strokeDasharray: call.protocol === 'messaging' ? '5 4' : undefined, opacity: dim ? 0.2 : 1, transition: 'opacity 200ms' }}
+      />
+      <path
+        d={path}
+        className="flow-dots motion-reduce:hidden in-data-[motion=reduce]:hidden"
+        style={{ '--gap': `${gap}px`, animationDuration: `${gap / SPEED}s`, stroke: DOTS[call.zone] ?? (told ? 'var(--foreground)' : 'var(--muted-foreground)'), opacity: dim ? 0 : 1, transition: 'opacity 200ms' } as CSSProperties}
+      />
       {told && (
         <EdgeLabelRenderer>
           <div className="num pointer-events-none absolute z-10 rounded-md bg-foreground px-2.5 py-1.5 text-xs whitespace-nowrap text-background" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${1 / zoom})` }}>
@@ -327,19 +364,14 @@ function Line({ data, ...ends }: EdgeProps<CallEdge>) {
   )
 }
 
-/** Dots that travel a line from caller to called: which way requests go, and how many (see dotsFor). */
-function FlowDots({ path, perSecond, color }: { path: string; perSecond: number; color: string }) {
-  const { dots, seconds } = dotsFor(perSecond)
-  return (
-    <g className="flow-dots in-data-[motion=reduce]:hidden" aria-hidden="true">
-      {Array.from({ length: dots }, (_, i) => (
-        <circle key={i} r={2.25} fill={color}>
-          <animateMotion dur={`${seconds}s`} repeatCount="indefinite" path={path} begin={`${-(i * seconds) / dots}s`} />
-        </circle>
-      ))}
-    </g>
-  )
-}
+/** Where a line arrives, for people who want less motion: the dots, which say so otherwise, are not drawn for them. */
+const Arrow = () => (
+  <svg className="absolute size-0" aria-hidden="true">
+    <marker id="called" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 10 5 1 9Z" fill="var(--muted-foreground)" className="hidden motion-reduce:inline in-data-[motion=reduce]:inline" />
+    </marker>
+  </svg>
+)
 
 const NODES = { part: Circle, sheet: GroupSheet }
 const EDGES = { call: Line }

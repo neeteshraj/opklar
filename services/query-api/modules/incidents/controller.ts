@@ -1,11 +1,12 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, windowSchema } from '../../lib/http.ts'
+import { DAY, keptWindow } from '../../lib/http.ts'
 import { Controller, Get, Post, Put } from '../../../shared/di.ts'
 import { IncidentService } from './service.ts'
 
-const window = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days at a time: alert history is kept 90 days')
+/** Alert history is kept 90 days. */
+const window = keptWindow(7 * DAY, () => 90 * DAY)
 const noteBody = z.strictObject({ text: z.string().trim().min(1).max(4000) })
 const params = z.object({ id: z.string().min(1).max(200) })
 const actionsQuery = z.object({ status: z.enum(['open', 'done', 'all']).default('open') })

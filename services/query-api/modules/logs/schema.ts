@@ -23,10 +23,10 @@ export const filters = z
     const to = f.to ?? Date.now()
     // A trace id pins the search to one request: look across the whole retention window.
     const from = f.from ?? (f.trace_id ? to - max() : to - HOUR)
-    return { ...f, from, to }
+    // Asked for more than is kept, the answer is all there is.
+    return { ...f, from: Math.max(from, to - max()), to }
   })
   .refine((f) => f.from < f.to, { path: ['from'], message: 'must be before to' })
-  .refine((f) => f.to - f.from <= max(), { path: ['from'], message: 'the window is longer than this server keeps logs' })
 export type Filters = z.infer<typeof filters>
 
 export const listQuery = filters.and(

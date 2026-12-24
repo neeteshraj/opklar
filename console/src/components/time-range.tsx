@@ -8,7 +8,7 @@ import { LIVE_EVERY, setLive, useLive } from '@/lib/live'
 import { useApi } from '@/lib/api'
 import { between } from '@/lib/format'
 import { usePreferences } from '@/lib/preferences'
-import { PRESETS, type Preset, presetsUpTo, resolveRange, type TimeSearch } from '@/lib/time'
+import { keptFor, PRESETS, type Preset, presetsUpTo, resolveRange, type TimeSearch } from '@/lib/time'
 
 /** The time range for the whole page, read from and written to the URL; `max` is the longest its API serves. */
 export function useTimeRange(fallback: Preset = '1h', max?: Preset) {
@@ -23,7 +23,10 @@ export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; m
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const range = useTimeRange(fallback, max)
-  const longest = useLongestRetained()
+  const kept = useApi<{ retention: { traces: number; logs: number; exceptions: number; metrics: number } }>('/v1/server/retention', {}, { staleTime: 5 * 60_000 }).data?.retention
+  // On pages with no limit of their own: as far back as anything is kept, at least 30 days.
+  const days = kept ? Math.max(kept.traces, kept.logs, kept.exceptions, kept.metrics) : 30
+  const longest = max ?? (days >= 365 ? '1y' : days >= 90 ? '90d' : '30d')
   const { every } = useLive()
   // A fixed range stands still: only one that ends now can follow the clock.
   const live = range.preset !== null && every > 0
@@ -38,11 +41,13 @@ export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; m
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
-          {presetsUpTo(max ?? longest).map((p) => (
+          {presetsUpTo(longest).map((p) => (
             <DropdownMenuCheckboxItem key={p} checked={range.preset === p} onSelect={() => navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, range: p, from: undefined, to: undefined }) as never })}>
               {PRESETS[p].label}
             </DropdownMenuCheckboxItem>
           ))}
+          {/* A longer range shows no more of what is gone. */}
+          {kept && PRESETS[longest].ms > Math.min(kept.traces, kept.logs, kept.exceptions, kept.metrics) * PRESETS['24h'].ms && <p className="px-2.5 pt-1 pb-1.5 text-xs text-muted-foreground">{keptFor(kept)}</p>}
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Refresh by itself{range.preset === null && ': pick a range above first'}</DropdownMenuLabel>
           <div className="flex gap-px">
@@ -63,10 +68,3 @@ export function TimeRangePicker({ fallback = '1h', max }: { fallback?: Preset; m
 
 /** "Last hour", or for a fixed range when it was: "14:02 to 14:28 on Dec 22". */
 const labelOf = (range: ReturnType<typeof useTimeRange>) => (range.preset ? range.label : between(range.from, range.to))
-
-/** The longest preset worth offering on pages with no limit of their own: what this server keeps, at least 30 days. */
-function useLongestRetained(): Preset {
-  const r = useApi<{ retention: { traces: number; logs: number; exceptions: number; metrics: number } }>('/v1/server/retention', {}, { staleTime: 5 * 60_000 }).data?.retention
-  const days = r ? Math.max(r.traces, r.logs, r.exceptions, r.metrics) : 30
-  return days >= 365 ? '1y' : days >= 90 ? '90d' : '30d'
-}

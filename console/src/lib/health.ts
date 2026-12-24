@@ -39,10 +39,8 @@ export function zoneOf(kind: NodeKind, h: Handling, target?: number): { zone: Zo
 }
 
 /**
- * Dots on a call line: more, and faster, as traffic grows, on a log scale so a trickle and a flood both read.
- * About 1 dot at a call a minute, 5 at 15 a minute, 10 at 10 a second, 12 at most.
+ * How far apart the dots on a call line are: the busier, the closer, on a log scale so a trickle and a flood both read.
+ * 96 at a call a minute, 48 at ten, 24 at a hundred, 12 from about five a second. Each is half the one before: all move
+ * at one speed, so where lines share their way the dots of one fall on those of the other.
  */
-export function dotsFor(perSecond: number) {
-  const level = Math.log10(1 + perSecond * 60)
-  return { dots: Math.max(1, Math.min(12, Math.round(1 + 3 * level))), seconds: Math.max(1.2, Math.min(5, 4.8 - 1.1 * level)) }
-}
+export const gapFor = (perSecond: number) => Math.max(12, 96 / 2 ** Math.round(Math.log10(1 + perSecond * 60)))
