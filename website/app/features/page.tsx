@@ -156,10 +156,10 @@ const id = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 export default function Features() {
   return (
     <Site list>
-      <Top title="Everything in one place.">
-        Every view leads to the next one by trace, service and release, so one question takes you straight to its answer.
-      </Top>
       <div className="wrap beside">
+        <Top title="Everything in one place.">
+          Every view leads to the next one by trace, service and release, so one question takes you straight to its answer.
+        </Top>
         <Side label="Features" groups={AREAS.map((a) => ({ name: a.name, items: a.features.map((f) => ({ href: `#${id(f.title)}`, title: f.short ?? f.title, icon: f.icon })) }))} />
         <div id="content">
           {AREAS.map((a) => (

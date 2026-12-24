@@ -85,10 +85,10 @@ const TOPICS = [{ items: GROUPS.map((g) => ({ href: `#${g.id}`, title: g.title }
 export default function Faq() {
   return (
     <Site list>
-      <Top title="Frequently asked questions">
-        What it is, what it is not, and what running it takes. Something missing? <a href={`${GITHUB}/issues`} rel="noopener">Ask on GitHub</a>.
-      </Top>
       <div className="wrap beside">
+        <Top title="Frequently asked questions">
+          What it is, what it is not, and what running it takes. Something missing? <a href={`${GITHUB}/issues`} rel="noopener">Ask on GitHub</a>.
+        </Top>
         <Side label="Topics" groups={TOPICS} />
         <div id="content">
           {GROUPS.map((g) => (

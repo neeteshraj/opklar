@@ -5,13 +5,18 @@
   .top p { margin: 22px auto 0; max-width: 36em; font-size: clamp(17px, 1.35vw, 20px); line-height: 1.5; color: var(--muted); text-wrap: balance; }
   .narrow { max-width: 1040px; }
   @media (min-width: 1001px) {
-    /* Over a list and its text, the head stands with the text. */
-    .top:has(+ .beside) .wrap { padding-left: calc(228px + clamp(36px, 5vw, 88px)); text-align: left; }
-    .top:has(+ .beside) p { margin-left: 0; }
+    /* The head stands over the text, and the list beside both. The list begins where it stays: 96px down, under the bar's 73. */
+    .beside > .top { grid-column: 2; text-align: left; }
+    .beside > .top p { margin-left: 0; }
+    .beside > .side-list { grid-area: 1 / 1 / span 2; margin-top: 23px; }
+    .beside.pages { padding-top: 0; }
+    .pages > :last-child { padding-top: clamp(36px, 3.6vw, 60px); }
   }
 
+  .beside > .top .wrap { width: auto; }
+
   /* The contents beside the text, as the list beside a window */
-  .beside { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: clamp(36px, 5vw, 88px); align-items: start; padding-bottom: clamp(20px, 3vw, 48px); }
+  .beside { display: grid; grid-template-columns: 228px minmax(0, 1fr); column-gap: clamp(36px, 5vw, 88px); align-items: start; padding-bottom: clamp(20px, 3vw, 48px); }
   .side-list { position: sticky; top: 96px; }
   .pages { padding-top: clamp(36px, 3.6vw, 60px); }
   .side-list > button { display: none; }
@@ -206,7 +211,8 @@
   .hl-c { color: var(--faint); }
 
   @media (max-width: 1000px) {
-    .beside { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    .beside { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
+    .beside > .top { margin-bottom: -32px; }
     .side-list { top: 64px; z-index: 5; margin: 0 calc(-1 * var(--gutter)); background: var(--bg); border-bottom: 1px solid var(--line); }
     .side-list > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 54px; padding: 0 var(--gutter); border: 0; background: none; font: 400 16px/1 var(--sans); color: var(--muted); cursor: pointer; }
     .side-list > button b { font-weight: 600; color: var(--fg); white-space: nowrap; }
