@@ -14,11 +14,11 @@ const always = () => true
 const threshold = { type: 'threshold', op: 'above', threshold: 0.05, window_minutes: 5, reduce: 'max' }
 
 test('flapping: mostly short incidents; a longer window and the average, and a threshold from the measure', () => {
-  const r = analyse('r', [ep(1, 3), ep(2, 4), ep(3, 2), ep(4, 60), ep(5, 5)], always, period, threshold, { p1: 0, p50: 0.01, p90: 0.04, p99: 0.12, max: 0.4 })
+  const r = analyse('r', [ep(1, 3), ep(2, 4), ep(3, 2), ep(4, 60), ep(5, 5)], always, period, threshold, { p1: 0, p50: 0.01, p90: 0.04, p99: 0.12, max: 0.4, unit: '1' })
   assert.equal(r.verdict, 'flapping')
   assert.equal(r.short, 4)
-  assert.match(r.suggestion, /4 of 5 incidents were over within ten minutes\. Judge it over a longer window \(now 5m: try 15m\), by its average rather than its max\./)
-  assert.match(r.suggestion, /p99 was 0\.12 and its median 0\.01: a threshold of 0\.12 \(now 0\.05\) would fire about 1% of the time/)
+  assert.match(r.suggestion, /4 of 5 incidents were over within ten minutes\. Judge it over a longer window, 15 minutes instead of 5, by its average rather than its max\./)
+  assert.match(r.suggestion, /p99 was 12% and its median 1%: a threshold of 12% \(now 5%\) would fire about 1% of the time/)
   assert.deepEqual(r.change, { window_minutes: 15, reduce: 'avg' })
 })
 
@@ -42,7 +42,7 @@ test('ignored, always, noisy, fine; noisiest first', () => {
   // Changed after its last incident: no verdict on old settings, and nothing more to change yet.
   const changed = analyse('c', [ep(1, 3), ep(2, 4), ep(3, 2), ep(4, 3)], never, period, threshold, null, period.from + 10 * DAY)
   assert.deepEqual([changed.verdict, changed.change], ['changed', null])
-  assert.match(changed.suggestion, /^Changed on 2026-12-11, after its last incident: its 4 incidents came from earlier settings/)
+  assert.match(changed.suggestion, /^Changed on 11 December, after its last incident: its 4 incidents came from earlier settings/)
   // Changed, but still firing since: judged as it is.
   assert.equal(analyse('s', [ep(2, null)], always, period, threshold, null, period.from + 10 * DAY).verdict, 'always')
   assert.deepEqual([fine, busy, ignored, stuck].sort(byNoise).map((r) => r.rule_id), ['a', 'i', 'n', 'f'])
@@ -53,4 +53,6 @@ test('a rule that fires below its threshold: the suggestion comes from the low e
   const r = analyse('s', [ep(2, null)], always, period, free, { p1: 0.9634, p50: 0.985, p90: 1, p99: 1, max: 1 })
   assert.deepEqual(r.change, { threshold: 0.963 })
   assert.match(r.suggestion, /p1 was 0\.963 and its median 0\.985: a threshold of 0\.963 \(now 0\.99\) would fire about 1% of the time/)
+  // A count that is often 0: "below 0" would never fire.
+  assert.deepEqual(analyse('o', [ep(2, null)], always, period, { ...free, threshold: 5 }, { p1: 0, p50: 12, p90: 20, p99: 30, max: 41 }).change, { enabled: false })
 })

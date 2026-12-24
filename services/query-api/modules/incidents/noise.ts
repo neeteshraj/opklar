@@ -1,10 +1,11 @@
 // Alert noise: per rule, how often it fired, how briefly, whether anyone acted, and how much of the time it was
 // firing; a verdict and what to change. Pure, so tested apart from the queries.
+import { withUnit } from '../../../shared/metric.ts'
 import type { Episode } from './episodes.ts'
 
 /** changed: the rule was changed after its last incident, so its history says little about it now. */
 export type Verdict = 'flapping' | 'ignored' | 'always' | 'noisy' | 'changed' | 'fine'
-export type Percentiles = { p1: number; p50: number; p90: number; p99: number; max: number }
+export type Percentiles = { p1: number; p50: number; p90: number; p99: number; max: number; unit?: string }
 export type Condition = { type: string; op?: string; threshold?: number; window_minutes: number; reduce?: string }
 export type RuleNoise = {
   rule_id: string
@@ -47,13 +48,14 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
   const actedShare = n ? actedCount / n : 0
   const med = median(eps.filter((e) => e.ended).map((e) => (Date.parse(e.ended!) - Date.parse(e.started)) / 60_000))
 
-  // A threshold the measure crossed about 1% of the time, in the direction the rule fires.
+  // A threshold the measure crossed about 1% of the time, in the direction the rule fires. A count is never below 0.
   const above = condition?.op !== 'below'
   const edge = above ? 'p99' : 'p1'
-  const suggested = condition?.type === 'threshold' && values ? round(values[edge]) : null
+  const suggested = condition?.type === 'threshold' && values && (above || values.p1 !== 0) ? round(values[edge]) : null
+  const u = (v: number) => withUnit(v, values?.unit ?? '')
   const thresholdHint =
     suggested !== null && condition?.threshold !== undefined && (above ? suggested > condition.threshold : suggested < condition.threshold)
-      ? ` Over this period the measure's ${edge} was ${suggested} and its median ${round(values!.p50)}: a threshold of ${suggested} (now ${condition.threshold}) would fire about 1% of the time.`
+      ? ` Over this period the measure's ${edge} was ${u(suggested)} and its median ${u(round(values!.p50))}: a threshold of ${u(suggested)} (now ${u(condition.threshold)}) would fire about 1% of the time.`
       : ''
 
   let verdict: Verdict = 'fine'
@@ -64,15 +66,17 @@ export function analyse(ruleId: string, eps: Episode[], acted: (e: Episode) => b
   if (n === 0) suggestion = 'It did not fire in this period.'
   else if (changedAt && changedAt > lastStart && eps.every((e) => e.ended)) {
     verdict = 'changed'
-    suggestion = `Changed on ${new Date(changedAt).toISOString().slice(0, 10)}, after its last incident: its ${n} incident${n === 1 ? '' : 's'} came from earlier settings. Look again once it has fired under the new ones.`
+    suggestion = `Changed on ${new Date(changedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}, after its last incident: its ${n} incident${n === 1 ? '' : 's'} came from earlier settings. Look again once it has fired under the new ones.`
   } else if (firing >= 0.5) {
     verdict = 'always'
-    suggestion = `It was firing ${Math.round(firing * 100)}% of the time, so it says little when it fires.${thresholdHint || ' Raise its threshold, or turn it off.'}`
+    suggestion = `It was firing ${Math.round(firing * 100)}% of the time, so it says little when it fires.${thresholdHint || ` ${above ? 'Raise' : 'Lower'} its threshold, or turn it off.`}`
     change = better ?? { enabled: false }
   } else if (n >= 4 && short / n >= 0.5) {
     verdict = 'flapping'
-    change = condition?.type === 'threshold' ? { window_minutes: Math.max(15, (condition.window_minutes ?? 5) * 3), ...(condition.reduce === 'max' || condition.reduce === 'last' ? { reduce: 'avg' as const } : {}) } : null
-    suggestion = `${short} of ${n} incidents were over within ten minutes. Judge it over a longer window (now ${condition?.window_minutes ?? '?'}m: try ${Math.max(15, (condition?.window_minutes ?? 5) * 3)}m)${condition?.reduce === 'max' || condition?.reduce === 'last' ? `, by its average rather than its ${condition.reduce}` : ''}.${thresholdHint}`
+    const now = condition?.window_minutes ?? 5
+    const longer = Math.max(15, now * 3)
+    change = condition?.type === 'threshold' ? { window_minutes: longer, ...(condition.reduce === 'max' || condition.reduce === 'last' ? { reduce: 'avg' as const } : {}) } : null
+    suggestion = `${short} of ${n} incidents were over within ten minutes. Judge it over a longer window, ${longer} minutes instead of ${now}${condition?.reduce === 'max' || condition?.reduce === 'last' ? `, by its average rather than its ${condition.reduce}` : ''}.${thresholdHint}`
   } else if (n >= 3 && actedShare < 0.2) {
     verdict = 'ignored'
     change = { severity: 'info' }

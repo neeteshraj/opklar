@@ -1,6 +1,8 @@
 import type { NodeKind } from './api.ts'
 
 export type Zone = 'ok' | 'warn' | 'bad'
+/** The light for each. */
+export const LIGHT = { ok: 'green', warn: 'amber', bad: 'red' } as const satisfies Record<Zone, string>
 export type Handling = { errorRate: number; p95: number }
 
 // How slow is too slow depends on what it is: a cache answering in 50 ms is struggling, an API is not.
@@ -16,8 +18,11 @@ const LATENCY: Partial<Record<NodeKind, [number, number]>> = {
 }
 const ERRORS: [number, number] = [0.01, 0.05]
 
-/** Green, yellow or red for how a node handles its requests, and the reasons when it is not green. */
-export function zoneOf(kind: NodeKind, h: Handling): { zone: Zone; reasons: string[] } {
+/**
+ * Green, yellow or red for how a node handles its requests, and the reasons when it is not green. A service with an
+ * Apdex target of its own is held to that: yellow past it, red past four times it, as Apdex counts them.
+ */
+export function zoneOf(kind: NodeKind, h: Handling, target?: number): { zone: Zone; reasons: string[] } {
   const reasons: string[] = []
   let zone: Zone = 'ok'
   const worse = (z: Zone) => {
@@ -25,7 +30,7 @@ export function zoneOf(kind: NodeKind, h: Handling): { zone: Zone; reasons: stri
   }
   if (h.errorRate >= ERRORS[1]) (worse('bad'), reasons.push(`${(h.errorRate * 100).toFixed(1)}% of requests fail (red from ${ERRORS[1] * 100}%)`))
   else if (h.errorRate >= ERRORS[0]) (worse('warn'), reasons.push(`${(h.errorRate * 100).toFixed(1)}% of requests fail (yellow from ${ERRORS[0] * 100}%)`))
-  const limits = LATENCY[kind]
+  const limits = target ? [target, 4 * target] as const : LATENCY[kind]
   if (limits) {
     if (h.p95 >= limits[1]) (worse('bad'), reasons.push(`p95 ${Math.round(h.p95)} ms (red from ${limits[1]} ms for a ${kind})`))
     else if (h.p95 >= limits[0]) (worse('warn'), reasons.push(`p95 ${Math.round(h.p95)} ms (yellow from ${limits[0]} ms for a ${kind})`))

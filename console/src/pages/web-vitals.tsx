@@ -1,191 +1,224 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { TimeSeries } from '@/components/chart'
+import { FilterBar, FilterMenu } from '@/components/filters'
 import { BellRing, Gauge } from '@/components/icons'
-import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
+import { ChartSkeleton, type Column, DataTable, Delta, Empty, ErrorBox, Lamp, Panel, Segmented, Stat, StatStrip, State, type Tone } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
 import { useApi } from '@/lib/api'
 import { compact } from '@/lib/format'
-import { iso } from '@/lib/time'
+import { useCan } from '@/lib/session'
+import { iso, stepsOf } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-type MetricName = 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB'
-type Rating = 'good' | 'needs-improvement' | 'poor' | null
-type Metric = { metric: MetricName; p75: number | null; rating: Rating; n: number; good: number | null; poor: number | null; previous: number | null; thresholds: [number, number] }
-type Cell = { p75: number | null; n: number; poor: number | null; rating: Rating }
-type Overview = { metrics: Metric[]; pages: { page: string; views: number; metrics: Partial<Record<MetricName, Cell>> }[]; series: { t: number; metric: MetricName; p75: number | null; n: number }[]; step: number; hosts: string[] }
+type Name = 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB'
+type Rating = 'poor' | 'needs-improvement' | 'good'
+type Metric = { metric: Name; p75: number | null; rating: Rating | null; n: number; good: number | null; poor: number | null; previous: number | null; thresholds: [good: number, poor: number] }
+type Page = { page: string; views: number; metrics: Partial<Record<Name, { p75: number | null; n: number; rating: Rating | null }>> }
+type Vitals = { metrics: Metric[]; pages: Page[]; series: { t: number; metric: Name; p75: number | null }[]; step: number; hosts: string[] }
 
-const ABOUT: Record<MetricName, { name: string; what: string }> = {
-  LCP: { name: 'Largest Contentful Paint', what: 'When the main content has loaded' },
-  INP: { name: 'Interaction to Next Paint', what: 'How quickly the page answers clicks and keys' },
-  CLS: { name: 'Cumulative Layout Shift', what: 'How much the page jumps around while loading' },
-  FCP: { name: 'First Contentful Paint', what: 'When anything first appears' },
-  TTFB: { name: 'Time to First Byte', what: 'How long the server takes to start answering' },
+const ABOUT: Record<Name, { name: string; means: string; what: string }> = {
+  LCP: { name: 'Largest Contentful Paint', means: 'the page is there', what: 'When the main content has loaded' },
+  INP: { name: 'Interaction to Next Paint', means: 'it answers a press', what: 'How quickly the page answers clicks and keys' },
+  CLS: { name: 'Cumulative Layout Shift', means: 'it stays in place', what: 'How much the page jumps around while loading' },
+  FCP: { name: 'First Contentful Paint', means: 'something shows', what: 'When anything first appears' },
+  TTFB: { name: 'Time to First Byte', means: 'the server answers', what: 'How long the server takes to start answering' },
 }
-const ORDER: MetricName[] = ['LCP', 'INP', 'CLS', 'FCP', 'TTFB']
-const TONE: Record<Exclude<Rating, null>, string> = { good: 'text-ok', 'needs-improvement': 'text-warn', poor: 'text-error' }
-const WORD: Record<Exclude<Rating, null>, string> = { good: 'Good', 'needs-improvement': 'Needs improvement', poor: 'Poor' }
+/** The three that Google calls core, and two that help to explain them. */
+const CORE: Name[] = ['LCP', 'INP', 'CLS']
+const ORDER: Name[] = [...CORE, 'FCP', 'TTFB']
+const RATINGS: Rating[] = ['poor', 'needs-improvement', 'good']
+const LIGHT: Record<Rating, { tone: Tone; says: string }> = { poor: { tone: 'red', says: 'poor' }, 'needs-improvement': { tone: 'amber', says: 'needs work' }, good: { tone: 'green', says: 'good' } }
+const UNRATED = { tone: 'grey', says: 'no visits' } as const
+/** The worst rating among several, if any has one. */
+const worstOf = (all: { rating: Rating | null }[]) => RATINGS.find((r) => all.some((x) => x.rating === r))
 
 /** A metric's value as people read it: seconds or milliseconds, and CLS as a plain score. */
-function show(metric: MetricName, v: number | null | undefined) {
+function show(metric: Name, v: number | null | undefined) {
   if (v === null || v === undefined) return '–'
   if (metric === 'CLS') return v.toFixed(2)
-  return v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)} s` : `${Math.round(v)} ms`
+  return v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)}\u00a0s` : `${Math.round(v)}\u00a0ms`
 }
 
-function Card({ m, device }: { m: Metric; device: '' | 'mobile' | 'tablet' | 'desktop' }) {
-  const ni = m.good !== null && m.poor !== null ? Math.max(0, 1 - m.good - m.poor) : null
-  const change = m.p75 !== null && m.previous ? (m.p75 - m.previous) / m.previous : null
-  return (
-    <div className="grid content-start gap-2.5 rounded-lg border bg-card p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-semibold">{m.metric}</span>
-        {m.rating && <span className={cn('text-[11.5px] font-medium', TONE[m.rating])}>{WORD[m.rating]}</span>}
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className={cn('num text-[26px] font-medium tracking-tight', m.rating && TONE[m.rating])}>{show(m.metric, m.p75)}</span>
-        {change !== null && Math.abs(change) >= 0.01 && (
-          <span className={cn('num text-[12px]', change > 0 ? 'text-error' : 'text-ok')} title="Against the period before">
-            {change > 0 ? '+' : ''}
-            {Math.round(change * 100)}%
-          </span>
-        )}
-      </div>
-      {m.good !== null && (
-        <div className="grid gap-1">
-          <div className="flex h-1.5 overflow-hidden rounded-full bg-secondary" role="img" aria-label={`${Math.round((m.good ?? 0) * 100)}% good, ${Math.round((m.poor ?? 0) * 100)}% poor`}>
-            <i className="bg-ok" style={{ width: `${(m.good ?? 0) * 100}%` }} />
-            <i className="bg-warn" style={{ width: `${(ni ?? 0) * 100}%` }} />
-            <i className="bg-error" style={{ width: `${(m.poor ?? 0) * 100}%` }} />
-          </div>
-          <span className="num text-[11px] text-faint">
-            {Math.round((m.good ?? 0) * 100)}% good · {Math.round((m.poor ?? 0) * 100)}% poor · {compact(m.n)} visits
-          </span>
-        </div>
-      )}
-      <span className="text-[11.5px] text-muted-foreground">
-        {ABOUT[m.metric].what}. Good up to {show(m.metric, m.thresholds[0])}, poor past {show(m.metric, m.thresholds[1])}.
-      </span>
-      <Link
-        to="/alerts"
-        search={{ create: true, name: `${m.metric} is poor${device ? ` on ${device}` : ''}`, query: { source: 'vitals', metric: m.metric, stat: 'p75', ...(device ? { device } : {}) } }}
-        className="mt-auto inline-flex w-fit items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"
-      >
-        <BellRing className="size-3" /> Alert when it gets worse
-      </Link>
-    </div>
-  )
+/** What is not good, the worst rating only: "INP needs work", "LCP and CLS are poor". */
+function standOf(all: Metric[]) {
+  const worst = worstOf(all)
+  if (!worst) return null
+  const names = all.filter((m) => m.rating === worst).map((m) => m.metric)
+  const [is, needs] = names.length > 1 ? ['are', 'need'] : ['is', 'needs']
+  const words = worst === 'good' ? 'All good' : `${names.join(', ').replace(/, (?!.*, )/, ' and ')} ${worst === 'poor' ? `${is} poor` : `${needs} work`}`
+  return { tone: LIGHT[worst].tone, words }
 }
 
 export function WebVitalsPage() {
   const search = useSearch({ from: '/web-vitals' })
   const navigate = useNavigate({ from: '/web-vitals' })
   const range = useTimeRange('24h', '90d')
-  const [metric, setMetric] = useState<MetricName>('LCP')
-  const device: '' | 'mobile' | 'tablet' | 'desktop' = search.device ?? ''
-  const host = search.host ?? ''
-  const { data, error, isLoading } = useApi<Overview>('/v1/web-vitals', { from: iso(range.from), to: iso(range.to), device, host })
+  const canAlert = useCan('alerts:write')
+  const [picked, setPicked] = useState<Name>()
+  const { device, host } = search
+  const { data, error } = useApi<Vitals>('/v1/web-vitals', { from: iso(range.from), to: iso(range.to), device: device ?? '', host: host ?? '' })
   const metrics = data ? ORDER.map((m) => data.metrics.find((x) => x.metric === m)!) : []
-  const empty = !!data && metrics.every((m) => m.n === 0)
-
-  const series = (data?.series ?? []).filter((s) => s.metric === metric)
-  const step = data?.step ?? 300
-  const start = Math.floor(range.from / 1000 / step) * step
-  const times = Array.from({ length: Math.min(2000, Math.ceil((range.to - range.from) / 1000 / step) + 1) }, (_, i) => start + i * step)
-  const at = new Map(series.map((s) => [s.t, s.p75]))
-  const limits = data?.metrics.find((m) => m.metric === metric)?.thresholds ?? [0, 0]
-
-  const cell = (m: MetricName) => (p: Overview['pages'][number]) => {
-    const c = p.metrics[m]
-    return c ? <span className={cn('num', c.rating && TONE[c.rating])} title={`${compact(c.n)} visits`}>{show(m, c.p75)}</span> : <span className="text-faint">–</span>
-  }
-  const columns: Column<Overview['pages'][number]>[] = [
-    { key: 'page', header: 'Page', cell: (p) => <span className="num truncate">{p.page}</span>, sort: (p) => p.page },
-    { key: 'views', header: 'Visits', cell: (p) => <span className="num text-muted-foreground">{compact(p.views)}</span>, sort: (p) => p.views, align: 'right', width: '90px' },
-    ...ORDER.map((m): Column<Overview['pages'][number]> => ({ key: m, header: m, cell: cell(m), sort: (p) => p.metrics[m]?.p75 ?? -1, align: 'right', width: '100px' })),
-  ]
+  const stand = standOf(metrics)
+  // Until one is picked, the line of the one that is worst.
+  const m = metrics.find((x) => x.metric === picked) ?? metrics.find((x) => x.rating === worstOf(metrics)) ?? metrics[0]
 
   return (
     <>
-      <PageBar title="Web vitals">
+      <PageBar title="Web vitals" state={stand && <State tone={stand.tone}>{stand.words}</State>}>
         <TimeRangePicker fallback="24h" max="90d" />
       </PageBar>
-      <div className="grid gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented label="Device" value={device} onChange={(d) => navigate({ search: (s) => ({ ...s, device: d || undefined }) })} options={[{ value: '', label: 'All devices' }, { value: 'mobile', label: 'Mobile' }, { value: 'tablet', label: 'Tablet' }, { value: 'desktop', label: 'Desktop' }]} />
-          {(data?.hosts.length ?? 0) > 1 && (
-            <Select value={host || 'all'} onValueChange={(v) => navigate({ search: (s) => ({ ...s, host: v === 'all' ? undefined : v }) })}>
-              <SelectTrigger size="sm" className="h-7 w-56 text-[12px]" aria-label="Site">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all" className="text-[12.5px]">All sites</SelectItem>
-                {data!.hosts.map((h) => (
-                  <SelectItem key={h} value={h} className="text-[12.5px]">{h}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      <div className="page @container">
+        <FilterBar className="-mb-4">
+          <Segmented label="Device" value={device ?? ''} onChange={(d) => navigate({ search: (s) => ({ ...s, device: d || undefined }) })} options={[{ value: '', label: 'All devices' }, { value: 'mobile', label: 'Mobile' }, { value: 'tablet', label: 'Tablet' }, { value: 'desktop', label: 'Desktop' }]} />
+          {(!!host || (data?.hosts.length ?? 0) > 1) && (
+            <FilterMenu label="Site" single value={host ? [host] : []} onChange={(v) => navigate({ search: (s) => ({ ...s, host: v?.[0] }) })} options={data?.hosts.map((h) => ({ value: h }))} />
           )}
-          <span className="ml-auto text-[12px] text-muted-foreground">The 75th percentile of real visits: what three in four people got, or better.</span>
-        </div>
+          <span className="text-sm text-pretty text-muted-foreground sm:ml-auto">What three in four visits got, or better: the 75th percentile</span>
+        </FilterBar>
         <ErrorBox error={error} />
-        {isLoading ? (
-          <Loading rows={8} />
-        ) : empty ? (
-          <Panel bodyClassName="p-0">
-            <Empty icon={<Gauge className="size-5" />} title="No web vitals in this period">
+        {!data ? (
+          !error && <><StatStrip loading>{CORE.map((c) => <Stat key={c} label={c} value="" />)}</StatStrip><ChartSkeleton height={220} /></>
+        ) : metrics.every((x) => !x.n) ? (
+          device || host ? (
+            <Empty icon={<Gauge />} title="No visits like that in this period">Choose another device or site, or widen the time range.</Empty>
+          ) : (
+            <Empty icon={<Gauge />} title="No web vitals in this period">
               Add oriel-vitals.js, or the session replay script, to your web app (Settings, Connect data, Web vitals). Each visit then reports how fast the page loaded, how quickly it answered and how much it moved.
             </Empty>
-          </Panel>
+          )
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              {metrics.map((m) => (
-                <Card key={m.metric} m={m} device={device} />
-              ))}
+            <div role="group" aria-label="Choose what the chart shows" className="-mx-3 grid grid-cols-2 gap-x-2 gap-y-2 @3xl:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,0.8fr)] @3xl:grid-rows-2">
+              {metrics.map((x) => <Vital key={x.metric} m={x} chosen={x === m} onChoose={() => setPicked(x.metric)} />)}
             </div>
-            <Panel
-              title={<span className="flex items-center gap-3">{ABOUT[metric].name}, 75th percentile <Segmented label="Metric" value={metric} onChange={setMetric} options={ORDER.map((m) => ({ value: m, label: m }))} /></span>}
-              bodyClassName="p-3"
-            >
-              <TimeSeries
-                times={times}
-                series={[
-                  { label: metric, color: 'var(--s1)', values: times.map((t) => at.get(t) ?? null) },
-                  { label: 'good', color: 'var(--ok)', values: times.map(() => limits[0]), dashed: true },
-                  { label: 'poor', color: 'var(--error)', values: times.map(() => limits[1]), dashed: true },
-                ]}
-                format={(v) => show(metric, v)}
-                height={220}
-              />
-            </Panel>
-            <Panel title="By page" bodyClassName="p-0">
-              <DataTable rows={data?.pages ?? []} columns={columns} rowKey={(p) => p.page} initialSort={{ key: 'views', desc: true }} empty={<Empty title="No pages in this period" />} />
-            </Panel>
+            {m && (
+              <Panel
+                title={ABOUT[m.metric].name}
+                actions={canAlert && (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/alerts" search={{ create: true, name: `${m.metric} is poor${device ? ` on ${device}` : ''}`, query: { source: 'vitals', metric: m.metric, stat: 'p75', ...(device ? { device } : {}) } }}><BellRing /> <span>Alert me<span className="max-sm:sr-only"> when it gets worse</span></span></Link>
+                  </Button>
+                )}
+              >
+                <p className="-mt-3 pb-4 text-muted-foreground">{ABOUT[m.metric].what}</p>
+                <Line m={m} data={data} range={range} />
+              </Panel>
+            )}
+            <Panel title="Pages"><Pages pages={data.pages} /></Panel>
           </>
         )}
-        <BrowserVitals overview={data} />
+        <Checks vitals={data} />
       </div>
     </>
   )
 }
 
-type Synthetic = { id: string; name: string; url: string; ttfb_ms: number | null; lcp_ms: number | null; cls: number | null; load_ms: number | null; runs: number }
+/** One metric: its light and figure, what it means, and how the visits share out. Pressed, its line shows below. */
+function Vital({ m, chosen, onChoose }: { m: Metric; chosen: boolean; onChoose: () => void }) {
+  const core = CORE.includes(m.metric)
+  const good = Math.round((m.good ?? 0) * 100)
+  const poor = Math.round((m.poor ?? 0) * 100)
+  const shares = [{ n: good, what: 'good', color: 'bg-green' }, { n: Math.max(0, 100 - good - poor), what: 'middling', color: 'bg-amber' }, { n: poor, what: 'poor', color: 'bg-red' }]
+  const words = shares.map((s) => `${s.n}%\u00a0${s.what}`).join(', ')
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      onClick={onChoose}
+      title={`${ABOUT[m.metric].name}, ${compact(m.n)} visits: ${words}`}
+      className={cn('grid content-start rounded-xl p-3 text-left transition-colors', chosen ? 'bg-panel' : 'hover:bg-panel', core ? 'col-span-2 @3xl:col-span-1 @3xl:row-span-2' : '@3xl:col-start-4')}
+    >
+      <span className="flex items-center gap-2.5 font-semibold">
+        <Lamp {...(m.rating ? LIGHT[m.rating] : UNRATED)} />
+        {m.metric}
+        {!core && <span className="num ml-auto text-lg">{show(m.metric, m.p75)}</span>}
+      </span>
+      {core && (
+        <span className="mt-1.5 flex flex-wrap items-baseline gap-x-3">
+          <span className="num text-2xl font-semibold tracking-[-0.03em]">{show(m.metric, m.p75)}</span>
+          <Delta now={m.p75} before={m.previous || null} better="down" words={m.metric === 'CLS' ? undefined : ['slower', 'faster']} />
+        </span>
+      )}
+      <span className="text-muted-foreground">{ABOUT[m.metric].means}</span>
+      {m.good !== null && (
+        <>
+          <span className={cn('flex gap-0.5 overflow-hidden rounded-full', core ? 'mt-3.5 h-2.5' : 'mt-2 h-1.5')} aria-hidden>
+            {shares.map((s) => s.n > 0 && <span key={s.what} className={s.color} style={{ width: `${s.n}%` }} />)}
+          </span>
+          <span className={core ? 'num mt-2 text-sm text-muted-foreground' : 'sr-only'}>{words}</span>
+        </>
+      )}
+    </button>
+  )
+}
+
+/** The metric over time, between the line up to which it is good and the one past which it is poor. */
+function Line({ m, data, range }: { m: Metric; data: Vitals; range: { from: number; to: number } }) {
+  const at = new Map(data.series.filter((s) => s.metric === m.metric).map((s) => [s.t, s.p75]))
+  const [good, poor] = m.thresholds
+  const times = stepsOf(range, data.step)
+  return (
+    <TimeSeries
+      times={times}
+      series={[
+        { label: m.metric, color: 'var(--s1)', values: times.map((t) => at.get(t) ?? null) },
+        { label: 'Good up to', color: 'var(--green)', values: times.map(() => good), dashed: true },
+      ]}
+      format={(v) => show(m.metric, v)}
+      height={220}
+      limit={{ value: poor, label: `poor past ${show(m.metric, poor)}` }}
+    />
+  )
+}
+
+/** Every page of the site: the ones with a poor figure first, then those that need work, then the most visited. */
+function Pages({ pages }: { pages: Page[] }) {
+  const worst = (p: Page) => worstOf(Object.values(p.metrics)) ?? 'good'
+  return (
+    <DataTable
+      rows={[...pages].sort((a, b) => RATINGS.indexOf(worst(a)) - RATINGS.indexOf(worst(b)) || b.views - a.views)}
+      rowKey={(p) => p.page}
+      empty={<Empty slim title="No pages in this period" />}
+      columns={[
+        {
+          key: 'page',
+          header: 'Page',
+          cell: (p) => (
+            <span className="flex items-center gap-3">
+              <Lamp {...LIGHT[worst(p)]} />
+              <span className="block max-w-[24ch] truncate font-semibold sm:max-w-[44ch]" title={p.page}>{p.page}</span>
+            </span>
+          ),
+          sort: (p) => p.page,
+        },
+        { key: 'views', header: 'Visits', cell: (p) => compact(p.views), sort: (p) => p.views, align: 'right' },
+        ...ORDER.map((name): Column<Page> => ({
+          key: name,
+          header: name,
+          cell: (p) => {
+            const c = p.metrics[name]
+            return <span className={c?.rating === 'poor' ? 'font-semibold text-error' : undefined} title={c && `${compact(c.n)} visits`}>{show(name, c?.p75)}</span>
+          },
+          sort: (p) => p.metrics[name]?.p75 ?? -1,
+          align: 'right',
+        })),
+      ]}
+    />
+  )
+}
+
+type Check = { id: string; name: string; url: string; ttfb_ms: number | null; lcp_ms: number | null; cls: number | null; runs: number }
 
 /**
  * What browser checks measure, beside what real visits do: the same page, the lab and the field. A check runs
  * from one place on one machine, so it shows the page's own weight; visits add every network and device.
  */
-function BrowserVitals({ overview }: { overview?: Overview }) {
-  const checks = useApi<{ checks: Synthetic[] }>('/v1/uptime/vitals').data?.checks ?? []
+function Checks({ vitals }: { vitals?: Vitals }) {
+  const checks = useApi<{ checks: Check[] }>('/v1/uptime/vitals').data?.checks ?? []
   if (!checks.length) return null
-  const limits = (m: MetricName) => overview?.metrics.find((x) => x.metric === m)?.thresholds
-  const rate = (m: MetricName, v: number | null): Rating => {
-    const t = limits(m)
-    return v === null || !t ? null : v <= t[0] ? 'good' : v <= t[1] ? 'needs-improvement' : 'poor'
-  }
   const pathOf = (u: string) => {
     try {
       return new URL(u).pathname
@@ -193,37 +226,41 @@ function BrowserVitals({ overview }: { overview?: Overview }) {
       return u
     }
   }
-  const real = (c: Synthetic, m: MetricName) => overview?.pages.find((p) => p.page === pathOf(c.url))?.metrics[m]?.p75 ?? null
-  const both = (m: MetricName, key: 'lcp_ms' | 'ttfb_ms' | 'cls') => (c: Synthetic) => {
-    const v = c[key]
-    const r = real(c, m)
-    return (
-      <span className="num whitespace-nowrap">
-        <span className={cn(rate(m, v) && TONE[rate(m, v)!])}>{show(m, v)}</span>
-        {r !== null && <span className="text-faint"> · visits {show(m, r)}</span>}
-      </span>
-    )
-  }
-  const columns: Column<Synthetic>[] = [
-    {
-      key: 'check',
-      header: 'Browser check',
-      cell: (c) => (
-        <Link to="/uptime/$id" params={{ id: c.id }} className="grid hover:underline">
-          <span>{c.name}</span>
-          <span className="num truncate text-[11.5px] text-faint">{pathOf(c.url)}</span>
-        </Link>
-      ),
+  const both = (name: Name, key: 'lcp_ms' | 'ttfb_ms' | 'cls'): Column<Check> => ({
+    key,
+    header: name,
+    cell: (c) => {
+      const poorPast = vitals?.metrics.find((x) => x.metric === name)?.thresholds[1]
+      const visits = vitals?.pages.find((p) => p.page === pathOf(c.url))?.metrics[name]?.p75 ?? null
+      const poor = c[key] !== null && poorPast !== undefined && c[key] > poorPast
+      return <><span className={poor ? 'font-semibold text-error' : 'text-foreground'}>{show(name, c[key])}</span>{visits !== null && `, visits ${show(name, visits)}`}</>
     },
-    { key: 'runs', header: 'Runs', cell: (c) => <span className="num text-muted-foreground">{compact(c.runs)}</span>, align: 'right', width: '80px' },
-    { key: 'lcp', header: 'LCP', cell: both('LCP', 'lcp_ms'), sort: (c) => c.lcp_ms ?? -1, align: 'right', width: '170px' },
-    { key: 'ttfb', header: 'TTFB', cell: both('TTFB', 'ttfb_ms'), sort: (c) => c.ttfb_ms ?? -1, align: 'right', width: '170px' },
-    { key: 'cls', header: 'CLS', cell: both('CLS', 'cls'), sort: (c) => c.cls ?? -1, align: 'right', width: '150px' },
-  ]
+    sort: (c) => c[key] ?? -1,
+    align: 'right',
+  })
   return (
-    <Panel title="From browser checks, the last week" bodyClassName="p-0">
-      <DataTable rows={checks} columns={columns} rowKey={(c) => c.id} />
-      <p className="px-4 py-2 text-[11.5px] text-faint">The 75th percentile of each check&apos;s runs, beside real visits to the same page where there are any. A check is one browser in one place: when visits are much slower than the check, the difference is your visitors&apos; networks and devices.</p>
+    <Panel title="From browser checks, the last week">
+      <DataTable
+        rows={checks}
+        rowKey={(c) => c.id}
+        columns={[
+          {
+            key: 'check',
+            header: 'Browser check',
+            cell: (c) => (
+              <Link to="/uptime/$id" params={{ id: c.id }} className="block max-w-[34ch] py-2 leading-tight">
+                <span className="block truncate font-semibold">{c.name}</span>
+                <span className="block truncate text-sm font-normal text-muted-foreground">{pathOf(c.url)}</span>
+              </Link>
+            ),
+          },
+          { key: 'runs', header: 'Runs', cell: (c) => compact(c.runs), align: 'right' },
+          both('LCP', 'lcp_ms'),
+          both('TTFB', 'ttfb_ms'),
+          both('CLS', 'cls'),
+        ]}
+      />
+      <p className="mt-3 max-w-[92ch] text-sm text-pretty text-muted-foreground">The 75th percentile of each check&apos;s runs, beside real visits to the same page where there are any. A check is one browser in one place: when visits are much slower than the check, the difference is your visitors&apos; networks and devices.</p>
     </Panel>
   )
 }

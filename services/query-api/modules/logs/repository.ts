@@ -7,17 +7,23 @@ import type { Filters, ListQuery, SeriesQuery } from './schema.ts'
 const INTERVALS = [60, 300, 900, 3600, 4 * 3600, 86_400]
 /** How many of the latest matching lines patterns are drawn from: enough to be representative, quick to group. */
 export const PATTERN_SAMPLE = 50_000
+const HEX = '(?:0x[0-9a-fA-F]+|[0-9]+[a-fA-F][0-9a-fA-F]*|[a-fA-F]+[0-9][0-9a-fA-F]*|[a-fA-F]{8,})'
 /**
- * A log line with what varies between occurrences masked: ids, hex, addresses, quoted values and numbers.
- * Lines that differ only there share a pattern.
+ * What varies between occurrences of a log line, and what is shown for it. Lines that differ only there share a
+ * pattern. An id is letters and digits of hex mixed, also between underscores (usr_4f9a2b1c_retry), or eight and more
+ * of its letters alone: no English word has so many, while added, decade and facade are words. A Kubernetes pod is
+ * named after one, with five more letters behind that are never vowels.
  */
-const PATTERN = [
+export const MASKS: [what: string, shown: string][] = [
   ['[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', '<uuid>'],
   [String.raw`[\w.+-]+@[\w-]+\.[\w.-]+`, '<email>'],
-  [String.raw`\b(0x)?[0-9a-fA-F]*[0-9][0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\b|\b[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*[0-9][0-9a-fA-F]*\b`, '<hex>'],
+  [String.raw`(^|[^0-9A-Za-z])${HEX}(?:_${HEX})*(\b|_)`, String.raw`\1<hex>\2`],
+  [String.raw`<hex>-[bcdfghjklmnpqrstvwxz2-9]{5}\b`, '<hex>-<hex>'],
   ['"[^"]*"', '"<str>"'],
   [String.raw`\d+(\.\d+)?`, '<n>'],
-].reduce((sql, [re, mask]) => `replaceRegexpAll(${sql}, '${re!.replaceAll('\\', '\\\\')}', '${mask}')`, 'body')
+]
+const quoted = (text: string) => `'${text.replaceAll('\\', '\\\\')}'`
+const MASKED = MASKS.reduce((sql, [what, shown]) => `replaceRegexpAll(${sql}, ${quoted(what)}, ${quoted(shown)})`, 'body')
 
 /** WHERE clause and parameters. `skip` leaves out one dimension, so a facet counts every value of itself. */
 function whereOf(project: string, f: Filters, skip?: 'service' | 'level') {
@@ -114,15 +120,19 @@ export class LogRepository extends BaseRepository {
     return { services: services.map(shape), levels: levels.map(shape) }
   }
 
-  /** The commonest patterns among the latest matching lines, with an example of each. */
+  /**
+   * The commonest patterns among the latest matching lines, with an example of each. An id with no letters in it
+   * reads as a number, so the two count as the same thing, and the pattern shows what is there most often.
+   */
   patterns(project: string, f: Filters) {
     const { where, params } = whereOf(project, f)
     return this.rows<{ pattern: string; n: number; level: string; services: string[]; sample: string; first: string; last: string; total: number }>(
-      `SELECT ${PATTERN} AS pattern, count() AS n, topK(1)(level)[1] AS level, groupUniqArray(5)(service) AS services, any(body) AS sample,
+      `SELECT topK(1)(masked)[1] AS pattern, count() AS n, topK(1)(level)[1] AS level, groupUniqArray(5)(service) AS services, any(body) AS sample,
               formatDateTime(min(timestamp), '%FT%TZ', 'UTC') AS first, formatDateTime(max(timestamp), '%FT%TZ', 'UTC') AS last,
               sum(n) OVER () AS total
-       FROM (SELECT body, level, service, timestamp FROM logs WHERE ${where} ORDER BY timestamp DESC LIMIT ${PATTERN_SAMPLE})
-       GROUP BY pattern ORDER BY n DESC LIMIT 200`,
+       FROM (SELECT ${MASKED} AS masked, body, level, service, timestamp FROM (
+         SELECT body, level, service, timestamp FROM logs WHERE ${where} ORDER BY timestamp DESC LIMIT ${PATTERN_SAMPLE}))
+       GROUP BY replaceAll(masked, '<hex>', '<n>') ORDER BY n DESC LIMIT 200`,
       params,
     )
   }

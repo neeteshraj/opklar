@@ -1,35 +1,39 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, ArrowRight, BellRing, Check, LayoutDashboard, LayoutGrid, type LucideIcon, Plus, ScrollText, Search, ShieldCheck, Ship, Trash2, Waypoints } from '@/components/icons'
-import { CodeBlock, Secret } from '@/components/setup'
-import { Logo } from '@/components/shell'
+import { SearchField } from '@/components/filters'
+import { ArrowRight, BellRing, Check, CursorClick, Gauge, LayoutGrid, type Icon, MonitorPlay, Plus, ScrollText, Ship, Timer, Trash2, Waypoints } from '@/components/icons'
+import { CopyButton, Field, Group, GroupRow, Lamp, State } from '@/components/kit'
+import { CodeBlock } from '@/components/setup'
+import { Logo } from '@/components/sidebar'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api } from '@/lib/api'
 import { compact } from '@/lib/format'
-import { type ComingFrom, usePreferences, useSavePreferences, type Watch } from '@/lib/preferences'
-import { type FreshKey, takeFreshKeys, useCurrentProject } from '@/lib/session'
 import { logoOf } from '@/lib/logos'
-import { CATEGORIES, type Category, SOURCES, type Source, type Step } from '@/lib/sources'
+import { type ComingFrom, usePreferences, useSavePreferences, type Watch } from '@/lib/preferences'
+import { type FreshKey, takeFreshKeys, useAccount, useCurrentProject } from '@/lib/session'
+import { CATEGORIES, SOURCES, type Source, type Step } from '@/lib/sources'
 import { cn } from '@/lib/utils'
 
 type Config = { ingest_url: string; grpc_url: string }
 type Usage = { days: { day: string; spans: number; logs: number; metric_points: number; events: number }[]; services: { spans: { service: string; count: number }[]; logs: { service: string; count: number }[] } }
 
 const STEPS = [
-  { label: 'Your project', detail: 'Name it, and say what you want to see' },
-  { label: 'Connect data', detail: 'Follow one guide and watch data arrive' },
-  { label: 'Invite your team', detail: 'One-use links, each with a role' },
-  { label: 'Ready', detail: 'Into the console' },
+  { label: 'Your project', detail: 'Its name, and what to watch' },
+  { label: 'Connect data', detail: 'One guide, the first data' },
+  { label: 'Your team', detail: 'A link for each of them' },
+  { label: 'Ready', detail: 'Where to look first' },
 ] as const
 
-const WATCH: { value: Watch; title: string; detail: string; icon: LucideIcon }[] = [
-  { value: 'services', title: 'Services and requests', detail: 'Traces, latency, errors, and what calls what.', icon: Waypoints },
-  { value: 'logs', title: 'Logs', detail: 'Search, patterns, live tail, linked to their traces.', icon: ScrollText },
-  { value: 'infrastructure', title: 'Kubernetes and hosts', detail: 'Nodes, pods, deployments, machines, events.', icon: Ship },
-  { value: 'product', title: 'Product analytics', detail: 'Events, funnels and retention, beside the telemetry.', icon: LayoutGrid },
+const WATCH: { value: Watch; title: string; detail: string; icon: Icon }[] = [
+  { value: 'services', title: 'Services and requests', detail: 'What is slow, what fails, and what calls what.', icon: Waypoints },
+  { value: 'logs', title: 'Logs', detail: 'Search them, live or later, each beside its trace.', icon: ScrollText },
+  { value: 'infrastructure', title: 'Kubernetes and hosts', detail: 'Nodes, pods and machines, and what restarts.', icon: Ship },
+  { value: 'product', title: 'Product analytics', detail: 'Events, funnels and who comes back.', icon: CursorClick },
 ]
 
 const FROM: { value: ComingFrom; label: string }[] = [
@@ -46,10 +50,10 @@ const FROM: { value: ComingFrom; label: string }[] = [
 
 // What moving over looks like from each, in a line: OpenTelemetry is the way in from all of them.
 const MOVING: Partial<Record<ComingFrom, string>> = {
-  datadog: 'Keep your code: point OpenTelemetry SDKs, or the Datadog Agent\u2019s OTLP output, at Opklar.',
-  'new-relic': 'New Relic agents speak OTLP too: change the endpoint and key, or move service by service.',
-  grafana: 'Send what your OpenTelemetry Collector already gathers here as well, and compare side by side.',
-  elastic: 'Ship logs with Fluent Bit or the Collector instead of Beats; traces with OpenTelemetry SDKs.',
+  datadog: 'You keep your code: point OpenTelemetry SDKs, or the Datadog Agent\u2019s OTLP output, at Opklar.',
+  'new-relic': 'New Relic agents speak OTLP too: change the endpoint and the key, or move one service at a time.',
+  grafana: 'Send what your OpenTelemetry Collector already gathers here as well, and compare the two.',
+  elastic: 'Send logs with Fluent Bit or the Collector instead of Beats, and traces with OpenTelemetry SDKs.',
   signoz: 'Your OpenTelemetry instrumentation works as it is: change the endpoint and add the ingest key.',
   cloudwatch: 'Run the OpenTelemetry Collector beside your workloads and send to Opklar over OTLP.',
   honeycomb: 'Your OpenTelemetry exporters work as they are: change the endpoint and the key header.',
@@ -58,7 +62,7 @@ const MOVING: Partial<Record<ComingFrom, string>> = {
 // Taken once, when the journey opens after sign-up: a reload must not show them again.
 let freshKeys: FreshKey[] | null = null
 
-/** The first minutes with Opklar: name the project, connect a source and watch data arrive, bring the team. */
+/** The first minutes with Opklar, in the window's own frame: the grey sheet has the steps, where the pages will be. */
 export function WelcomePage() {
   freshKeys ??= takeFreshKeys()
   const navigate = useNavigate()
@@ -72,76 +76,67 @@ export function WelcomePage() {
   }
 
   return (
-    <div className="grid min-h-svh bg-background lg:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className="hidden border-r bg-card/50 lg:sticky lg:top-0 lg:flex lg:h-svh lg:flex-col lg:px-7 lg:py-7">
-        <div className="flex items-center gap-2">
-          <Logo className="size-6" />
-          <span className="text-[15px] font-semibold tracking-[-0.02em]">Opklar</span>
-        </div>
-        <ol className="mt-12 grid gap-1" aria-label="Setup steps">
-          {STEPS.map((s, i) => (
-            <li key={s.label}>
-              <button type="button" onClick={() => i < step && setStep(i)} disabled={i >= step} aria-current={i === step ? 'step' : undefined} className={cn('grid w-full grid-cols-[28px_minmax(0,1fr)] gap-3 rounded-lg px-2 py-2.5 text-left disabled:cursor-default', i < step && 'hover:bg-secondary', i === step && 'bg-secondary')}>
-                <span className={cn('num grid size-7 place-items-center rounded-full border text-[12px]', i < step && 'border-primary/60 text-primary', i === step && 'border-primary bg-primary text-primary-foreground', i > step && 'text-faint')}>
-                  {i < step ? <Check className="size-3.5" /> : i + 1}
-                </span>
-                <span className="grid gap-0.5">
-                  <span className={cn('text-[13px] font-medium', i > step && 'text-muted-foreground')}>{s.label}</span>
-                  <span className="text-[11.5px] text-faint">{s.detail}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-auto grid gap-3">
-          <div className="flex gap-2.5 rounded-lg border bg-background p-3 text-[11.5px] text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-4 text-primary" />
-            <span>Self-hosted: everything you send stays on this server, in your own ClickHouse.</span>
-          </div>
-          <button type="button" onClick={() => finish()} className="text-left text-[12.5px] text-muted-foreground hover:text-foreground">
-            Skip setup and open the console
-          </button>
+    <div className="flex h-(--screen) overflow-hidden max-lg:flex-col">
+      <aside className="w-64 shrink-0 p-2 pr-0 max-lg:hidden">
+        <div className="flex size-full flex-col rounded-xl bg-side p-2 shadow-hairline">
+          <div className="flex h-9 shrink-0 items-center gap-2.5 px-2"><Logo /><span className="font-heading text-lg font-semibold tracking-[-0.03em]">Opklar</span></div>
+          <ol className="mt-5 grid gap-1" aria-label="Setup steps">
+            {STEPS.map((s, i) => (
+              <li key={s.label}>
+                <button type="button" onClick={() => setStep(i)} disabled={i >= step} aria-current={i === step ? 'step' : undefined} className={cn('grid w-full grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5 rounded-lg px-2.5 py-2 text-left text-sm', i < step && 'hover:bg-foreground/5', i === step && 'bg-raised shadow-chosen')}>
+                  <span className="num grid h-[1.125rem] place-items-center text-muted-foreground">{i < step ? <Check className="text-foreground" /> : i + 1}</span>
+                  <span className={cn(i === step ? 'font-semibold' : 'font-medium', i > step && 'text-muted-foreground')}>{s.label}</span>
+                  <span className="col-start-2 text-muted-foreground">{s.detail}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-auto px-2.5 pb-3 text-sm text-pretty text-muted-foreground">What you send stays on this server, in a database of your own.</p>
+          {step < 3 && (
+            <div className="border-t border-foreground/10 pt-2">
+              <button type="button" onClick={() => finish()} className="flex h-9 w-full items-center rounded-lg px-2.5 text-sm font-medium hover:bg-foreground/5">Skip setup</button>
+            </div>
+          )}
         </div>
       </aside>
-      <main className="min-w-0 px-6 pt-6 pb-16 sm:px-10 xl:px-16 xl:pt-14">
-        <div className="mb-8 flex items-center gap-2 lg:hidden">
-          <Logo className="size-6" />
-          <span className="text-[15px] font-semibold tracking-[-0.02em]">Opklar</span>
-          <span className="num ml-auto text-[12px] text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
-          <button type="button" onClick={() => finish()} className="ml-3 text-[12.5px] text-muted-foreground hover:text-foreground">Skip</button>
+      <div className="flex items-center gap-2.5 px-(--page-x) pt-4 lg:hidden">
+        <Logo />
+        <span className="num text-sm text-muted-foreground">Step {step + 1} of {STEPS.length}</span>
+        {step < 3 && <Button variant="ghost" size="sm" className="-mr-3 ml-auto" onClick={() => finish()}>Skip</Button>}
+      </div>
+      {step === 0 && <ProjectStep project={project} prefs={prefs} save={save} onNext={() => setStep(1)} />}
+      {step === 1 && <ConnectStep projectId={project?.id} watch={prefs.watch ?? []} from={prefs.coming_from} keys={freshKeys} onBack={() => setStep(0)} onNext={() => setStep(2)} />}
+      {step === 2 && <TeamStep projectId={project?.id} onBack={() => setStep(1)} onNext={() => setStep(3)} />}
+      {step === 3 && <ReadyStep onDone={finish} />}
+    </div>
+  )
+}
+
+/** One step: what it is about, what it asks, and the way on, which never scrolls out of sight. */
+function Stage({ title, lead, wide = false, children, onBack, onNext, next = 'Continue', busy, disabled }: { title: string; lead: string; wide?: boolean; children: ReactNode; onBack?: () => void; onNext: () => void; next?: string; busy?: boolean; disabled?: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  // The step before is gone, and with it the button just pressed: the keyboard and the screen reader go on from here.
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [])
+  return (
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+        <div className={cn('mx-auto grid w-full grid-cols-[minmax(0,1fr)] gap-10 px-(--page-x) pt-7 pb-16 lg:pt-14', wide ? 'max-w-[74rem]' : 'max-w-[50rem]')}>
+          <header>
+            <h1 ref={heading} tabIndex={-1} className="font-heading text-3xl font-semibold tracking-[-0.035em] outline-none">{title}</h1>
+            <p className="mt-2 max-w-[62ch] text-lg text-balance text-muted-foreground">{lead}</p>
+          </header>
+          {children}
         </div>
-        {step === 0 && <ProjectStep project={project} prefs={prefs} save={save} onNext={() => setStep(1)} />}
-        {step === 1 && <ConnectStep projectId={project?.id} watch={prefs.watch ?? []} from={prefs.coming_from} keys={freshKeys} onBack={() => setStep(0)} onNext={() => setStep(2)} />}
-        {step === 2 && <TeamStep projectId={project?.id} onBack={() => setStep(1)} onNext={() => setStep(3)} />}
-        {step === 3 && <ReadyStep onDone={finish} />}
-      </main>
-    </div>
+      </div>
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t px-(--page-x) py-3.5">
+        {onBack && <Button variant="ghost" onClick={onBack}>Back</Button>}
+        <Button onClick={onNext} disabled={busy || disabled}>{busy ? 'Saving…' : next}</Button>
+      </footer>
+    </main>
   )
 }
 
-function Heading({ title, lead }: { title: string; lead: ReactNode }) {
-  return (
-    <div className="mb-10">
-      <h1 className="text-[32px] font-semibold tracking-[-0.03em]">{title}</h1>
-      <p className="mt-2 max-w-3xl text-[14.5px] text-muted-foreground">{lead}</p>
-    </div>
-  )
-}
-
-function Footer({ onBack, onNext, next = 'Continue', busy, disabled }: { onBack?: () => void; onNext: () => void; next?: string; busy?: boolean; disabled?: boolean }) {
-  return (
-    <div className="mt-12 flex items-center gap-3 border-t pt-6">
-      {onBack && (
-        <Button variant="ghost" onClick={onBack} className="gap-1.5">
-          <ArrowLeft className="size-3.5" /> Back
-        </Button>
-      )}
-      <Button onClick={onNext} disabled={busy || disabled} className="ml-auto h-9 gap-1.5 px-5">
-        {busy ? 'Saving…' : next} <ArrowRight className="size-3.5" />
-      </Button>
-    </div>
-  )
-}
+const PICK = 'inline-flex items-center rounded-full border border-input text-sm font-medium transition-colors hover:border-faint aria-checked:border-primary aria-checked:shadow-[inset_0_0_0_1px_var(--primary)]'
 
 // ---------- 1: the project, and what matters ----------
 
@@ -168,67 +163,43 @@ function ProjectStep({ project, prefs, save, onNext }: { project: ReturnType<typ
     }
   }
   return (
-    <section>
-      <Heading title="Welcome to Opklar" lead="A few questions so the next steps fit what you run. Everything here can be changed later." />
-      <div className="grid gap-10">
-        {canRename && (
-          <label className="grid max-w-xl gap-2">
-            <span className="text-[13px] font-medium">Name this project</span>
-            <span className="text-[12.5px] text-muted-foreground">One project per product or environment: its data, keys and team are its own.</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Checkout (production)" maxLength={80} className="h-9" />
-          </label>
-        )}
-        <fieldset className="grid gap-3">
-          <legend className="mb-1 text-[13px] font-medium">What do you want to see?</legend>
-          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
-            {WATCH.map((w) => {
-              const on = watch.includes(w.value)
-              return (
-                <button
-                  key={w.value}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setWatch(on ? watch.filter((x) => x !== w.value) : [...watch, w.value])}
-                  className={cn('group relative grid content-start gap-4 rounded-xl border bg-card p-5 text-left transition-colors hover:border-input', on && 'border-primary/60 bg-accent/60 hover:border-primary/60')}
-                >
-                  <span className={cn('grid size-10 place-items-center rounded-lg border bg-background text-muted-foreground', on && 'border-primary/40 text-primary')}>
-                    <w.icon className="size-5" />
-                  </span>
-                  <span className={cn('absolute top-5 right-5 grid size-4 place-items-center rounded-[4px] border', on && 'border-primary bg-primary text-primary-foreground')}>{on && <Check className="size-3" />}</span>
-                  <span className="grid gap-1">
-                    <span className="text-[14px] font-medium">{w.title}</span>
-                    <span className="text-[12.5px] text-muted-foreground">{w.detail}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </fieldset>
-        <fieldset className="grid gap-3">
-          <legend className="mb-1 text-[13px] font-medium">What do you use today?</legend>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5" role="radiogroup">
-            {FROM.map((f) => {
-              const logo = logoOf(`from-${f.value}`)
-              return (
-                <button
-                  key={f.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={from === f.value}
-                  onClick={() => setFrom(f.value)}
-                  className={cn('flex h-14 items-center gap-3 rounded-xl border bg-card px-3.5 text-left text-[13px] text-muted-foreground transition-colors hover:border-input hover:text-foreground', from === f.value && 'border-primary/60 bg-accent/60 text-foreground')}
-                >
-                  {logo ? <LogoTile src={logo} size="size-8" /> : <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-[12px] font-semibold text-faint">{f.value === 'none' ? '—' : f.label[0]}</span>}
-                  <span className="truncate">{f.label}</span>
-                </button>
-              )
-            })}
-          </div>
-          {from && MOVING[from] && <p className="text-[12.5px] text-muted-foreground">{MOVING[from]}</p>}
-        </fieldset>
+    <Stage title="Welcome to Opklar" lead="Three questions, so that the next steps fit what you run. You can change it all later." onNext={next} busy={busy} disabled={watch.length === 0}>
+      {canRename && (
+        <Field label="Name this project" hint="One project for each product or environment: its data, its keys and its team are its own." className="max-w-md">
+          <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name this project" placeholder="Checkout, production" maxLength={80} />
+        </Field>
+      )}
+      <fieldset>
+        <legend className="mb-3 text-lg font-semibold tracking-[-0.012em]">What do you want to see?</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {WATCH.map((w) => (
+            <label key={w.value} className="flex cursor-pointer items-start gap-3 rounded-xl bg-panel p-4 transition-colors hover:bg-fill">
+              <w.icon className="mt-px size-[18px]" />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="font-semibold">{w.title}</span>
+                <span className="text-sm text-pretty text-muted-foreground">{w.detail}</span>
+              </span>
+              <Checkbox checked={watch.includes(w.value)} onCheckedChange={(on) => setWatch(on ? [...watch, w.value] : watch.filter((x) => x !== w.value))} aria-label={w.title} />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div>
+        <h2 id="from" className="mb-3 text-lg font-semibold tracking-[-0.012em]">What do you use today?</h2>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="from">
+          {FROM.map((f) => {
+            const logo = logoOf(`from-${f.value}`)
+            return (
+              <button key={f.value} type="button" role="radio" aria-checked={from === f.value} onClick={() => setFrom(f.value)} className={cn(PICK, 'h-9 gap-2 pr-3.5', logo ? 'pl-1.5' : 'pl-3.5')}>
+                {logo && <Tile className="size-6 rounded-full"><img src={logo} alt="" className="size-4 object-contain" /></Tile>}
+                {f.label}
+              </button>
+            )
+          })}
+        </div>
+        {from && MOVING[from] && <p className="mt-3 text-pretty text-muted-foreground">{MOVING[from]}</p>}
       </div>
-      <Footer onNext={next} busy={busy} disabled={watch.length === 0} />
-    </section>
+    </Stage>
   )
 }
 
@@ -238,19 +209,18 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api<Config>('/v1/auth/config') })
   const [key, setKey] = useState<string | undefined>(keys?.find((k) => k.scope === 'ingest')?.key)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<Category | 'All'>('All')
   // Sources that fit the answers come first.
-  const suggested = useMemo(() => {
-    const ids = new Set<string>(['curl'])
-    if (watch.includes('services')) for (const id of ['node', 'python', 'java', 'go', 'browser']) ids.add(id)
-    if (watch.includes('infrastructure')) for (const id of ['kubernetes', 'host']) ids.add(id)
-    if (watch.includes('logs')) ids.add('files')
-    if (watch.includes('product')) ids.add('events')
-    return ids
+  const groups = useMemo(() => {
+    const fit = new Set<string>()
+    if (watch.includes('services')) for (const id of ['node', 'python', 'java', 'go', 'browser']) fit.add(id)
+    if (watch.includes('logs')) fit.add('files')
+    if (watch.includes('infrastructure')) for (const id of ['kubernetes', 'host']) fit.add(id)
+    if (watch.includes('product')) fit.add('events')
+    return [{ label: 'Fits what you picked', sources: SOURCES.filter((s) => fit.has(s.id)) }, ...CATEGORIES.map((c) => ({ label: c, sources: SOURCES.filter((s) => s.category === c && !fit.has(s.id)) }))]
   }, [watch])
-  const [picked, setPicked] = useState<Source>(() => SOURCES.find((s) => suggested.has(s.id) && s.id !== 'curl') ?? SOURCES[0]!)
-  const shown = SOURCES.filter((s) => (category === 'All' || s.category === category) && (!query || `${s.label} ${s.blurb}`.toLowerCase().includes(query.toLowerCase())))
-    .sort((a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)))
+  const [picked, setPicked] = useState<Source>(() => groups[0]!.sources[0] ?? SOURCES[0]!)
+  const words = query.trim().toLowerCase()
+  const shown = groups.map((g) => ({ ...g, sources: g.sources.filter((s) => `${s.label} ${s.blurb}`.toLowerCase().includes(words)) })).filter((g) => g.sources.length)
 
   const [creating, setCreating] = useState(false)
   const createKey = async () => {
@@ -268,128 +238,78 @@ function ConnectStep({ projectId, watch, from, keys, onBack, onNext }: { project
   const target = { url: config.data?.ingest_url ?? `${location.protocol}//${location.hostname}:8080`, grpc: config.data?.grpc_url ?? '', key: key ?? '<your ingest key>', consoleUrl: `${location.origin}/console` }
 
   return (
-    <section>
-      <Heading title="Connect your first source" lead={<>Pick what you run and follow its steps; the address and key are already filled in. {from && MOVING[from]}</>} />
-      {key ? (
-        keys?.length ? (
-          <div className="mb-6 grid gap-2 rounded-lg border border-primary/30 bg-accent/40 p-4">
-            <p className="text-[12.5px] text-muted-foreground">
-              Your project's ingest key, shown <strong className="text-foreground">this once</strong>. The steps below use it; keep a copy somewhere safe. Only its hash is stored.
-            </p>
-            <Secret label="Ingest key" value={key} />
-          </div>
-        ) : null
-      ) : (
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
-          <p className="flex-1 text-[12.5px] text-muted-foreground">The steps need an ingest key. Keys are shown only when they are made, so make one for this guide.</p>
-          <Button size="sm" onClick={createKey} disabled={creating || !projectId}>
-            {creating ? 'Creating…' : 'Create an ingest key'}
-          </Button>
-        </div>
-      )}
-      <Arrival />
-      <div className="mt-8 grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
-        <div className="grid min-w-0 content-start gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sources" aria-label="Search sources" className="h-9 pl-8" />
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {(['All', ...CATEGORIES] as const).map((c) => (
-                <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={cn('h-7 rounded-full border px-3 text-[12px] text-muted-foreground hover:text-foreground', category === c && 'border-primary/60 bg-accent/60 text-foreground')}>
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2.5" aria-label="Sources">
-            {shown.map((s) => (
-              <li key={s.id}>
-                <button type="button" aria-pressed={picked.id === s.id} onClick={() => setPicked(s)} className={cn('flex h-full w-full items-center gap-3.5 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-input', picked.id === s.id && 'border-primary/60 bg-accent/60 hover:border-primary/60')}>
-                  <Mark source={s} size="size-11" />
-                  <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate text-[13.5px] font-medium">{s.label}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-faint">
-                      {suggested.has(s.id) && s.id !== 'curl' && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-[10.5px] text-primary">suggested</span>}
-                      <span className="truncate">{s.signals.join(' · ')}</span>
-                    </span>
-                  </span>
-                </button>
-              </li>
+    <Stage wide title="Connect your first source" lead={`Pick what you run and follow its steps. ${(from && MOVING[from]) ?? 'The address and the key are already filled in.'}`} onBack={onBack} onNext={onNext}>
+      <Group>
+        <GroupRow label="Ingest key" hint={key ? 'Shown this once, and only its hash is stored. The steps below have it; keep a copy somewhere safe.' : 'The steps need one. A key is shown only when it is made, so make one for this guide.'}>
+          {key ? (
+            <>
+              <code className="font-mono text-sm break-all select-all" data-secret>{key}</code>
+              <CopyButton value={key} label="Ingest key" />
+            </>
+          ) : (
+            <Button variant="outline" onClick={createKey} disabled={creating || !projectId}>{creating ? 'Making it…' : 'Make a key'}</Button>
+          )}
+        </GroupRow>
+        <Arrival />
+      </Group>
+      <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="flex max-h-80 flex-col rounded-xl bg-side p-2 shadow-hairline lg:sticky lg:top-4 lg:max-h-[max(20rem,calc(var(--screen)-27.5rem))]">
+          <SearchField value={query} onChange={setQuery} placeholder="Search sources" className="w-full shrink-0" />
+          <div className="scrollbar-thin -mx-2 mt-2.5 grid min-h-0 gap-2.5 overflow-y-auto px-2 pt-px pb-1">
+            {shown.map((g) => (
+              <section key={g.label} aria-label={g.label} className="grid">
+                <h2 className="flex h-[22px] items-center px-2 text-xs font-medium text-muted-foreground">{g.label}</h2>
+                {g.sources.map((s) => (
+                  <button key={s.id} type="button" aria-pressed={picked.id === s.id} onClick={() => setPicked(s)} className={cn('flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-foreground/5', picked.id === s.id && 'bg-raised font-medium shadow-chosen hover:bg-raised')}>
+                    <Mark source={s} />
+                    <span className="truncate">{s.label}</span>
+                  </button>
+                ))}
+              </section>
             ))}
-            {shown.length === 0 && <li className="p-2 text-[12.5px] text-faint">Nothing by that name yet: any OpenTelemetry SDK works with the Node.js steps' variables.</li>}
-          </ul>
+            {shown.length === 0 && <p className="px-2 py-1 text-sm text-pretty text-muted-foreground">No guide by that name yet. Any OpenTelemetry SDK works with the variables of the Node.js steps.</p>}
+          </div>
         </div>
-        <div className="min-w-0 xl:sticky xl:top-6">
-          <Guide source={picked} target={target} />
-        </div>
+        <Guide key={picked.id} source={picked} target={target} />
       </div>
-      <Footer onBack={onBack} onNext={onNext} />
-    </section>
+    </Stage>
   )
 }
 
-/** A brand's logo on a light tile, so dark marks (Rust, Linux, curl) read in either theme. */
-function LogoTile({ src, size }: { src: string; size: string }) {
-  return (
-    <span className={cn('grid shrink-0 place-items-center rounded-lg bg-white ring-1 ring-black/5', size)} aria-hidden>
-      <img src={src} alt="" className="size-[66%] object-contain" />
-    </span>
-  )
-}
+/** A brand's logo stands on white, so that dark ones (Rust, Linux, curl) are seen after dark too. */
+const Tile = ({ className, children }: { className: string; children: ReactNode }) => (
+  <span className={cn('grid shrink-0 place-items-center bg-white text-[#0c0e12] shadow-[inset_0_0_0_0.5px_rgb(12_14_18/0.14)]', className)} aria-hidden>{children}</span>
+)
 
-function Mark({ source, size = 'size-8' }: { source: Source; size?: string }) {
-  const logo = logoOf(source.id)
-  if (logo) return <LogoTile src={logo} size={size} />
+const OURS: Record<string, Icon> = { files: ScrollText, events: CursorClick, vitals: Timer, replay: MonitorPlay }
+function Mark({ source, large = false }: { source: Source; large?: boolean }) {
+  const logo = logoOf(source.id), Glyph = OURS[source.id]
   return (
-    <span className={cn('num grid shrink-0 place-items-center rounded-lg text-[12px] font-semibold text-white', size)} style={{ background: source.tint }} aria-hidden>
-      {source.mark}
-    </span>
-  )
-}
-
-/** One step, for each framework: a row of names, and the files for the one picked. */
-function Choices({ choices }: { choices: NonNullable<Step['choices']> }) {
-  const [id, setId] = useState(choices[0]!.id)
-  const picked = choices.find((c) => c.id === id)!
-  return (
-    <div className="grid min-w-0 gap-3">
-      <div role="radiogroup" aria-label="Framework" className="flex flex-wrap gap-1.5">
-        {choices.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={c.id === id} onClick={() => setId(c.id)} className={cn('rounded-md border px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground', c.id === id && 'border-primary/60 bg-accent/60 text-foreground')}>
-            {c.label}
-          </button>
-        ))}
-      </div>
-      <p className="text-[12.5px] text-muted-foreground">{picked.note}</p>
-      {picked.files.map((f) => (
-        <div key={f.file} className="grid min-w-0 gap-1">
-          <span className="num text-[11.5px] text-faint">{f.file}</span>
-          <CodeBlock code={f.code} />
-        </div>
-      ))}
-    </div>
+    <Tile className={large ? 'size-11 rounded-lg text-base font-semibold' : 'size-5 rounded-sm text-[0.625rem] font-semibold'}>
+      {logo ? <img src={logo} alt="" className="size-[68%] object-contain" /> : Glyph ? <Glyph className="size-[60%]" /> : source.mark}
+    </Tile>
   )
 }
 
 function Guide({ source, target }: { source: Source; target: Parameters<Source['steps']>[0] }) {
   return (
-    <article className="min-w-0 rounded-xl border bg-card p-6">
-      <div className="mb-6 flex items-start gap-4 border-b pb-5">
-        <Mark source={source} size="size-12" />
-        <div className="grid gap-1">
-          <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{source.label}</h2>
-          <p className="text-[12.5px] text-muted-foreground">{source.blurb}</p>
+    <article className="min-w-0" aria-labelledby="guide">
+      <header className="flex items-center gap-3.5">
+        <Mark source={source} large />
+        <div className="min-w-0">
+          <h2 id="guide" className="text-xl font-semibold tracking-[-0.018em]">{source.label}</h2>
+          <p className="text-pretty text-muted-foreground">{source.blurb}</p>
         </div>
-      </div>
-      <ol className="grid gap-5">
+      </header>
+      <ol className="mt-7 grid gap-8">
         {source.steps(target).map((s, i) => (
-          <li key={s.title} className="grid grid-cols-[24px_minmax(0,1fr)] gap-3">
-            <span className="num grid size-6 place-items-center rounded-full border text-[11px] text-muted-foreground">{i + 1}</span>
-            <div className="grid min-w-0 gap-2">
-              <h3 className="pt-0.5 text-[13px] font-medium">{s.title}</h3>
-              {s.note && <p className="text-[12.5px] text-muted-foreground">{s.note}</p>}
+          <li key={s.title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3">
+            <span className="num grid size-6 place-items-center rounded-full bg-fill text-xs font-semibold">{i + 1}</span>
+            <div className="grid min-w-0 gap-2.5">
+              <div>
+                <h3 className="text-lg leading-6 font-semibold tracking-[-0.012em]">{s.title}</h3>
+                {s.note && <p className="mt-0.5 max-w-[68ch] text-pretty text-muted-foreground">{s.note}</p>}
+              </div>
               {s.code && <CodeBlock code={s.code} />}
               {s.choices && <Choices choices={s.choices} />}
             </div>
@@ -400,38 +320,48 @@ function Guide({ source, target }: { source: Source; target: Parameters<Source['
   )
 }
 
-/** Watches for the first data: what has arrived today, each signal turning green with where it came from. */
+/** One step, for each framework: their names, and the files for the one picked. */
+function Choices({ choices }: { choices: NonNullable<Step['choices']> }) {
+  const [id, setId] = useState(choices[0]!.id)
+  const picked = choices.find((c) => c.id === id)!
+  return (
+    <div className="grid min-w-0 gap-4">
+      <div role="radiogroup" aria-label="Framework" className="flex flex-wrap gap-1.5">
+        {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === id} onClick={() => setId(c.id)} className={cn(PICK, 'h-8 px-3')}>{c.label}</button>)}
+      </div>
+      <p className="max-w-[68ch] text-pretty text-muted-foreground">{picked.note}</p>
+      {picked.files.map((f) => (
+        <div key={f.file} className="grid min-w-0 gap-1.5">
+          <code className="font-mono text-sm text-muted-foreground">{f.file}</code>
+          <CodeBlock code={f.code} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Watches for the first data: how much of each kind came today, and who sent it. */
 function Arrival() {
   const usage = useQuery({ queryKey: ['welcome-usage'], queryFn: () => api<Usage>('/v1/usage', { days: 1 }), refetchInterval: 3000 })
-  const today = usage.data?.days.at(-1)
-  const counts = { traces: today?.spans ?? 0, logs: today?.logs ?? 0, metrics: today?.metric_points ?? 0, events: today?.events ?? 0 }
-  const from = (list?: { service: string }[]) => list?.[0]?.service
-  const rows = [
-    { key: 'traces', label: 'Traces', n: counts.traces, from: from(usage.data?.services.spans) },
-    { key: 'logs', label: 'Logs', n: counts.logs, from: from(usage.data?.services.logs) },
-    { key: 'metrics', label: 'Metrics', n: counts.metrics },
-    { key: 'events', label: 'Product events', n: counts.events },
-  ]
-  const any = rows.some((r) => r.n > 0)
+  const today = usage.data?.days.at(-1), senders = usage.data?.services
+  const kinds = [['Traces', today?.spans], ['Logs', today?.logs], ['Metrics', today?.metric_points], ['Product events', today?.events]] as const
+  const any = kinds.some(([, n]) => n)
+  const names = [...new Set([...(senders?.spans ?? []), ...(senders?.logs ?? [])].map((s) => s.service))]
   return (
-    <div role="status" aria-live="polite" className="rounded-xl border bg-card p-4">
-      <div className="mb-3 flex items-center gap-2 text-[13px] font-medium">
-        {any ? <span className="size-2 rounded-full bg-ok" /> : <span className="size-2 animate-pulse rounded-full bg-primary" />}
-        {any ? 'Data is arriving' : 'Waiting for your first data…'}
-        <span className="ml-auto text-[11.5px] font-normal text-faint">checked every few seconds</span>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-4">
-        {rows.map((r) => (
-          <div key={r.key} className={cn('rounded-lg border px-3 py-2', r.n > 0 && 'border-ok/40 bg-ok/5')}>
-            <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-              {r.n > 0 ? <Check className="size-3 text-ok" /> : <span className="size-1.5 rounded-full bg-border" />}
-              {r.label}
+    <div role="status" aria-live="polite">
+      <GroupRow
+        label={any ? <State tone="green">Data is arriving</State> : <span className="flex items-center gap-2"><Lamp tone="grey" className="animate-pulse" />Waiting for your first data</span>}
+        hint={any ? names.length > 0 && `From ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.` : 'It shows here within seconds of being sent.'}
+      >
+        <dl className="flex flex-wrap gap-x-7 gap-y-1">
+          {kinds.map(([label, n]) => (
+            <div key={label}>
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className={cn('num font-semibold', !n && 'font-normal text-muted-foreground')}>{n ? compact(n) : 'none yet'}</dd>
             </div>
-            <div className="num mt-0.5 text-[15px]">{r.n > 0 ? compact(r.n) : '—'}</div>
-            {r.from && r.n > 0 && <div className="truncate text-[11px] text-faint">from {r.from}</div>}
-          </div>
-        ))}
-      </div>
+          ))}
+        </dl>
+      </GroupRow>
     </div>
   )
 }
@@ -439,109 +369,74 @@ function Arrival() {
 // ---------- 3: the team ----------
 
 const ROLES = [
-  { value: 'viewer', label: 'Viewer' },
-  { value: 'editor', label: 'Editor' },
-  { value: 'admin', label: 'Admin' },
+  { value: 'viewer', label: 'Viewer', may: 'Reads everything in the project: traces, logs, dashboards, alerts. Changes nothing.' },
+  { value: 'editor', label: 'Editor', may: 'Also builds dashboards, alerts, SLOs and views, sorts exceptions and uploads source maps.' },
+  { value: 'admin', label: 'Admin', may: 'Also manages API keys, members, roles and the audit log.' },
 ] as const
 
 function TeamStep({ projectId, onBack, onNext }: { projectId?: string; onBack: () => void; onNext: () => void }) {
+  const me = useAccount().data?.user
   const [rows, setRows] = useState([{ email: '', role: 'editor' }])
   const [busy, setBusy] = useState(false)
   const filled = rows.filter((r) => r.email.trim())
+  const set = (i: number, change: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...change } : r)))
   const send = async () => {
     if (!projectId || filled.length === 0) return onNext()
     setBusy(true)
     const results = await Promise.allSettled(filled.map((r) => api(`/v1/projects/${projectId}/invites`, {}, { method: 'POST', body: { email: r.email.trim(), role: r.role } })))
     setBusy(false)
-    const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${filled[i]!.email}: ${(r.reason as Error).message}`] : []))
-    if (failed.length) return toast.error(failed.join('\n'))
+    const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [{ row: filled[i]!, why: (r.reason as Error).message }] : []))
+    // Only those that did not go out stay in the form: sending again must not invite the others twice.
+    if (failed.length) return setRows(failed.map((f) => f.row)), toast.error(failed.map((f) => `${f.row.email}: ${f.why}`).join('\n'))
     toast.success(filled.length === 1 ? 'Invitation sent' : `${filled.length} invitations sent`)
     onNext()
   }
   return (
-    <section>
-      <Heading title="Bring your team" lead="Each person gets a one-use link for their address, with the role you choose. Viewers read; editors build dashboards and alerts; admins also manage keys and people." />
-      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="grid gap-2 rounded-xl border bg-card p-6">
-        <div className="grid grid-cols-[minmax(0,1fr)_160px_36px] gap-2 text-[12px] text-faint">
-          <span>Email address</span>
-          <span>Role</span>
-        </div>
+    <Stage title="Bring your team" lead="Everyone gets a link of their own, good for one use, with the role you choose." onBack={onBack} onNext={send} busy={busy} next={filled.length ? `Send ${filled.length === 1 ? 'invitation' : `${filled.length} invitations`}` : 'Not now'}>
+      <div className="grid gap-2">
+        {me?.verified === false && <p className="mb-3 flex items-baseline gap-2.5 text-pretty text-muted-foreground"><Lamp tone="amber" className="translate-y-px" />Open the link we sent to {me.email} first. Invitations can go out once your own address is confirmed.</p>}
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_2.25rem] sm:grid-cols-[minmax(0,1fr)_7.5rem_2.25rem] gap-2 text-sm font-medium"><span>Email address</span><span>Role</span></div>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,1fr)_160px_36px] gap-2">
-            <Input type="email" value={r.email} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} placeholder="teammate@company.com" aria-label={`Email address ${i + 1}`} className="h-9" />
-            <select aria-label={`Role ${i + 1}`} value={r.role} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} className="h-9 rounded-md border bg-background px-2 text-[13px]">
-              {ROLES.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-            <button type="button" aria-label={`Remove row ${i + 1}`} onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ email: '', role: 'editor' }])} className="grid size-9 place-items-center rounded-md text-faint hover:bg-secondary hover:text-error">
-              <Trash2 className="size-3.5" />
-            </button>
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_6.5rem_2.25rem] sm:grid-cols-[minmax(0,1fr)_7.5rem_2.25rem] gap-2">
+            <Input type="email" value={r.email} onChange={(e) => set(i, { email: e.target.value })} placeholder="name@company.com" aria-label={`Email address ${i + 1}`} />
+            <Select value={r.role} onValueChange={(role) => set(i, { role })}>
+              <SelectTrigger className="w-full" aria-label={`Role ${i + 1}`}><SelectValue /></SelectTrigger>
+              <SelectContent>{ROLES.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <Button variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Remove row ${i + 1}`} disabled={rows.length === 1 && !r.email} onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ email: '', role: 'editor' }])}><Trash2 /></Button>
           </div>
         ))}
-        <button type="button" onClick={() => setRows([...rows, { email: '', role: 'editor' }])} className="mt-1 flex h-8 w-fit items-center gap-1.5 rounded-md border border-dashed px-3 text-[12.5px] text-muted-foreground hover:text-foreground">
-          <Plus className="size-3.5" /> Add another
-        </button>
+        <Button variant="outline" size="sm" className="mt-1 w-fit" onClick={() => setRows([...rows, { email: '', role: 'editor' }])}><Plus />Add another</Button>
       </div>
-      <aside className="grid gap-2 rounded-xl border bg-card p-6" aria-label="What each role may do">
-        <h2 className="mb-1 text-[13px] font-medium">What each role may do</h2>
-        {[
-          { role: 'Viewer', text: 'Reads everything in the project: traces, logs, dashboards, alerts. Changes nothing.' },
-          { role: 'Editor', text: 'Also builds dashboards, alerts, SLOs and views, triages exceptions and uploads source maps.' },
-          { role: 'Admin', text: 'Also manages API keys, members, roles and the audit trail.' },
-        ].map((r) => (
-          <div key={r.role} className="grid gap-0.5 rounded-lg border bg-background px-3.5 py-3">
-            <span className="text-[13px] font-medium">{r.role}</span>
-            <span className="text-[12px] text-muted-foreground">{r.text}</span>
-          </div>
-        ))}
-        <p className="mt-1 text-[11.5px] text-faint">Custom roles can be made later under Settings, Roles and access.</p>
-      </aside>
-      </div>
-      <Footer onBack={onBack} onNext={send} busy={busy} next={filled.length ? `Send ${filled.length === 1 ? 'invitation' : `${filled.length} invitations`}` : 'Skip for now'} />
-    </section>
+      <Group title="What each role may do" note="You can make roles of your own later, in the settings.">
+        {ROLES.map((r) => <GroupRow key={r.value} label={r.label} hint={r.may} />)}
+      </Group>
+    </Stage>
   )
 }
 
 // ---------- 4: ready ----------
 
-const NEXT: { to: string; title: string; text: string; icon: LucideIcon }[] = [
-  { to: '/overview', title: 'Overview', text: 'Services, errors and latency at a glance, filling in as data arrives.', icon: LayoutGrid },
-  { to: '/dashboards', title: 'Dashboards', text: 'Build your own from traces, logs and metrics, or start from a template.', icon: LayoutDashboard },
-  { to: '/alerts', title: 'Alerts', text: 'Be told when error rates, latency or a log pattern cross a line.', icon: BellRing },
+const NEXT: { to: string; title: string; text: string; icon: Icon }[] = [
+  { to: '/overview', title: 'Overview', text: 'What needs a look now, and how every service is doing.', icon: LayoutGrid },
+  { to: '/dashboards', title: 'Dashboards', text: 'Start from a template, or build your own from traces, logs and metrics.', icon: Gauge },
+  { to: '/alerts', title: 'Alerts', text: 'Hear about it when errors, response times or a log line cross a limit.', icon: BellRing },
 ]
 
 function ReadyStep({ onDone }: { onDone: (to?: string) => void }) {
   return (
-    <section>
-      <div className="mb-10 flex items-center gap-5">
-        <Logo className="size-14" />
-        <div>
-          <h1 className="text-[32px] font-semibold tracking-[-0.03em]">You're set</h1>
-          <p className="mt-1 max-w-3xl text-[14.5px] text-muted-foreground">A short checklist on the overview covers what is left, ticking itself off as you go. Or start somewhere else:</p>
-        </div>
-      </div>
-      <div className="grid gap-3 md:grid-cols-3">
+    <Stage title="You are set" lead="A short list on the overview holds what is left to do, and ticks itself off. Or start with one of these." onNext={() => onDone()} next="Open the console">
+      <ul className="-mx-3 grid">
         {NEXT.map((n) => (
-          <button key={n.to} type="button" onClick={() => onDone(n.to)} className="group grid content-start gap-4 rounded-xl border bg-card p-6 text-left transition-colors hover:border-primary/50">
-            <span className="grid size-10 place-items-center rounded-lg border bg-background text-primary">
-              <n.icon className="size-5" />
-            </span>
-            <span className="grid gap-1">
-              <span className="flex items-center gap-1.5 text-[14px] font-medium">
-                {n.title} <ArrowRight className="size-3.5 text-faint transition-transform group-hover:translate-x-0.5" />
-              </span>
-              <span className="text-[12.5px] text-muted-foreground">{n.text}</span>
-            </span>
-          </button>
+          <li key={n.to}>
+            <button type="button" onClick={() => onDone(n.to)} className="group flex w-full items-center gap-4 rounded-xl px-3 py-3.5 text-left hover:bg-row-hover">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-fill"><n.icon className="size-[18px]" /></span>
+              <span className="grid min-w-0 flex-1"><span className="font-semibold">{n.title}</span><span className="text-pretty text-muted-foreground">{n.text}</span></span>
+              <ArrowRight className="text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+            </button>
+          </li>
         ))}
-      </div>
-      <div className="mt-12 flex border-t pt-6">
-        <Button onClick={() => onDone()} className="ml-auto h-9 gap-1.5 px-5">
-          Open Opklar <ArrowRight className="size-3.5" />
-        </Button>
-      </div>
-    </section>
+      </ul>
+    </Stage>
   )
 }

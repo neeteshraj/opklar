@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, repeated, windowSchema } from '../../lib/http.ts'
+import { DAY, repeated, stepParam, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { replaysFields, WHOLE_VISITS, wholeVisits } from '../dashboards/schema.ts'
 import { fingerprint } from '../exceptions/schema.ts'
@@ -10,7 +10,7 @@ import { ReplayService } from './service.ts'
 const window = windowSchema(DAY, 30 * DAY, 'replays are kept for 30 days')
 const seriesQuery = replaysFields
   .omit({ source: true })
-  .extend({ service: repeated(z.string().max(256)).optional(), step: z.coerce.number().int().min(60).max(86_400).optional() })
+  .extend({ service: repeated(z.string().max(256)).optional(), step: stepParam })
   .refine(wholeVisits, WHOLE_VISITS)
 const flag = z.enum(['true', 'false']).default('false').transform((v) => v === 'true')
 const listQuery = z.object({ person: z.string().max(256).default(''), errors: flag, frustrated: flag })

@@ -144,7 +144,7 @@ const AREAS: { name: string; line: string; features: Feature[] }[] = [
       },
       {
         title: 'Event stream and dead letters', short: 'Event stream', icon: 'broadcast', Shot: Shot.Stream,
-        text: 'Watch events arrive. Anything that cannot be stored is kept with its reason, never dropped in silence.',
+        text: 'Watch events arrive. Anything that cannot be stored is reported to its sender or kept with its reason, never dropped in silence.',
         points: ['Live view of what each project receives', 'Every batch written to all replicas before it is accepted', 'Dead letters, with the reason they failed', 'Usage of each project'],
       },
     ],

@@ -108,6 +108,8 @@ export type CheckState = {
   last_error?: string
   cert_warned?: boolean
   held?: boolean
+  /** Up when last seen, but none of its places reports any more; that has been told. */
+  silent?: boolean
   /** While down: who said they are on it, and whether the next person on call has been told. */
   acked_at?: string
   acked_by?: string

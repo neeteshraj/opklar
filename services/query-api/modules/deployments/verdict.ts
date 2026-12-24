@@ -1,13 +1,37 @@
-// Whether a deploy made a service better or worse: its error rate and p95 latency in the half hour after, held
-// against the half hour before. Pure, so the judgement is tested apart from the queries.
+// Deploys as one list, found in the traces or reported by CI, and whether each made its service better or worse: the
+// error rate and p95 latency of the half hour after, held against the half hour before. Pure, so both are tested apart
+// from the queries.
+import type { Found, Reported } from './repository.ts'
 
 export type Window = { calls: number; errors: number; p95_ms: number | null }
 export type Verdict = 'watching' | 'quiet' | 'worse' | 'better' | 'same'
 
 /** How long after a deploy it is judged on. */
 export const SETTLE_MS = 30 * 60_000
+const DAY = 24 * 60 * 60_000
 /** Fewer calls than this on either side say nothing either way. */
 const MIN_CALLS = 30
+
+/** `back`: an old version again, in the place of one that ran after it. */
+export type Deploy = { service: string; version: string; at: number; source: 'detected' | 'reported'; last?: string; back?: true } & Partial<Omit<Reported, 'at'>>
+
+/**
+ * What was found and what CI reported, newest first. A report wins over the find it tells of: its time is when CI
+ * deployed, and it brings the commit, link and environment. The first call follows it within minutes, on a quiet
+ * service within the day; CI may also report up to an hour late. Of finds in several environments it tells of the one
+ * in its own; CI may call it by another name than the spans do.
+ */
+export function joined(found: Found[], reported: Reported[]): Deploy[] {
+  const all: Deploy[] = found.map(({ service, environment, version, at, last, back }) => ({ service, version, at, source: 'detected', last: new Date(last).toISOString(), ...(environment && { environment }), ...(back && { back: true }) }))
+  for (const r of reported) {
+    const at = Date.parse(r.at)
+    const off = (d: Deploy) => Math.abs(d.at - at) + (r.environment && d.environment && d.environment !== r.environment ? DAY : 0)
+    const its = all.filter((d) => d.service === r.service && d.version === r.version && d.source === 'detected' && d.at > at - 60 * 60_000 && d.at < at + DAY).sort((a, b) => off(a) - off(b))[0]
+    if (its) Object.assign(its, r, { at, source: 'reported', environment: r.environment || its.environment })
+    else all.push({ ...r, at, source: 'reported' })
+  }
+  return all.sort((a, b) => b.at - a.at)
+}
 
 const rate = (w: Window) => (w.calls ? w.errors / w.calls : 0)
 

@@ -146,7 +146,8 @@ rm -f /tmp/oriel-config.$$
 printf '  %spulling images (the first time takes a few minutes)%s\n' "$D" "$N"
 docker compose -p "$PROJECT" pull --quiet --policy missing || fail "Could not pull the images. If the Opklar image is private, run: docker login ghcr.io"
 ok "images ready"
-if ! docker compose -p "$PROJECT" up -d --wait --wait-timeout 300; then
+# An upgrade may fill a new rollup from every span kept, before anything else starts: setup gives itself half an hour for it.
+if ! docker compose -p "$PROJECT" up -d --wait --wait-timeout 1800; then
   printf '\n%sSome services did not become healthy:%s\n' "$R" "$N" >&2
   docker compose -p "$PROJECT" ps -a --format '  {{.Service}}: {{.Status}}' >&2
   for s in $(docker compose -p "$PROJECT" ps -a --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy") {print $1}'); do

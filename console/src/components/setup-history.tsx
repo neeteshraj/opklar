@@ -1,17 +1,34 @@
 // Settings, Setup history: every change to the project's setup, or one kind of it.
 import { useState } from 'react'
-import { ChangeList, KIND_LABEL } from '@/components/history'
-import { Panel, Segmented } from '@/components/kit'
+import { FilterBar, FilterMenu } from '@/components/filters'
+import { type Change, ChangeList, KIND_LABEL } from '@/components/history'
+import { ShieldCheck } from '@/components/icons'
+import { Empty } from '@/components/kit'
+import { Section } from '@/components/settings-section'
+import { useApi } from '@/lib/api'
+import { ago } from '@/lib/format'
+
+const LIMIT = 30
+const KINDS = Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label: `${label[0]!.toUpperCase()}${label.slice(1)}s` }))
 
 export function SetupHistory({ editable }: { editable: boolean }) {
-  const [kind, setKind] = useState('')
-  if (!editable) return <Panel bodyClassName="p-5 text-[12.5px] text-faint">The setup history shows settings as they were saved, channels included: it needs permission to change alerts.</Panel>
+  const [kind, setKind] = useState<string>()
+  // The same answer the list below reads.
+  const last = useApi<{ changes: Change[] }>(editable ? '/v1/history' : null, { limit: LIMIT }).data?.changes[0]
   return (
-    <Panel bodyClassName="grid gap-3 p-5">
-      <div className="justify-self-start">
-        <Segmented label="Kind" value={kind} onChange={setKind} options={[{ value: '', label: 'Everything' }, ...Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label: `${label[0]!.toUpperCase()}${label.slice(1)}s` }))]} />
-      </div>
-      <ChangeList key={kind} kind={kind || undefined} limit={30} />
-    </Panel>
+    <Section
+      id="history"
+      state={last && `Last changed ${ago(last.at)}`}
+      lead="Who changed which alert, check, dashboard or page, and what it was before. Kept for 400 days."
+    >
+      {editable ? (
+        <div className="grid max-w-[64rem] gap-5">
+          <FilterBar><FilterMenu single label="Kind" options={KINDS} value={kind ? [kind] : []} onChange={(v) => setKind(v?.[0])} /></FilterBar>
+          <ChangeList key={kind} kind={kind} limit={LIMIT} />
+        </div>
+      ) : (
+        <Empty icon={<ShieldCheck />} title="Your role does not include this">The history shows settings as they were saved, the channels of alerts included. It takes the right to change alerts to see it.</Empty>
+      )}
+    </Section>
   )
 }

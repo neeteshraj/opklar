@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { HOUR, keyValue, repeated, windowSchema } from '../../lib/http.ts'
+import { HOUR, keyValue, repeated, stepParam, windowSchema } from '../../lib/http.ts'
 
 /** A window defaulting to the last hour, at most `maxHours` long. */
 export const windowOf = (maxHours: number) => windowSchema(HOUR, maxHours * HOUR, `the window may be at most ${maxHours} hours`)
@@ -39,7 +39,7 @@ export const seriesQuery = z.object({
   kind: z.enum(['entry', 'all']).default('entry'),
   // "key:value" on span or resource attributes. Reads raw spans, which are kept 15 days.
   where: repeated(keyValue).pipe(z.array(z.string()).max(10)).optional(),
-  step: z.coerce.number().int().min(60).max(86_400).optional(),
+  step: stepParam,
 })
 export type SeriesQuery = z.infer<typeof seriesQuery>
 

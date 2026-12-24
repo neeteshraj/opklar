@@ -2,7 +2,7 @@ import { env, kafkaConnection, kafkaExtra, kafkaLogger, log, onShutdown } from '
 import { createClient } from '@clickhouse/client'
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { Container } from '../shared/di.ts'
-import { DB, PRODUCER } from '../shared/tokens.ts'
+import { DB, PRODUCER, ROW_JSON } from '../shared/tokens.ts'
 import { startConsumers } from './lib/consumer.ts'
 import { EventConsumer } from './modules/events/consumer.ts'
 import { LogConsumer } from './modules/logs/consumer.ts'
@@ -17,6 +17,7 @@ const CONSUMERS = [EventConsumer, SpanConsumer, LogConsumer, MetricConsumer, Rep
 const clickhouse = createClient({
   url: env('CLICKHOUSE_URL'),
   request_timeout: 10_000,
+  json: ROW_JSON,
   clickhouse_settings: {
     date_time_input_format: 'best_effort',
     // On by default in recent versions. It holds each insert for up to 200 ms hoping to merge it with

@@ -1,168 +1,260 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/ibm-plex-sans";
-@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
-  The look, shared with the website: ink on white by day, white on near-black by night. What you can act on is ink
-  too, so colour always means something: broken, watch it, working, or a series. No gradients, glows or washes.
-  IBM Plex Sans for words, JetBrains Mono for numbers, ids and times.
+  The look, the same as the website's windows (see console/DESIGN.md): a Mac app. Black on white, a grey sheet for the
+  sidebar, the system's own font, hairlines instead of boxes. Red, amber and green are the three lights of a window and
+  only ever mean broken, watch it, working. A thing you can press is ink. No gradients.
 */
-:root {
-  --background: #f6f7f8;
-  --foreground: #0c0e12;
-  --chrome: #fcfcfd;
-  --card: #ffffff;
-  --card-foreground: #0c0e12;
-  --popover: #ffffff;
-  --popover-foreground: #0c0e12;
-  --panel: #f1f2f5;
-  --primary: #0c0e12;
-  --primary-foreground: #ffffff;
-  --secondary: #eceef1;
-  --secondary-foreground: #0c0e12;
-  --muted: #eceef1;
-  --muted-foreground: #525863;
-  --faint: #6a707b;
-  --accent: #e6e8ec;
-  --accent-foreground: #0c0e12;
-  --destructive: #d0304b;
-  --border: #e3e5e9;
-  --input: #d2d6db;
-  --ring: #525863;
-  --row-hover: #f4f5f7;
-  --error: #d0304b;
-  --warn: #9a5c08;
-  --ok: #0b7d4d;
-  --grid: #eceef1;
-  --s1: #0c0e12; --s2: #0c9fc4; --s3: #e0701b; --s4: #d23a87; --s5: #23955a; --s6: #b98f00; --s7: #3f7ad6; --s8: #8b5d3b;
-  --radius: 0.375rem;
-  --sidebar: var(--chrome);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--secondary);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+@font-face {
+  font-family: "Host Grotesk";
+  src: url("./assets/host-grotesk.woff2") format("woff2-variations");
+  font-weight: 300 800;
+  font-display: swap;
+  /* All but the hyphen, which is as long as a dash here. It comes from the next font. */
+  unicode-range: U+0-2C, U+2E-10FFFF;
 }
 
+:root {
+  --background: #ffffff;
+  --foreground: #0c0e12;
+  --muted-foreground: #525863;
+  --faint: #6a707b;
+  /* The sidebar's sheet, and what is chosen on it. */
+  --side: #f3f4f6;
+  --raised: #ffffff;
+  /* Menus, popovers and dialogs. */
+  --menu: #ffffff;
+  /* Grey grounds: a box for code or a tile, then the fill of buttons and tracks. */
+  --panel: #f6f7f8;
+  --fill: #eceef1;
+  --fill-hover: #e0e3e7;
+  --border: #e6e8eb;
+  --input: #d2d6db;
+  --row-hover: #f6f7f8;
+  --primary: #0c0e12;
+  --primary-foreground: #ffffff;
+  --primary-hover: #2a2e36;
+  --ring: #0c0e12;
+  /* The three lights: for dots, bars, lines and areas. */
+  --red: #ff5f57;
+  --amber: #febc2e;
+  --green: #28c840;
+  /* The same three for words, and as a soft ground behind words. */
+  --error: #c5281c;
+  --warn: #875700;
+  --ok: #12752c;
+  --red-soft: #ffe0dd;
+  --amber-soft: #fff0cc;
+  --green-soft: #d9f6df;
+  /* Bars and lines that are nothing special. */
+  --bar: #c9ced6;
+  --spark: #9aa1ac;
+  --grid: #eceef1;
+  /* Series of a chart, in this order: every pair is told apart, by the colour blind too, and none is one of the three lights. */
+  --s1: #0c0e12; --s2: #3a72d0; --s3: #bd6b38; --s4: #1f9aa0; --s5: #ab4a74; --s6: #6a6304; --s7: #2047a6; --s8: #733967;
+  --page-x: clamp(1.25rem, 3vw, 2.75rem);
+  /* The window's height, whatever size a person has chosen for everything (preferences.ts sets --zoom). */
+  --screen: calc(100svh / var(--zoom, 1));
+  --hairline: inset 0 0 0 0.5px rgb(12 14 18 / 0.1);
+  --far: 0 0 0 0.5px rgb(12 14 18 / 0.14), 0 1px 2px rgb(12 14 18 / 0.06), 0 14px 32px -10px rgb(24 32 52 / 0.2);
+  --near: 0 0 0 0.5px rgb(12 14 18 / 0.18), 0 2px 6px rgb(12 14 18 / 0.05), 0 40px 90px -24px rgb(24 32 52 / 0.35), 0 16px 36px -14px rgb(24 32 52 / 0.18);
+  --chosen: 0 0 0 0.5px rgb(12 14 18 / 0.1), 0 1px 3px rgb(12 14 18 / 0.12);
+}
+
+/* A Mac window after dark: charcoal, not black, and the lights stay as they are. */
 .dark {
-  --background: #0c0d10;
-  --foreground: #e9e9ee;
-  --chrome: #0f1014;
-  --card: #121318;
-  --card-foreground: #e9e9ee;
-  --popover: #17181e;
-  --popover-foreground: #e9e9ee;
-  --panel: #101116;
-  --primary: #f1f1f4;
-  --primary-foreground: #0c0d10;
-  --secondary: #1b1c23;
-  --secondary-foreground: #e9e9ee;
-  --muted: #18191f;
-  --muted-foreground: #9c9eaa;
-  --faint: #80848f;
-  --accent: #22242b;
-  --accent-foreground: #f1f1f4;
-  --destructive: #ff6b81;
-  --border: #23252d;
-  --input: #2d2f39;
-  --ring: #9c9eaa;
-  --row-hover: #16171d;
-  --error: #ff6b81;
-  --warn: #f3b546;
-  --ok: #3fd59b;
-  --grid: #1c1e25;
-  --s1: #e9e9ee; --s2: #22c3ff; --s3: #ff9b4a; --s4: #f472b6; --s5: #4ade80; --s6: #facc15; --s7: #60a5fa; --s8: #c9a27e;
-  --sidebar: var(--chrome);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--secondary);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+  --background: #17191c;
+  --foreground: #f2f3f5;
+  --muted-foreground: #abb0b9;
+  --faint: #8d939e;
+  --side: #202226;
+  --raised: #3a3e46;
+  --menu: #26292e;
+  --panel: #1f2125;
+  --fill: #2a2d32;
+  --fill-hover: #363a41;
+  --border: #2a2d32;
+  --input: #42464e;
+  --row-hover: #1f2125;
+  --primary: #f2f3f5;
+  --primary-foreground: #17191c;
+  --primary-hover: #d3d6db;
+  --ring: #f2f3f5;
+  --error: #ff8d85;
+  --warn: #f7c65a;
+  --ok: #6bdc80;
+  --red-soft: #4a2220;
+  --amber-soft: #43361a;
+  --green-soft: #1d3d25;
+  --bar: #4a4f58;
+  --spark: #767d89;
+  --grid: #26292e;
+  --s1: #f2f3f5; --s2: #4c8ce5; --s3: #e38231; --s4: #40b1b7; --s5: #aa5180; --s6: #786509; --s7: #2765b4; --s8: #c6778b;
+  --hairline: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  --far: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 14px 32px -10px rgb(0 0 0 / 0.6);
+  --near: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 40px 90px -24px rgb(0 0 0 / 0.8);
+  --chosen: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 3px rgb(0 0 0 / 0.3);
+
+  /* What lies on a dialog or a menu is lighter than on the page, as they are themselves. */
+  & :is([data-slot='dialog-content'], [data-slot='popover-content'], [data-slot='dropdown-menu-content'], [data-slot='select-content']) {
+    --panel: #2e3137;
+    --row-hover: #2e3137;
+    --fill: #363a41;
+    --fill-hover: #3e424a;
+    --border: #363a41;
+    --raised: #4d525c;
+    --faint: #9aa0ab;
+  }
 }
 
 @theme inline {
-  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", monospace;
-  --font-heading: var(--font-sans);
+  /* The system's font for everything one reads or presses; the website's for the title of a page. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  --font-heading: "Host Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Code only: statements, log lines, ids, stack traces. Never for numbers. */
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.375rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 1.9375rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.3125rem;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-panel: var(--panel);
-  --color-chrome: var(--chrome);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-faint: var(--faint);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
+  --color-side: var(--side);
+  --color-raised: var(--raised);
+  --color-menu: var(--menu);
+  --color-panel: var(--panel);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-row-hover: var(--row-hover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-red: var(--red);
+  --color-amber: var(--amber);
+  --color-green: var(--green);
   --color-error: var(--error);
   --color-warn: var(--warn);
   --color-ok: var(--ok);
+  --color-red-soft: var(--red-soft);
+  --color-amber-soft: var(--amber-soft);
+  --color-green-soft: var(--green-soft);
+  --color-bar: var(--bar);
+  --color-spark: var(--spark);
   --color-grid: var(--grid);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+
+  --shadow-far: var(--far);
+  --shadow-near: var(--near);
+  --shadow-chosen: var(--chosen);
+  --shadow-hairline: var(--hairline);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   html {
     @apply font-sans;
-    font-size: 13px;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
     color-scheme: light;
   }
   html.dark {
     color-scheme: dark;
   }
   body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "ss02";
+    @apply bg-background text-base text-foreground;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* A field shows with its own edge that it has the keyboard. */
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible {
+    outline-offset: -1px;
+  }
+  /* Code is shown sign for sign. */
+  pre, code, kbd, samp {
+    font-variant-ligatures: none;
+  }
   ::selection {
-    background: color-mix(in oklab, var(--primary) 35%, transparent);
+    background: #ffe3a3;
+    color: #0c0e12;
   }
 }
 
+/* What lies under the bar of a page: parts one below the other, with air between them. */
+@utility page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 2.75rem;
+  padding: 0.75rem var(--page-x) 5rem;
+}
+
+@layer components {
+  /*
+    A table lies open on the page: lines from text to text, and the row under the pointer is a grey sheet that reaches
+    12px past them. Its first column is what the row is about; the rest is quieter.
+  */
+  .cells {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    color: var(--muted-foreground);
+  }
+  .cells tr { position: relative; }
+  .cells tr::after { content: ""; position: absolute; inset: auto 12px 0; height: 1px; background: var(--border); pointer-events: none; }
+  .cells thead tr::after { background: var(--input); }
+  .cells tbody tr:last-child::after { content: none; }
+  .cells th { height: 2.25rem; padding-inline: 12px; font-size: var(--text-sm); font-weight: 400; white-space: nowrap; }
+  .cells td { height: 2.75rem; padding-inline: 12px; }
+  .cells td:first-child { color: var(--foreground); font-weight: 550; }
+  .cells td:first-child { border-radius: 10px 0 0 10px; }
+  .cells td:last-child { border-radius: 0 10px 10px 0; }
+  .cells td:only-child { border-radius: 10px; }
+  .cells tbody tr[tabindex] { cursor: pointer; }
+  .cells tbody tr[tabindex]:hover td, .cells tbody tr[aria-selected="true"] td { background: var(--row-hover); }
+  .cells tbody tr[tabindex]:hover::after, .cells tbody tr:has(+ tr[tabindex]:hover)::after,
+  .cells tbody tr[aria-selected="true"]::after, .cells tbody tr:has(+ tr[aria-selected="true"])::after { opacity: 0; }
+  .cells tbody tr:focus-visible { outline-offset: -2px; border-radius: 10px; }
+}
+
 @layer utilities {
+  /* Numbers stand under each other. */
   .num {
-    @apply font-mono;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
   }
   .scrollbar-thin {
     scrollbar-width: thin;
@@ -170,9 +262,25 @@
   }
 }
 
+/* The bar at the top of a page: the line under it shows once the page has moved, where the browser can tell. */
+.page-bar {
+  border-bottom: 1px solid var(--border);
+}
+@supports (animation-timeline: scroll()) {
+  .page-bar {
+    border-color: transparent;
+    animation: bar-line linear both;
+    animation-timeline: scroll();
+    animation-range: 0 40px;
+  }
+  @keyframes bar-line {
+    to { border-color: var(--border); }
+  }
+}
+
 /* uPlot, themed to match. */
 .uplot {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 .u-legend {
   display: none;
@@ -182,7 +290,7 @@
   border-color: var(--faint) !important;
 }
 .u-select {
-  background: color-mix(in oklab, var(--primary) 18%, transparent);
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 /* The service map's moving dots, for people who have not asked their system for less motion. */
@@ -191,76 +299,37 @@
     display: none;
   }
 }
-
-/* Compact density (a preference): tighter table and log rows. Unlayered, so it wins over the utilities. */
-:root[data-density='compact'] .table-row-h { height: 1.625rem; }
-:root[data-density='compact'] .log-row { min-height: 1.375rem; padding-top: 2px; padding-bottom: 2px; }
-
 /* The service map sits on the page's own surface, in either theme. */
 .react-flow {
   --xy-background-color: transparent;
   --xy-background-color-default: transparent;
 }
 
-/* The sign-in page's trace: each span grows from its start, one after another. */
-@keyframes span-in {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
-}
-.sign-in-span { animation: span-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@media (prefers-reduced-motion: reduce) {
-  .sign-in-span { animation: none; }
-}
+/* Compact density (a preference): tighter table and log rows. Unlayered, so it wins over the utilities. */
+:root[data-density='compact'] .cells td { height: 2rem; }
+:root[data-density='compact'] .log-row { min-height: 1.5rem; padding-top: 1px; padding-bottom: 1px; }
 
 /*
-  Loading placeholders (.placeholder; shadcn's .shimmer is a different thing, for text): a soft highlight sweeping across, the same speed everywhere, so a page that is
-  filling in reads as one surface rather than many blinking boxes. Still, for those who ask for less motion.
+  Loading placeholders (.placeholder; shadcn's .shimmer is a different thing, for text): grey shapes that breathe
+  together, so a page that is filling in reads as one surface. Still, for those who ask for less motion.
 */
 .placeholder {
-  /* Tints of the text colour, so placeholders show on any surface in either theme. */
-  background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
-  background-image: linear-gradient(100deg, transparent 20%, color-mix(in oklab, var(--foreground) 9%, transparent) 50%, transparent 80%);
-  background-size: 200% 100%;
-  background-repeat: no-repeat;
-  animation: placeholder-sweep 1.6s ease-in-out infinite;
-  /* Every placeholder on the page sweeps in step, as if one light passes over them all. */
-  background-attachment: fixed;
+  background-color: var(--fill);
+  animation: placeholder-breathe 1.2s ease-in-out infinite alternate;
 }
-@keyframes placeholder-sweep {
-  from { background-position: 150% 0; }
-  to { background-position: -50% 0; }
+@keyframes placeholder-breathe {
+  to { opacity: 0.45; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .placeholder { animation: none; background-image: none; }
-}
-
-/* Sign-in scene: log lines arrive from below; sparklines draw themselves once. */
-@keyframes line-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
-.sign-in-line:last-child { animation: line-in 400ms ease-out both; }
-.sign-in-draw { animation: span-in 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
-@media (prefers-reduced-motion: reduce) {
-  .sign-in-line:last-child, .sign-in-draw { animation: none; }
-}
-
-/* The sign-in journey: a ring breathing around the part the request is in. */
-@keyframes journey-ring {
-  from { opacity: 0.9; }
-  to { opacity: 0.15; }
-}
-.journey-ring { animation: journey-ring 0.9s ease-in-out infinite alternate; }
-@media (prefers-reduced-motion: reduce) {
-  .journey-ring { animation: none; }
+  .placeholder { animation: none; }
 }
 
 /* Links are ink like the text around them, so they carry a line under them. */
 :root:not([data-accent='custom']) :is(a, button).text-primary { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 
 /* An accent chosen in preferences: the main colour, in its light or dark shade. */
-:root[data-accent='custom'] { --primary: var(--accent-light); --ring: var(--accent-light); --sidebar-primary: var(--accent-light); --accent: color-mix(in oklab, var(--accent-light) 11%, #fff); --accent-foreground: color-mix(in oklab, var(--accent-light) 85%, #000); }
-:root.dark[data-accent='custom'] { --primary: var(--accent-dark); --ring: var(--accent-dark); --sidebar-primary: var(--accent-dark); --accent: color-mix(in oklab, var(--accent-dark) 18%, #0c0d10); --accent-foreground: color-mix(in oklab, var(--accent-dark) 70%, #fff); }
+:root[data-accent='custom'] { --primary: var(--accent-light); --ring: var(--accent-light); --primary-hover: color-mix(in oklab, var(--accent-light) 85%, #000); }
+:root.dark[data-accent='custom'] { --primary: var(--accent-dark); --ring: var(--accent-dark); --primary-hover: color-mix(in oklab, var(--accent-dark) 85%, #fff); }
 
 /* "Reduce motion" chosen in preferences, whatever the system says. */
 :root[data-motion='reduce'] *,

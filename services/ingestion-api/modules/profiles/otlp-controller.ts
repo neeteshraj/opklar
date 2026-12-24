@@ -22,13 +22,12 @@ export class OtlpProfileController extends IngestController<ProfileIngestService
   async http(req: FastifyRequest, reply: FastifyReply) {
     checkVersion(req.headers['otlp-profiles-development-version'])
     const request = decodeOtlp(req, decodeProfiles, 'ExportProfilesServiceRequest') as OtlpProfilesRequest
-    await this.gate.admit('otlp_http', req.headers['x-api-key']?.toString(), (project) => this.service.ingestOtlp(project, request), 'profiles')
-    return respondOtlp(req, reply, {}, encodeProfilesResponse)
+    const result = await this.gate.admit('otlp_http', req.headers['x-api-key']?.toString(), (project) => this.service.ingestOtlp(project, request), 'profiles')
+    return respondOtlp(req, reply, result, encodeProfilesResponse)
   }
 
   @Rpc('opentelemetry.proto.collector.profiles.v1development.ProfilesService', 'export')
-  async grpc(request: unknown, apiKey: string | undefined) {
-    await this.gate.admit('otlp_grpc', apiKey, (project) => this.service.ingestOtlp(project, request as OtlpProfilesRequest), 'profiles')
-    return {}
+  grpc(request: unknown, apiKey: string | undefined) {
+    return this.gate.admit('otlp_grpc', apiKey, (project) => this.service.ingestOtlp(project, request as OtlpProfilesRequest), 'profiles')
   }
 }

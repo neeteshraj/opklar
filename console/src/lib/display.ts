@@ -19,9 +19,21 @@ export const onDisplayChange = (l: () => void) => {
   return () => listeners.delete(l)
 }
 export const displayZone = () => zone
-export const displayHour12 = () => hour12
+/** 24 hours from 00 to 23: `hour12: false` alone prints 24:05 just after midnight in some languages. */
+export const hourOf = (): Intl.DateTimeFormatOptions => (hour12 ? { hour12 } : { hourCycle: 'h23' })
+
+/** A time as a datetime-local field holds it, in the chosen zone: "2026-12-24T20:00". (Swedish writes its dates that way.) */
+export const toField = (t: number) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: zone }).format(t).replace(' ', 'T')
+/** And back; NaN for a field that is empty. */
+export function fromField(text: string) {
+  const asUtc = Date.parse(`${text}Z`)
+  if (Number.isNaN(asUtc)) return asUtc
+  const ahead = (t: number) => Date.parse(`${toField(t)}Z`) - Math.floor(t / 60_000) * 60_000
+  // Asked twice, because the zone's distance to UTC may change between the two times.
+  return asUtc - ahead(asUtc - ahead(asUtc))
+}
 
 /** Formats a time in the chosen zone and clock. */
 export function formatTime(t: number | Date, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat(undefined, { ...options, timeZone: zone, ...((options.hour || options.timeStyle) && { hour12 }) }).format(t)
+  return new Intl.DateTimeFormat(undefined, { ...options, timeZone: zone, ...((options.hour || options.timeStyle) && hourOf()) }).format(t)
 }

@@ -20,7 +20,8 @@ export class InfraController extends BaseController<InfraService> {
 
   @Get('/kubernetes/pods/:namespace/:pod')
   pod(req: FastifyRequest<{ Params: { namespace: string; pod: string } }>) {
-    return this.service.pod(req.project, req.params.namespace, req.params.pod, this.parse(windowOf(24 * 7), req.query))
+    const { cluster, ...window } = req.query as Record<string, string>
+    return this.service.pod(req.project, req.params.namespace, req.params.pod, this.parse(windowOf(24 * 7), window), cluster)
   }
 
   @Get('/kubernetes/events')

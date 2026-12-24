@@ -68,13 +68,13 @@ export class AlertController extends BaseController<AlertService> {
 
   /** What an unsaved rule would say now, for the editor. */
   // A dry run that changes nothing: open to anyone who can read.
-  @Post('/preview', { scope: false })
+  @Post('/preview', { reads: true })
   preview(req: FastifyRequest) {
     return this.service.preview(req.project, this.parse(ruleSchema, req.body))
   }
 
   /** How often a rule, saved or not, would have fired over the last days: also a dry run. */
-  @Post('/backtest', { scope: false })
+  @Post('/backtest', { reads: true })
   backtest(req: FastifyRequest) {
     const body = this.parse(backtestBody, req.body)
     return this.service.backtest(req.project, body.rule, body.days)
@@ -103,7 +103,7 @@ export class AlertController extends BaseController<AlertService> {
   /** "I'm on it": stops escalation for this firing. */
   @Put('/:id/ack', { scope: 'alerts:write' })
   ack(req: ById) {
-    return this.service.ack(req.project, req.params.id, req.user ?? 'an API key')
+    return this.service.ack(req.project, req.params.id, req.userEmail || 'an API key')
   }
 
   @Post('/:id/test', { scope: 'alerts:write' })

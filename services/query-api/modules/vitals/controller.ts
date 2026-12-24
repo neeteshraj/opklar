@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, windowSchema } from '../../lib/http.ts'
+import { DAY, stepParam, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { vitalsQuerySchema } from '../dashboards/schema.ts'
 import { VitalsService } from './service.ts'
@@ -10,7 +10,7 @@ const query = z.object({ device: z.enum(['', 'mobile', 'tablet', 'desktop']).def
 // Vitals are product events, kept as long as events are; up to 90 days at a time.
 const window = windowSchema(DAY, 90 * DAY, 'at most 90 days at a time')
 
-const seriesQuery = vitalsQuerySchema.omit({ source: true }).extend({ step: z.coerce.number().int().min(60).max(86_400).optional() })
+const seriesQuery = vitalsQuerySchema.omit({ source: true }).extend({ step: stepParam })
 
 /** Core Web Vitals from real visits, per metric and per page. */
 @Controller('/v1/web-vitals', VitalsService)

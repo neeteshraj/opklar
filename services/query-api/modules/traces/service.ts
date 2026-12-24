@@ -1,6 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { DAY, fail, HOUR, type Window } from '../../lib/http.ts'
+import { lines, stepsOf } from '../../lib/series.ts'
 import { classifyDatastore, classifyOutside, classifyService, type NodeKind, protocolLabel } from './node-kinds.ts'
 import { TraceRepository } from './repository.ts'
 import type { ApdexCounts } from './repository.ts'
@@ -63,6 +64,7 @@ export class TraceService extends BaseService<TraceRepository> {
   /** A service per release, newest first, each against the service as a whole. */
   async versions(project: string, service: string, w: Window) {
     const rows = await this.repo.versions(project, service, w)
+    const firsts = new Map((await this.repo.firstSeen(project, service, rows.map((r) => r.version))).map((r) => [r.version, r.first]))
     const total = rows.reduce((n, r) => n + r.n, 0)
     return {
       versions: rows.map((r) => ({
@@ -74,7 +76,7 @@ export class TraceService extends BaseService<TraceRepository> {
         p50_ms: ms(r.q[0]),
         p95_ms: ms(r.q[1]),
         p99_ms: ms(r.q[2]),
-        first_seen: r.first,
+        first_seen: firsts.get(r.version) ?? r.first,
         last_seen: r.last,
       })),
     }
@@ -287,32 +289,25 @@ export class TraceService extends BaseService<TraceRepository> {
     }
   }
 
-  /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. */
-  async series(project: string, q: SeriesQuery, w: Window) {
+  /** A trace panel: one measure over time, per service or operation, in the shape metric queries answer with. `zeros`: false for only what there was. */
+  async series(project: string, q: SeriesQuery, w: Window, zeros = true) {
     if (q.where?.length && w.to - w.from > 15 * DAY) throw fail(400, 'where: attribute filters read raw spans, which are kept for 15 days')
-    const step = q.step ?? SERIES_STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
-    const rows = await this.repo.series(project, q, w, step)
+    const { step, origin } = stepsOf(w, q.step, SERIES_STEPS)
+    const rows = await this.repo.series(project, q, w, step, origin)
+    // The rollup holds whole minutes: the one the window begins in is not read, and is no 0.
+    const from = q.where?.length ? w.from : Math.ceil(w.from / 60_000) * 60_000
     const value = (r: (typeof rows)[number]) => {
       if (q.measure === 'rate') return r.n / step
       if (q.measure === 'errors') return r.failed / step
       if (q.measure === 'error_rate') return rate(r.n, r.failed)
       return r.n ? ms(r.q[QUANTILE_INDEX[q.measure]]) : null
     }
-    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
-    for (const r of rows) {
-      const s = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
-      s.points.push([r.bucket, value(r)])
-      s.total += r.n
-      series.set(r.label, s)
-    }
-    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'traces',
       unit: UNITS[q.measure],
       agg: q.measure,
       interval_seconds: step,
-      truncated: sorted.length > MAX_SERIES,
-      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+      ...lines(rows, value, MAX_SERIES, q.group_by, zeros && !origin && (q.measure === 'rate' || q.measure === 'errors') ? { window: { from, to: w.to }, step } : undefined),
     }
   }
 

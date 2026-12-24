@@ -1,9 +1,14 @@
 // Profiles: which services sent which profile types, their stacks over a window, and those run under a trace's spans.
-import type { Db } from '../../lib/clickhouse.ts'
+import { type Db, stepOf } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
 import { Repository } from '../../../shared/di.ts'
 
+/**
+ * SQL: by how many a sum over profiles is divided. Memory in use and goroutines are how things stood at each one, and
+ * their mean is meant; time spent and memory allocated add up.
+ */
+const uploads = (type: string) => `if(match(${type}, '^(inuse_|goroutine)'), uniqExact(at), 1)`
 const WINDOW = 'at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})'
 
 @Repository(DB)
@@ -14,7 +19,7 @@ export class ProfileRepository extends BaseRepository {
 
   types(project: string, w: Window) {
     return this.rows<{ service: string; type: string; unit: string; total: number }>(
-      `SELECT service, type, unit, sum(value) AS total FROM profile_samples
+      `SELECT service, type, unit, sum(value) / ${uploads('type')} AS total FROM profile_samples
        WHERE project_id = {project:String} AND ${WINDOW}
        GROUP BY service, type, unit ORDER BY service, type LIMIT 1000`,
       { project, from: w.from, to: w.to },
@@ -23,9 +28,10 @@ export class ProfileRepository extends BaseRepository {
 
   /** The window's heaviest distinct stacks of one service and type, optionally only those under some spans. */
   stacks(project: string, w: Window, service: string, type: string, spans: string[]) {
+    const scope = `project_id = {project:String} AND service = {service:String} AND type = {type:String} AND ${WINDOW}`
     return this.rows<{ stack: string[]; value: number; unit: string }>(
-      `SELECT stack, sum(value) AS value, any(unit) AS unit FROM profile_samples
-       WHERE project_id = {project:String} AND service = {service:String} AND type = {type:String} AND ${WINDOW}
+      `SELECT stack, sum(value) / (SELECT ${uploads('{type:String}')} FROM profile_samples WHERE ${scope}) AS value, any(unit) AS unit FROM profile_samples
+       WHERE ${scope}
          ${spans.length ? 'AND span_id IN {spans:Array(String)}' : ''}
        GROUP BY stack ORDER BY sum(value) DESC LIMIT 20000`,
       { project, from: w.from, to: w.to, service, type, spans },
@@ -36,19 +42,19 @@ export class ProfileRepository extends BaseRepository {
    * One function's share of the whole per bucket (its stacks: any frame for total, the leaf for self), or the
    * amount: CPU time in ms, else the profile's own unit.
    */
-  series(project: string, q: { service: string; type: string; function?: string; measure: string }, w: Window, step: number) {
+  series(project: string, q: { service: string; type: string; function?: string; measure: string }, w: Window, step: number, origin: number) {
     const fn = q.function ?? ''
     const amount = fn ? 'sumIf(value, has(stack, {fn:String}))' : 'sum(value)'
     const v =
       q.measure === 'value' || !fn
-        ? `${amount} / if(any(unit) = 'nanoseconds', 1e6, 1)`
+        ? `${amount} / if(any(unit) = 'nanoseconds', 1e6, 1) / ${uploads('{type:String}')}`
         : `${q.measure === 'self_share' ? 'sumIf(value, stack[length(stack)] = {fn:String})' : amount} / sum(value)`
     return this.rows<{ bucket: number; v: number; unit: string }>(
-      `SELECT toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS bucket, ${v} AS v, any(unit) AS unit
+      `SELECT ${stepOf('toUnixTimestamp64Milli(at)')} AS bucket, ${v} AS v, any(unit) AS unit
        FROM profile_samples
        WHERE project_id = {project:String} AND service = {service:String} AND type = {type:String} AND ${WINDOW}
        GROUP BY bucket HAVING sum(value) > 0 ORDER BY bucket`,
-      { project, from: w.from, to: w.to, service: q.service, type: q.type, fn, step },
+      { project, from: w.from, to: w.to, service: q.service, type: q.type, fn, step, origin },
     )
   }
 

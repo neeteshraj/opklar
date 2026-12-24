@@ -7,7 +7,7 @@ import type { Window } from '../../lib/http.ts'
 
 const attr = (...keys: string[]) => `coalesce(${keys.map((k) => `nullIf(attributes['${k}'], '')`).join(', ')}, '')`
 const MODEL = attr('gen_ai.response.model', 'gen_ai.request.model', 'llm.request.model')
-const PROVIDER = attr('gen_ai.provider.name', 'gen_ai.system', 'llm.vendor')
+export const PROVIDER = attr('gen_ai.provider.name', 'gen_ai.system', 'llm.vendor')
 const OPERATION = attr('gen_ai.operation.name', 'llm.request.type')
 const INPUT = `toFloat64OrZero(${attr('gen_ai.usage.input_tokens', 'gen_ai.usage.prompt_tokens', 'llm.usage.prompt_tokens')})`
 const OUTPUT = `toFloat64OrZero(${attr('gen_ai.usage.output_tokens', 'gen_ai.usage.completion_tokens', 'llm.usage.completion_tokens')})`
@@ -68,8 +68,9 @@ export class LlmRepository extends BaseRepository {
          WHERE project_id = {project:String} AND timestamp >= toDateTime64(2 * {from:Float64} - {to:Float64}, 9, 'UTC') AND timestamp < toDateTime64({from:Float64}, 9, 'UTC') AND ${IS_LLM}`,
         params,
       ),
-      this.rows<{ type: string; errors: number; model: string }>(
-        `SELECT ${ERROR_TYPE} AS type, count() AS errors, topK(1)(${MODEL})[1] AS model FROM spans WHERE ${scope} AND status_code = 2 GROUP BY type ORDER BY errors DESC LIMIT 8`,
+      // Why calls failed, each with the trace of its latest one.
+      this.rows<{ type: string; errors: number; model: string; trace_id: string }>(
+        `SELECT ${ERROR_TYPE} AS type, count() AS errors, topK(1)(${MODEL})[1] AS model, argMax(trace_id, timestamp) AS trace_id FROM spans WHERE ${scope} AND status_code = 2 GROUP BY type ORDER BY errors DESC LIMIT 8`,
         params,
       ),
     ])

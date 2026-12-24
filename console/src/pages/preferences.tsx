@@ -1,341 +1,213 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Bug, LayoutDashboard, LayoutGrid, Network, ScrollText, Search, Server, Ship, Waypoints } from '@/components/icons'
-import { Switch } from '@/components/kit'
+import { type Choice, Choices, focusList } from '@/components/event-picker'
+import { ChevronsUpDown } from '@/components/icons'
+import { Group, GroupRow, Segmented, Switch } from '@/components/kit'
 import { PageBar } from '@/components/shell'
-import { Input } from '@/components/ui/input'
+import { PAGES, placeOf } from '@/components/sidebar'
+import { FIELD } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { type DashboardSummary, useApi } from '@/lib/api'
-import { formatTime } from '@/lib/display'
+import { formatTime, hourOf } from '@/lib/display'
+import { LIVE_EVERY } from '@/lib/live'
 import { ACCENTS, type Accent, usePreferences, useSavePreferences } from '@/lib/preferences'
+import { setTheme, type ThemeChoice, useTheme } from '@/lib/theme'
 import { PRESETS, type Preset } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-const PAGES = [
-  ['/overview', 'Overview', LayoutGrid],
-  ['/services', 'Services', Server],
-  ['/traces', 'Traces', Waypoints],
-  ['/logs', 'Logs', ScrollText],
-  ['/exceptions', 'Exceptions', Bug],
-  ['/dashboards', 'Dashboards', LayoutDashboard],
-  ['/service-map', 'Service map', Network],
-  ['/infrastructure', 'Infrastructure', Ship],
-] as const
-
-const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-const ZONES = Intl.supportedValuesOf('timeZone')
-/** The time in a zone now, and its offset, as people read them: 17:05 GMT+5:45. */
-function zoneNow(zone: string, hour12: boolean) {
-  try {
-    return new Intl.DateTimeFormat(undefined, { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12, timeZoneName: 'shortOffset' }).format(Date.now())
-  } catch {
-    return ''
-  }
-}
+const THEMES: [ThemeChoice, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'As the system']]
+const areaOf = (to: string) => placeOf(to)?.area?.label
+const AREAS = [...new Set(PAGES.map((p) => areaOf(p.to)))]
 
 /** One person's settings for the console, saved to their account as they change. */
 export function PreferencesPage() {
   const p = usePreferences()
   const save = useSavePreferences()
-  const dashboards = useApi<{ dashboards: DashboardSummary[] }>('/v1/dashboards').data?.dashboards ?? []
+  const theme = useTheme()
+  const shade = theme.resolved === 'dark' ? 1 : 0
   const set = (change: Parameters<typeof save>[0]) =>
     save(change).then(
       () => toast.success('Saved', { id: 'preferences', duration: 1200 }),
       (e: Error) => toast.error(e.message),
     )
-  const hour12 = p.clock === '12h'
 
   return (
     <>
-      <PageBar title="Preferences" />
-      <div className="grid w-full gap-8 px-6 py-8 lg:px-10">
-        <header className="flex flex-wrap items-end justify-between gap-6">
-          <div className="grid gap-2">
-            <h1 className="text-[26px] font-semibold tracking-tight">Make the console yours</h1>
-            <p className="max-w-xl text-[13.5px] text-muted-foreground">Yours alone, and the same in every browser you sign in from. Every change is saved the moment you make it.</p>
-          </div>
-          <LiveClock zone={p.timezone ?? browserZone} hour12={hour12} />
-        </header>
-
-        <div className="grid items-start gap-6 xl:grid-cols-2">
-        <div className="grid gap-6">
-        <Section title="Appearance" text="How the console looks: its colours, and how much it fits on a screen.">
-          <Choice label="Theme">
-            <div className="grid grid-cols-3 gap-3">
-              {(['system', 'light', 'dark'] as const).map((t) => (
-                <Tile key={t} on={(p.theme ?? 'system') === t} onClick={() => set({ theme: t })} label={t === 'system' ? 'Match the system' : t === 'light' ? 'Light' : 'Dark'}>
-                  <ThemePreview theme={t} />
-                </Tile>
-              ))}
-            </div>
-          </Choice>
-          <Choice label="Accent" hint="The colour of buttons, links, selections and focus rings.">
-            <div className="flex flex-wrap gap-3">
-              {(Object.keys(ACCENTS) as Accent[]).map((a) => {
-                const on = (p.accent ?? 'ink') === a
-                return (
-                  <button key={a} type="button" aria-pressed={on} aria-label={a} title={a} onClick={() => set({ accent: a === 'ink' ? null : a })} className="group grid justify-items-center gap-1.5">
-                    <span className={cn('grid size-10 place-items-center rounded-full ring-offset-2 ring-offset-background transition-transform group-hover:scale-105', on && 'ring-2 ring-foreground')} style={{ background: `linear-gradient(135deg, ${ACCENTS[a][0]} 50%, ${ACCENTS[a][1]} 50%)` }} />
-                    <span className={cn('text-[11.5px] capitalize', on ? 'text-foreground' : 'text-muted-foreground')}>{a}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </Choice>
-          <Choice label="Text size" hint="Scales the whole console, for a large screen or for reading comfort.">
-            <div className="grid grid-cols-4 gap-3">
-              {(['90', '100', '110', '125'] as const).map((s) => (
-                <Tile key={s} on={(p.scale ?? '100') === s} onClick={() => set({ scale: s === '100' ? null : s })} label={s === '100' ? 'Default' : `${s}%`}>
-                  <span className="font-semibold tracking-tight" style={{ fontSize: `${(Number(s) / 100) * 22}px` }}>Aa</span>
-                </Tile>
-              ))}
-            </div>
-          </Choice>
-          <Choice label="Density" hint="Compact fits more table and log rows on the screen.">
-            <div className="grid grid-cols-2 gap-3">
-              {(['comfortable', 'compact'] as const).map((d) => (
-                <Tile key={d} on={(p.density ?? 'comfortable') === d} onClick={() => set({ density: d })} label={d === 'comfortable' ? 'Comfortable' : 'Compact'}>
-                  <div className={cn('grid w-full px-4 py-2', d === 'compact' ? 'gap-1' : 'gap-2.5')}>
-                    {[70, 52, 84, 60, 76].map((w, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <i className="size-1.5 shrink-0 rounded-full bg-ok/70" />
-                        <i className="h-1.5 rounded-full bg-muted-foreground/30" style={{ width: `${w}%` }} />
-                      </div>
-                    ))}
-                  </div>
-                </Tile>
-              ))}
-            </div>
-          </Choice>
-        </Section>
-
-        <Section title="Motion" text="Charts that slide, panels that fade, the background on the sign-in page.">
-          <Choice label="Animations">
-            <div className="grid grid-cols-2 gap-3">
-              {(['system', 'reduce'] as const).map((m) => (
-                <Tile key={m} on={(p.motion ?? 'system') === m} onClick={() => set({ motion: m === 'system' ? null : m })} label={m === 'system' ? 'As the system says' : 'Reduce motion'}>
-                  <span className="flex items-center gap-2">
-                    {[0, 1, 2].map((i) => (
-                      <i key={i} className={cn('size-2.5 rounded-full bg-primary', m === 'system' && 'animate-bounce')} style={{ animationDelay: `${i * 120}ms`, opacity: 1 - i * 0.25 }} />
-                    ))}
+      <PageBar title="Preferences" state="Yours alone, saved as you change them" />
+      <div className="page max-w-[calc(46rem+2*var(--page-x))]">
+        <Group title="Look">
+          <GroupRow label="Theme" className="items-start">
+            <div role="group" aria-label="Theme" className="grid w-80 max-w-full grid-cols-3 gap-4">
+              {THEMES.map(([t, label]) => (
+                <button key={t} type="button" aria-pressed={theme.choice === t} onClick={() => (setTheme(t), set({ theme: t }))} className="group grid gap-2 rounded-lg text-sm text-muted-foreground aria-pressed:font-medium aria-pressed:text-foreground">
+                  <span className="relative block aspect-[104/66] overflow-hidden rounded-lg ring-offset-2 ring-offset-panel group-aria-pressed:ring-2 group-aria-pressed:ring-ring">
+                    <Picture theme={t === 'dark' ? 'dark' : 'light'} accent={p.accent} />
+                    {t === 'system' && <Picture theme="dark" accent={p.accent} className="[clip-path:inset(0_0_0_50%)]" />}
+                    <span className="absolute inset-0 rounded-lg shadow-hairline" />
                   </span>
-                </Tile>
+                  {label}
+                </button>
               ))}
             </div>
-          </Choice>
-        </Section>
+          </GroupRow>
+          <GroupRow label="Accent" hint="The colour of buttons and links">
+            <div role="group" aria-label="Accent" className="flex gap-3">
+              {(Object.keys(ACCENTS) as Accent[]).map((a) => (
+                <button key={a} type="button" aria-pressed={(p.accent ?? 'ink') === a} aria-label={a} title={a} onClick={() => set({ accent: a === 'ink' ? null : a })} className="size-6 rounded-full ring-foreground ring-offset-2 ring-offset-panel aria-pressed:ring-2" style={{ background: ACCENTS[a][shade] }} />
+              ))}
+            </div>
+          </GroupRow>
+          <GroupRow label="Text size" hint="Of everything in the console">
+            <Segmented label="Text size" value={p.scale ?? '100'} onChange={(s) => set({ scale: s === '100' ? null : s })} options={(['90', '100', '110', '125'] as const).map((value) => ({ value, label: `${value}%` }))} />
+          </GroupRow>
+          <GroupRow label="Rows" hint="Compact fits more lines of a table or a log on the screen">
+            <Segmented label="Rows" value={p.density ?? 'comfortable'} onChange={(density) => set({ density })} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
+          </GroupRow>
+          <GroupRow label="Reduce motion" hint="Nothing slides or fades, also where your system allows it">
+            <Switch label="Reduce motion" on={p.motion === 'reduce'} onChange={(on) => set({ motion: on ? 'reduce' : null })} />
+          </GroupRow>
+        </Group>
 
- </div>
-        <div className="grid gap-6">
-        <Section title="Time" text="Every time, table and chart axis follows these.">
-          <Choice label="Time zone" hint={`Shown everywhere: ${zoneNow(p.timezone ?? browserZone, hour12)} now.`}>
-            <ZonePicker value={p.timezone ?? null} hour12={hour12} onChange={(timezone) => set({ timezone })} />
-          </Choice>
-          <Choice label="Clock">
-            <div className="grid grid-cols-2 gap-3">
-              {(['24h', '12h'] as const).map((c) => (
-                <Tile key={c} on={(p.clock ?? '24h') === c} onClick={() => set({ clock: c })} label={c === '24h' ? '24-hour' : '12-hour'}>
-                  <span className="num text-[26px] font-medium tracking-tight">
-                    {c === '24h' ? '17:05' : '5:05'}
-                    {c === '12h' && <span className="ml-1 text-[13px] text-muted-foreground">PM</span>}
-                  </span>
-                </Tile>
-              ))}
-            </div>
-          </Choice>
-          <Choice label="Times in tables" hint="When something happened, in lists and tables: how long ago, or the time on the clock.">
-            <div className="grid grid-cols-2 gap-3">
-              {(['relative', 'exact'] as const).map((t) => (
-                <Tile key={t} on={(p.times ?? 'relative') === t} onClick={() => set({ times: t === 'relative' ? null : t })} label={t === 'relative' ? 'How long ago' : 'Clock time'}>
-                  <span className="num text-[18px] font-medium">{t === 'relative' ? '3m ago' : formatTime(Date.now() - 180_000, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-                </Tile>
-              ))}
-            </div>
-          </Choice>
-          <Choice label="Start pages live" hint="Every browser session opens with live mode on, refreshing this often. Switching it off holds for the session.">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip on={!p.live} onClick={() => set({ live: null })}>Off</Chip>
-              {([5, 10, 30, 60] as const).map((s) => (
-                <Chip key={s} on={p.live === s} onClick={() => set({ live: s })}>
-                  <i className="size-1.5 rounded-full bg-ok" /> every {s < 60 ? `${s}s` : 'minute'}
-                </Chip>
-              ))}
-            </div>
-          </Choice>
-          <Choice label="Default time range" hint="What a page shows when its link names no range. Pages that can show less keep to their limit.">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip on={!p.range} onClick={() => set({ range: null })}>Each page’s own</Chip>
-              {(Object.keys(PRESETS) as Preset[]).map((k) => (
-                <Chip key={k} on={p.range === k} onClick={() => set({ range: k })}>{PRESETS[k].label.replace('Last ', '')}</Chip>
-              ))}
-            </div>
-          </Choice>
-        </Section>
+        <Group title="Time">
+          <GroupRow label="Time zone" hint={<>Now it is <Now /></>}>
+            <ZonePicker value={p.timezone} onChange={(timezone) => set({ timezone })} />
+          </GroupRow>
+          <GroupRow label="Clock">
+            <Segmented label="Clock" value={p.clock ?? '24h'} onChange={(clock) => set({ clock })} options={[{ value: '24h', label: '17:05' }, { value: '12h', label: '5:05 PM' }]} />
+          </GroupRow>
+          <GroupRow label="When something happened" hint="In tables and lists">
+            <Segmented
+              label="When something happened"
+              value={p.times ?? 'relative'}
+              onChange={(t) => set({ times: t === 'relative' ? null : t })}
+              options={[{ value: 'relative', label: '3 min ago' }, { value: 'exact', label: <Now back={180_000} /> }]}
+            />
+          </GroupRow>
+        </Group>
 
-        <Section title="Pages" text="Where the console opens, and how logs read.">
-          <Choice label="Start page" hint="Where the console opens after you sign in.">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {PAGES.map(([path, label, Icon], i) => {
-                const on = i === 0 ? !p.home || p.home === path : p.home === path
-                return (
-                  <button key={path} type="button" aria-pressed={on} onClick={() => set({ home: i === 0 ? null : path })} className={cn('flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40', on && 'border-primary bg-primary/5 ring-1 ring-primary')}>
-                    <Icon className={cn('size-4', on ? 'text-primary' : 'text-faint')} />
-                    {label}
-                  </button>
-                )
-              })}
-            </div>
-            {dashboards.length > 0 && (
-              <div className="mt-1 grid gap-1.5">
-                <span className="text-[11.5px] text-muted-foreground">Or one of your dashboards</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {dashboards.map((d) => (
-                    <Chip key={d.id} on={p.home === `/dashboards/${d.id}`} onClick={() => set({ home: `/dashboards/${d.id}` })}>
-                      <LayoutDashboard className="size-3" /> {d.title}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-            )}
-          </Choice>
-          <Choice label="Long log lines" hint="Show each line in full, or cut it at the edge of the table.">
-            <div className="grid gap-3">
-              <div className="flex items-center gap-3 text-[13px]">
-                <Switch on={!!p.wrap_logs} onChange={(v) => set({ wrap_logs: v })} label="Wrap long log lines" />
-                {p.wrap_logs ? 'Wrapped, in full' : 'Cut at the edge'}
-              </div>
-              <div className="num rounded-lg border bg-background px-3 py-2.5 text-[11.5px] leading-relaxed">
-                <span className="text-faint">10:42:07 </span>
-                <span className="text-error">ERROR </span>
-                <span className={cn('text-muted-foreground', p.wrap_logs ? 'break-words' : 'block truncate')}>payments · card declined for order o-9930: issuer returned insufficient_funds after 2 retries; customer u_42 notified by email, order held</span>
-              </div>
-            </div>
-          </Choice>
-        </Section>
-        </div>
-        </div>
+        <Group title="Pages">
+          <GroupRow label="Start page" hint="What opens after you sign in">
+            <StartPage value={p.home ?? '/overview'} onChange={(home) => set({ home: home === '/overview' ? null : home })} />
+          </GroupRow>
+          <GroupRow label="Time range" hint="For a page whose address names none. One that cannot go back that far keeps to its limit.">
+            <Pop label="Time range" value={p.range ?? 'own'} onChange={(v) => set({ range: v === 'own' ? null : (v as Preset) })}>
+              <SelectItem value="own">Each page’s own</SelectItem>
+              {(Object.keys(PRESETS) as Preset[]).map((k) => <SelectItem key={k} value={k}>{PRESETS[k].label}</SelectItem>)}
+            </Pop>
+          </GroupRow>
+          <GroupRow label="Refresh by itself" hint="How a new tab begins. What you choose on a page then holds for that tab.">
+            <Pop label="Refresh by itself" value={String(p.live ?? 0)} onChange={(v) => set({ live: (Number(v) || null) as typeof p.live | null })}>
+              <SelectItem value="0">Off</SelectItem>
+              {LIVE_EVERY.map((s) => <SelectItem key={s} value={String(s)}>{s < 60 ? `Every ${s} seconds` : 'Every minute'}</SelectItem>)}
+            </Pop>
+          </GroupRow>
+          <GroupRow
+            label="Wrap long log lines"
+            hint={<code className={cn('block font-mono text-xs leading-5', !p.wrap_logs && 'truncate')}>card declined for order o-9930: the bank answered insufficient_funds after 2 retries, the order is held and a mail is on its way</code>}
+          >
+            <Switch label="Wrap long log lines" on={!!p.wrap_logs} onChange={(wrap_logs) => set({ wrap_logs })} />
+          </GroupRow>
+        </Group>
       </div>
     </>
   )
 }
 
-/** A settings group: its name and purpose on the left, its choices on the right. */
-function Section({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+/** A choice out of a list, as wide as the others below it. */
+const Pop = ({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) => (
+  <Select value={value} onValueChange={onChange}>
+    <SelectTrigger className="w-64" aria-label={label}><SelectValue /></SelectTrigger>
+    <SelectContent>{children}</SelectContent>
+  </Select>
+)
+
+/** Any page of the sidebar, or one of the dashboards. */
+function StartPage({ value, onChange }: { value: string; onChange: (path: string) => void }) {
+  const { data } = useApi<{ dashboards: DashboardSummary[] }>('/v1/dashboards')
+  const dashboards = (data?.dashboards ?? []).map((d) => ({ to: `/dashboards/${d.id}`, label: d.title }))
+  const known = [...PAGES, ...dashboards].some((x) => x.to === value)
   return (
-    <section className="grid min-w-0 content-start rounded-xl border bg-card">
-      <div className="grid gap-1 border-b px-6 py-4">
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        <p className="text-[12.5px] text-muted-foreground">{text}</p>
-      </div>
-      <div className="grid gap-7 p-6">{children}</div>
-    </section>
+    <Pop label="Start page" value={value} onChange={onChange}>
+      {AREAS.map((area) => (
+        <SelectGroup key={area ?? ''}>
+          {area && <SelectLabel>{area}</SelectLabel>}
+          {PAGES.filter((x) => areaOf(x.to) === area).map((x) => <SelectItem key={x.to} value={x.to}>{x.label}</SelectItem>)}
+        </SelectGroup>
+      ))}
+      <SelectGroup>
+        <SelectLabel>Your dashboards</SelectLabel>
+        {dashboards.map((d) => <SelectItem key={d.to} value={d.to}>{d.label}</SelectItem>)}
+        {!known && <SelectItem value={value}>{data ? 'A dashboard that is gone' : 'A dashboard'}</SelectItem>}
+      </SelectGroup>
+    </Pop>
   )
 }
 
-function Choice({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+const BROWSER = 'browser'
+const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')]
+const spaced = (zone: string) => zone.replaceAll('_', ' ')
+
+/** Every time zone with the time there now, and first of all the one this browser is in. */
+function ZonePicker({ value, onChange }: { value?: string; onChange: (zone: string | null) => void }) {
+  const [open, setOpen] = useState(false)
+  const own = `This browser’s, ${spaced(browserZone)}`
+  const options = useMemo(() => {
+    const one = (zone: string): Choice => ({ value: zone, label: spaced(zone), note: <There zone={zone} /> })
+    // One saved in another browser may go by an older name here (Asia/Kathmandu, Asia/Katmandu).
+    return [{ ...one(browserZone), value: BROWSER, label: own }, ...(value && !ZONES.includes(value) ? [one(value)] : []), ...ZONES.map(one)]
+  }, [value, own])
+  const shown = value ? spaced(value) : own
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-0.5">
-        <span className="text-[13px] font-medium">{label}</span>
-        {hint && <span className="text-[12px] text-muted-foreground">{hint}</span>}
-      </div>
-      {children}
-    </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger role="combobox" aria-label={`Time zone: ${shown}`} className={cn(FIELD, 'flex h-9 w-64 items-center justify-between gap-2 pr-2 pl-3 text-left')}>
+        <span className="truncate">{shown}</span>
+        <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] gap-0 p-1.5" onOpenAutoFocus={focusList}>
+        <Choices value={value ?? BROWSER} options={options} find="Find a city or a zone" onPick={(z) => { onChange(z === BROWSER ? null : z); setOpen(false) }} />
+      </PopoverContent>
+    </Popover>
   )
 }
 
-/** A choice shown as a picture with a caption; the chosen one is ringed. */
-function Tile({ on, onClick, label, children }: { on: boolean; onClick: () => void; label: string; children: ReactNode }) {
-  return (
-    <button type="button" aria-pressed={on} onClick={onClick} className="group grid gap-2 text-left">
-      <span className={cn('grid h-24 place-items-center overflow-hidden rounded-lg border bg-background transition-all group-hover:border-primary/40', on && 'border-primary ring-2 ring-primary/30')}>{children}</span>
-      <span className={cn('flex items-center gap-2 text-[12.5px]', on ? 'text-foreground' : 'text-muted-foreground')}>
-        <i className={cn('grid size-3.5 place-items-center rounded-full border', on && 'border-primary bg-primary')}>{on && <i className="size-1.5 rounded-full bg-primary-foreground" />}</i>
-        {label}
-      </span>
-    </button>
-  )
-}
+/** What the clock says in a zone, and how far that is from UTC: 17:05 GMT+5:45. */
+const There = ({ zone }: { zone: string }) => new Intl.DateTimeFormat(undefined, { timeZone: zone, hour: '2-digit', minute: '2-digit', ...hourOf(), timeZoneName: 'shortOffset' }).format(Date.now())
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors', on ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:border-primary/40 hover:text-foreground')}>
-      {children}
-    </button>
-  )
-}
-
-/** A small picture of the console in a theme; "system" shows both, split. */
-function ThemePreview({ theme }: { theme: 'system' | 'light' | 'dark' }) {
-  const page = (dark: boolean) => (
-    <div className={cn('flex h-full w-full flex-col gap-1.5 p-2.5', dark ? 'bg-[#0c0d10]' : 'bg-[#f6f7f8]')}>
-      <div className="flex items-center gap-1">
-        <i className="size-2 rounded-sm bg-[#8d8f98]" />
-        <i className={cn('h-1.5 w-8 rounded-full', dark ? 'bg-white/20' : 'bg-black/15')} />
-      </div>
-      <div className="grid flex-1 grid-cols-3 gap-1">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className={cn('rounded-[3px] border p-1', dark ? 'border-white/10 bg-[#121318]' : 'border-black/10 bg-white')}>
-            <i className={cn('block h-1 w-3/4 rounded-full', dark ? 'bg-white/25' : 'bg-black/20')} />
-            <i className="mt-1 block h-2 w-1/2 rounded-sm bg-[#8d8f98]/60" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-  if (theme !== 'system') return page(theme === 'dark')
-  return (
-    <div className="relative h-full w-full">
-      {page(false)}
-      <div className="absolute inset-0" style={{ clipPath: 'polygon(55% 0, 100% 0, 100% 100%, 45% 100%)' }}>{page(true)}</div>
-    </div>
-  )
-}
-
-/** Search every time zone; each shows the time there now. */
-function ZonePicker({ value, hour12, onChange }: { value: string | null; hour12: boolean; onChange: (zone: string | null) => void }) {
-  const [q, setQ] = useState('')
-  const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase().replaceAll(' ', '_')
-    const all = ['UTC', ...ZONES.filter((z) => z !== 'UTC')]
-    return (needle ? all.filter((z) => z.toLowerCase().includes(needle)) : all).slice(0, 60)
-  }, [q])
-  const row = (zone: string | null, label: string, sub: string) => {
-    const on = value === zone
-    return (
-      <button key={zone ?? 'browser'} type="button" aria-pressed={on} onClick={() => onChange(zone)} className={cn('flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-secondary', on && 'bg-primary/10 text-primary')}>
-        <span className="truncate">{label}</span>
-        <span className={cn('num shrink-0 text-[11.5px]', on ? 'text-primary' : 'text-faint')}>{sub}</span>
-      </button>
-    )
-  }
-  return (
-    <div className="overflow-hidden rounded-lg border bg-background">
-      <label className="relative block border-b">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-faint" />
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a city or zone" aria-label="Find a time zone" className="h-10 rounded-none border-0 bg-transparent pl-8 text-[13px] shadow-none focus-visible:ring-0" />
-      </label>
-      <div className="grid max-h-56 gap-0.5 overflow-y-auto p-1.5">
-        {!q && row(null, `This browser’s zone (${browserZone.replaceAll('_', ' ')})`, zoneNow(browserZone, hour12))}
-        {/* A zone saved in another browser may go by an older name here (Asia/Kathmandu, Asia/Katmandu). */}
-        {!q && value && !ZONES.includes(value) && value !== 'UTC' && row(value, value.replaceAll('_', ' '), zoneNow(value, hour12))}
-        {shown.map((z) => row(z, z.replaceAll('_', ' ').replaceAll('/', ' / '), zoneNow(z, hour12)))}
-        {!shown.length && <p className="px-2.5 py-3 text-[12.5px] text-muted-foreground">No zone matches “{q}”.</p>}
-      </div>
-    </div>
-  )
-}
-
-/** The time now, as the console will show it. */
-function LiveClock({ zone, hour12 }: { zone: string; hour12: boolean }) {
-  const [now, setNow] = useState(Date.now())
+/** The time now, or as long ago as `back` says, the way the console shows it with these settings. */
+function Now({ back = 0 }: { back?: number }) {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
   }, [])
+  return <span className="num">{formatTime(now - back, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+}
+
+// A picture of a theme has that theme's colours (index.css), whatever the page around it has.
+const PAINT = {
+  light: { page: '#ffffff', sheet: '#eceef1', ink: '#0c0e12', quiet: '#c9ced6' },
+  dark: { page: '#17191c', sheet: '#2a2d32', ink: '#f2f3f5', quiet: '#4a4f58' },
+}
+/** The console in small: the grey sheet with the pages, and an open page with a state, a button, a chart and a list. */
+function Picture({ theme, accent = 'ink', className }: { theme: 'light' | 'dark'; accent?: Accent; className?: string }) {
+  const { page, sheet, ink, quiet } = PAINT[theme]
+  const bar = (x: number, y: number, width: number, fill: string, height = 3) => <rect x={x} y={y} width={width} height={height} rx={height / 2} fill={fill} />
   return (
-    <div className="grid gap-1 rounded-xl border bg-card px-5 py-3 text-right">
-      <span className="num text-[28px] leading-none font-medium tracking-tight">{formatTime(now, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-      <span className="text-[11.5px] text-muted-foreground">{zone.replaceAll('_', ' ')} · {hour12 ? '12-hour' : '24-hour'} clock</span>
-    </div>
+    <svg viewBox="0 0 104 66" className={cn('absolute inset-0 size-full', className)} aria-hidden>
+      <rect width="104" height="66" fill={page} />
+      <rect x="4" y="4" width="26" height="58" rx="4" fill={sheet} />
+      {[10, 18, 24, 30, 36].map((y, i) => <g key={y}>{bar(8, y, [12, 16, 13, 17, 11][i]!, i ? quiet : ink)}</g>)}
+      {bar(37, 9, 20, ink, 4)}
+      <circle cx="62.5" cy="11" r="2" fill="#28c840" />
+      {bar(84, 7, 14, ACCENTS[accent][theme === 'dark' ? 1 : 0], 8)}
+      <path d="M37 35 45 31 53 33 61 24 69 28 77 26 85 30 98 21" fill="none" stroke={ink} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      <path d="M37 40.5H98M37 50.5H98" stroke={sheet} />
+      {bar(37, 44, 18, quiet)}
+      {bar(88, 44, 10, quiet)}
+      {bar(37, 54, 24, quiet)}
+      {bar(88, 54, 10, quiet)}
+    </svg>
   )
 }

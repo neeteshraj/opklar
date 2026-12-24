@@ -12,7 +12,8 @@ test('budget left is the share of allowed failures not yet spent', () => {
   assert.equal(s.sli, 0.9975)
   assert.equal(s.remaining!.toFixed(6), '0.750000')
   assert.equal(s.status, 'healthy')
-  assert.deepEqual(s.budget.map(([, r]) => Math.round(r * 1000) / 1000), [0.833, 0.75])
+  // Ten of the hundred went first, and the line ends where the figure does.
+  assert.deepEqual(s.budget.map(([, r]) => Math.round(r * 1000) / 1000), [0.9, 0.75])
 })
 
 test('burning fast needs both the last hour and the last six hours over their thresholds', () => {

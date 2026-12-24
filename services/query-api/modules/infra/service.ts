@@ -137,7 +137,8 @@ export class InfraService {
       const own = podList.filter((p) => p.cluster === cluster && p.namespace === name)
       return {
         name, cluster, pods: own.length, running: own.filter((p) => p.phase === 'Running').length,
-        failing: own.filter((p) => p.phase === 'Failed' || p.phase === 'Pending' || p.phase === 'Unknown').length,
+        // A pod whose containers crash again and again is still "Running" to Kubernetes.
+        failing: own.filter((p) => p.phase === 'Failed' || p.phase === 'Pending' || p.phase === 'Unknown' || (p.phase === 'Running' && p.ready_containers < p.containers)).length,
         deployments: deployments.filter((d) => d.cluster === cluster && d.namespace === name).length,
         cpu: own.reduce((n, p) => n + (p.cpu ?? 0), 0), memory: own.reduce((n, p) => n + (p.memory ?? 0), 0),
         restarts: own.reduce((n, p) => n + p.restarts, 0),
@@ -161,9 +162,10 @@ export class InfraService {
   }
 
   /** One pod: usage over time per container, and what its apps sent. */
-  async pod(project: string, namespace: string, name: string, w: Window) {
+  async pod(project: string, namespace: string, name: string, w: Window, cluster?: string) {
     const all = await this.kubernetes(project, w)
-    const pod = all.pods.filter((p) => p.namespace === namespace && p.name === name).sort((a, b) => b.seen_at - a.seen_at)[0]
+    // redis-0 may be in more than one cluster: the one seen last, unless the cluster is named.
+    const pod = all.pods.filter((p) => p.namespace === namespace && p.name === name && (!cluster || p.cluster === cluster)).sort((a, b) => b.seen_at - a.seen_at)[0]
     if (!pod) throw fail(404, 'no such pod in this window')
     const step = stepOf(w)
     const [usage, [services, logs]] = await Promise.all([this.repo.usage(project, w, step, { pod: name, namespace, cluster: pod.cluster }), this.repo.podSignals(project, w, name)])
@@ -236,7 +238,7 @@ export class InfraService {
 
   // ---------- events ----------
 
-  /** The cluster's events, newest first, and how often each reason came up. */
+  /** The cluster's events, newest first, and how many there are of each reason. */
   async events(project: string, w: Window, of: { kind?: string; name?: string; namespace?: string; warnings?: boolean } = {}) {
     const [events, reasons] = await this.repo.events(project, w, of)
     // Kubernetes updates one event as it recurs (BackOff x14, x15...): one row each, at its latest count.

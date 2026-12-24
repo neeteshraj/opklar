@@ -1,5 +1,6 @@
 import { BaseService } from '../../lib/core.ts'
-import { fail, type Window } from '../../lib/http.ts'
+import { fail, type Step, type Window } from '../../lib/http.ts'
+import { lines, stepsOf } from '../../lib/series.ts'
 import { Service } from '../../../shared/di.ts'
 import { isShare, type ReplaysQuery } from '../dashboards/schema.ts'
 import { PeopleRepository } from '../people/repository.ts'
@@ -8,7 +9,6 @@ import { type ReleaseRow, ReplayRepository } from './repository.ts'
 
 /** The most one session sends to the console: past it, the newest chunks are left out. */
 const MAX_SESSION_BYTES = 60 * 1024 * 1024
-const STEPS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400]
 const MAX_SERIES = 20
 /** Below this many visits, one unlucky one moves the share too far to compare releases by it. */
 const ENOUGH_SESSIONS = 20
@@ -69,26 +69,23 @@ export class ReplayService extends BaseService<ReplayRepository> {
     return (await this.repo.frustration(project, w)).map((r) => ({ ...r, n: Number(r.n), sessions: Number(r.sessions) }))
   }
 
-  /** A panel or alert rule's series, in the shape every source answers with. `whole`: a share's steps are counted back from the window's end. */
-  async series(project: string, q: ReplaysQuery, w: Window, step?: number, whole = false) {
-    const s = step ?? STEPS.find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
-    const origin = whole ? w.to - Math.ceil((w.to - w.from) / 1000 / s) * s * 1000 : 0
-    const rows: { bucket: number; label: string; n: number; share?: number }[] = isShare(q) ? await this.repo.shares(project, q, w, s, origin) : await this.repo.series(project, q, w, s)
-    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
-    for (const r of rows) {
-      const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: shown(q, r.label) } : {}, points: [], total: 0 }
-      one.points.push([Number(r.bucket), Number(r.share ?? r.n)])
-      one.total += Number(r.n)
-      series.set(r.label, one)
-    }
-    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
+  /** A panel's series, in the shape every source answers with; or an alert `rule`'s: a share's steps counted back from the window's end, and clicks only where there were any. */
+  async series(project: string, q: ReplaysQuery, w: Window, step?: Step, rule = false) {
+    const { step: s, origin } = stepsOf(w, step)
+    const back = w.to - Math.ceil((w.to - w.from) / 1000 / s) * s * 1000
+    const rows: { bucket: number; label: string; n: number; share?: number }[] = isShare(q) ? await this.repo.shares(project, q, w, s, rule ? back : origin) : await this.repo.series(project, q, w, s, origin)
     return {
       source: 'replays',
       unit: isShare(q) ? '1' : q.measure === 'sessions' ? '{session}' : '{click}',
       agg: isShare(q) ? 'share' : 'count',
       interval_seconds: s,
-      truncated: sorted.length > MAX_SERIES,
-      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+      ...lines(
+        rows.map((r) => ({ ...r, key: r.label, label: shown(q, r.label) })),
+        (r) => Number(r.share ?? r.n),
+        MAX_SERIES,
+        q.group_by,
+        rule || origin || isShare(q) ? undefined : { window: w, step: s },
+      ),
     }
   }
 

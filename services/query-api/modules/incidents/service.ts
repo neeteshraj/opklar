@@ -4,6 +4,7 @@ import { BaseService } from '../../lib/core.ts'
 import { fail, type Window } from '../../lib/http.ts'
 import { Service } from '../../../shared/di.ts'
 import { AlertService } from '../alerts/service.ts'
+import { AccountRepository } from '../auth/repository.ts'
 import { DeploymentService } from '../deployments/service.ts'
 import { ExceptionService } from '../exceptions/service.ts'
 import { episodes } from './episodes.ts'
@@ -40,16 +41,18 @@ function actionText(action: string) {
   return action
 }
 
-@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService, UptimeRepository, ReplayService)
+@Service(IncidentRepository, AlertService, DeploymentService, ExceptionService, UptimeRepository, ReplayService, AccountRepository)
 export class IncidentService extends BaseService<IncidentRepository> {
   private readonly alerts: AlertService
   private readonly deployments: DeploymentService
   private readonly exceptions: ExceptionService
   private readonly uptime: UptimeRepository
   private readonly replays: ReplayService
+  private readonly accounts: AccountRepository
 
-  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService, uptime: UptimeRepository, replays: ReplayService) {
+  constructor(repo: IncidentRepository, alerts: AlertService, deployments: DeploymentService, exceptions: ExceptionService, uptime: UptimeRepository, replays: ReplayService, accounts: AccountRepository) {
     super(repo)
+    this.accounts = accounts
     this.replays = replays
     this.alerts = alerts
     this.deployments = deployments
@@ -122,7 +125,7 @@ export class IncidentService extends BaseService<IncidentRepository> {
     }
     for (const a of actions) timeline.push({ at: a.at, kind: 'action', text: `${actionText(a.action)}${a.outcome === 'ok' ? '' : ` (${a.outcome})`}`, actor: a.actor })
     for (const d of deploys)
-      timeline.push({ at: d.at, kind: 'deploy', text: `${d.service} ${d.version} deployed${d.verdict?.verdict === 'worse' ? ', and made things worse' : ''}`, link: { service: d.service }, bad: d.verdict?.verdict === 'worse' })
+      timeline.push({ at: d.at, kind: 'deploy', text: `${d.back ? `Back to ${d.service} ${d.version}` : `${d.service} ${d.version} deployed`}${d.verdict?.verdict === 'worse' ? ', and made things worse' : ''}`, link: { service: d.service }, bad: d.verdict?.verdict === 'worse' })
     for (const g of fresh) timeline.push({ at: g.first_seen, kind: 'exception', text: `New: ${g.g_type} in ${g.g_service} (${g.events}): ${g.last_message.slice(0, 200)}`, link: { fingerprint: g.fingerprint }, bad: true })
     for (const n of notes) timeline.push({ at: n.at, kind: 'note', text: n.text, actor: n.author })
     timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
@@ -141,11 +144,13 @@ export class IncidentService extends BaseService<IncidentRepository> {
 
   /** The saved review, or a draft from the timeline; with the facts, and the whole as Markdown. */
   async review(project: string, id: string) {
-    const [{ incident, timeline }, saved] = await Promise.all([this.get(project, id), this.repo.review(project, id)])
+    const [{ incident, timeline: items }, saved, members] = await Promise.all([this.get(project, id), this.repo.review(project, id), this.accounts.members(project)])
+    const names = new Map(members.map((m) => [m.email, m.name]))
+    const timeline = items.map((t) => ({ ...t, ...(t.actor && { actor: names.get(t.actor) || t.actor }) }))
     const name = incident.rule?.name ?? deletedName(incident.rule_id)
     const severity = incident.rule?.severity ?? 'warning'
     const f = facts(incident, timeline)
-    const review: Review = saved ? JSON.parse(saved.body) : draft(name, severity, f, timeline)
+    const review: Review = saved ? JSON.parse(saved.body) : draft(name, severity, incident.rule_id.startsWith('uptime:') ? 'uptime' : 'alert', f, timeline)
     return { saved: !!saved, updated_at: saved?.updated_at ?? null, author: saved?.author ?? null, review, facts: f, markdown: markdown(name, severity, f, review, timeline) }
   }
 

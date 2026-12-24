@@ -15,7 +15,7 @@ test('replay series: kinds in words, the busiest first, in the shape every sourc
   const w = { from: 0, to: 3600_000 }
   const r = await s.series('p', replaysQuerySchema.parse({ source: 'replays', group_by: 'kind' }), w)
   assert.deepEqual([r.unit, r.agg, r.interval_seconds], ['{click}', 'count', 60])
-  assert.deepEqual(r.series, [{ labels: { kind: 'Rage clicks' }, points: [[60, 2], [120, 3]] }, { labels: { kind: 'Dead clicks' }, points: [[60, 1]] }])
+  assert.deepEqual(r.series.map((x) => [x.labels.kind, ...x.points.slice(0, 4)]), [['Rage clicks', [0, 0], [60, 2], [120, 3], [180, 0]], ['Dead clicks', [0, 0], [60, 1], [120, 0], [180, 0]]])
   const watch = new ReplayService({ latest: async () => [{ label: 'rage', session_id: 's_1', at: 'then' }] } as never, {} as never)
   assert.deepEqual([...(await watch.latest('p', replaysQuerySchema.parse({ source: 'replays', group_by: 'kind' }), w))], [['Rage clicks', { session_id: 's_1', at: 'then' }]])
   assert.equal((await s.series('p', replaysQuerySchema.parse({ source: 'replays', measure: 'sessions' }), w)).unit, '{session}')

@@ -21,13 +21,13 @@ export class PipelineRepository extends BaseRepository {
     await this.insert('log_pipelines', [{ project_id: project, id, spec: JSON.stringify(spec), updated_at: chTime(Date.now()), deleted }])
   }
 
-  /** The newest logs of the last hour, of these services when given: what a preview runs on. */
+  /** The newest logs of the last hour, of these services when given: what a preview runs on. A sender whose clock is ahead has none of its lines in it. */
   recent(project: string, services: string[], limit: number) {
     return this.rows<LogRow>(
       `SELECT project_id, lower(hex(id)) AS id, formatDateTime(timestamp, '%F %T.%f', 'UTC') AS timestamp, formatDateTime(observed_timestamp, '%F %T.%f', 'UTC') AS observed_timestamp,
               trace_id, span_id, level, severity_number, severity_text, service, body, event_name, attributes, resource, scope
        FROM logs
-       WHERE project_id = {project:String} AND timestamp >= now64(9) - INTERVAL 1 HOUR ${services.length ? 'AND service IN {services:Array(String)}' : ''}
+       WHERE project_id = {project:String} AND timestamp >= now64(9) - INTERVAL 1 HOUR AND timestamp <= now64(9) ${services.length ? 'AND service IN {services:Array(String)}' : ''}
        ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
       { project, services, limit },
     )

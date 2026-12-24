@@ -1,114 +1,108 @@
+// Settings, Weekly report: when the project's reliability report goes out and to whom, and the report itself as it reads now.
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
-import { ErrorBox, Loading, Panel } from '@/components/kit'
+import { Send } from '@/components/icons'
+import { Group, GroupRow, Once, Panel, State, Switch } from '@/components/kit'
+import { Column, SaveBar, Section } from '@/components/settings-section'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { api, useApi } from '@/lib/api'
+import { displayVersion, onDisplayChange } from '@/lib/display'
+import { until } from '@/lib/format'
+import { DAYS, hoursOf, nextAt, type Slot, week } from '@/lib/settings'
 
+/** The day and hour are UTC, as the server counts them; here they are shown and chosen on the person's own clock. */
 type Settings = { enabled: boolean; recipients: string[]; weekday: number; hour: number; email: boolean }
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const hhmm = (h: number) => `${String(h).padStart(2, '0')}:00`
+type Draft = { enabled: boolean; to: string; weekday: number; hour: number }
 
-/** When a UTC weekday and hour falls for the person reading, in their own words. */
-function local(weekday: number, hour: number) {
-  const now = new Date()
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((weekday - now.getUTCDay() + 7) % 7), hour))
-  return d.toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' })
-}
-
-/** Settings, Weekly report: who gets the project's reliability report, and when; a preview; send now. */
 export function WeeklyReportSettings({ editable }: { editable: boolean }) {
-  const { data, error, isLoading } = useApi<Settings>('/v1/reports/weekly')
+  const answer = useApi<Settings>('/v1/reports/weekly')
+  const preview = useApi<{ subject: string; html: string }>('/v1/reports/weekly/preview')
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<{ enabled: boolean; recipients: string; weekday: number; hour: number } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
-  useEffect(() => {
-    if (data) setDraft({ enabled: data.enabled, recipients: data.recipients.join('\n'), weekday: data.weekday, hour: data.hour })
-  }, [data])
-  if (isLoading || !data || !draft) return <Loading rows={4} />
-  const recipients = draft.recipients.split(/[\s,;]+/).map((r) => r.trim()).filter(Boolean)
-  const changed = draft.enabled !== data.enabled || draft.weekday !== data.weekday || draft.hour !== data.hour || recipients.join() !== data.recipients.join()
-  const run = async (what: () => Promise<unknown>, done: string) => {
-    setBusy(true)
+  // The week is read on the person's clock, and their zone is known only after the first drawing.
+  const zone = useSyncExternalStore(onDisplayChange, displayVersion)
+  const slots = useMemo(() => week(), [zone])
+  const [changes, setChanges] = useState<Partial<Draft>>({})
+  const [wrong, setWrong] = useState<string[]>([])
+  const [sending, setSending] = useState(false)
+  const saved = answer.data
+  const draft = saved && { enabled: saved.enabled, to: saved.recipients.join('\n'), weekday: saved.weekday, hour: saved.hour, ...changes }
+  const recipients = draft?.to.split(/[\s,;]+/).filter(Boolean) ?? []
+  const changed = !!draft && (draft.enabled !== saved.enabled || draft.weekday !== saved.weekday || draft.hour !== saved.hour || recipients.join() !== saved.recipients.join())
+  const slot = draft && slots[draft.weekday * 24 + draft.hour]!
+  const change = (c: Partial<Draft>) => (setChanges(c), setWrong([]))
+  const set = (c: Partial<Draft>) => change({ ...changes, ...c })
+  const at = ({ weekday, hour }: Slot) => set({ weekday, hour })
+  const save = async () => {
     try {
-      await what()
-      toast.success(done)
+      await api('/v1/reports/weekly', {}, { method: 'PUT', body: { enabled: draft!.enabled, recipients, weekday: draft!.weekday, hour: draft!.hour } })
+    } catch (e) {
+      // The server names an address that is none by its place in the list: "recipients.1: must be an email address".
+      const none = [...(e as Error).message.matchAll(/recipients\.(\d+)/g)].map((m) => recipients[Number(m[1])]!)
+      if (!none.length) throw e
+      return setWrong(none)
+    }
+    await queryClient.invalidateQueries({ queryKey: ['/v1/reports/weekly'] })
+    change({})
+  }
+  const send = async () => {
+    setSending(true)
+    try {
+      const { sent, failed } = await api<{ sent: number; failed: string[] }>('/v1/reports/weekly/send', {}, { method: 'POST' })
+      if (sent) toast.success(`Sent to ${sent} ${sent === 1 ? 'person' : 'people'}`)
+      if (failed.length) toast.error(`Not sent to ${failed.join(', ')}`)
     } catch (e) {
       toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
     }
+    setSending(false)
   }
-  const save = () =>
-    run(async () => {
-      await api('/v1/reports/weekly', {}, { method: 'PUT', body: { enabled: draft.enabled, recipients, weekday: draft.weekday, hour: draft.hour } })
-      await queryClient.invalidateQueries({ queryKey: ['/v1/reports/weekly'] })
-    }, 'Saved')
   return (
-    <div className="grid gap-3">
-      <ErrorBox error={error} />
-      {!data.email && <p className="rounded-md border bg-card px-3 py-2 text-[12.5px] text-muted-foreground">Email is not set up on this server (SMTP_URL), so the report cannot be sent; you can still preview it.</p>}
-      <Panel title="Who gets it, and when" bodyClassName="grid gap-4 p-4">
-        <label className="flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={draft.enabled} disabled={!editable || !data.email} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} className="size-4 accent-primary" />
-          Send this project&apos;s reliability report every week
-        </label>
-        <label className="grid max-w-xl gap-1.5">
-          <span className="text-[12.5px] font-medium">Send to</span>
-          <Textarea value={draft.recipients} disabled={!editable} onChange={(e) => setDraft({ ...draft, recipients: e.target.value })} placeholder={'oncall@acme.example\nlead@acme.example'} className="min-h-20 text-[12.5px]" />
-          <span className="text-[11.5px] text-faint">Email addresses, one a line. A team list works well.</span>
-        </label>
-        <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-          <span>Every</span>
-          <Select value={String(draft.weekday)} disabled={!editable} onValueChange={(v) => setDraft({ ...draft, weekday: Number(v) })}>
-            <SelectTrigger size="sm" className="h-8 w-36 text-[12.5px]" aria-label="Day">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DAYS.map((d, i) => (
-                <SelectItem key={d} value={String(i)} className="text-[12.5px]">{d}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span>at</span>
-          <Select value={String(draft.hour)} disabled={!editable} onValueChange={(v) => setDraft({ ...draft, hour: Number(v) })}>
-            <SelectTrigger size="sm" className="h-8 w-24 text-[12.5px]" aria-label="Hour (UTC)">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Array.from({ length: 24 }, (_, h) => (
-                <SelectItem key={h} value={String(h)} className="text-[12.5px]">{hhmm(h)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="text-muted-foreground">UTC, which is {local(draft.weekday, draft.hour)} where you are</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {editable && (
-            <Button size="sm" className="h-8 text-[12.5px]" disabled={!changed || busy || (draft.enabled && !recipients.length)} onClick={save}>
-              Save
-            </Button>
+    <Section
+      id="report"
+      state={saved && (!saved.email ? <State tone="amber">This server cannot send email</State> : saved.enabled ? `Next at ${until(new Date(nextAt(saved.weekday, saved.hour)).toISOString())}` : 'Off')}
+      lead={`One email a week on how the project held up${editable ? ', and what is still to do.' : '. It takes the right to change alerts to set it.'}`}
+    >
+      <Column>
+        <Once of={[answer]} rows={3}>
+          {draft && slot && (
+            <>
+              <Group>
+                <GroupRow label="Send it every week" hint={!saved.email && <>Whoever runs the server sets <code className="font-mono">SMTP_URL</code> first. Until then you can read it below.</>}>
+                  <Switch on={draft.enabled} disabled={!editable || !saved.email} onChange={(enabled) => set({ enabled })} label="Send it every week" />
+                </GroupRow>
+                <GroupRow label="When" hint="On your clock. The server counts in UTC, so it comes an hour earlier or later once clocks change.">
+                  <Select value={slot.day} disabled={!editable} onValueChange={(day) => at(hoursOf(slots, day).find((s) => s.time === slot.time) ?? hoursOf(slots, day)[0]!)}>
+                    <SelectTrigger className="w-36" aria-label="Day"><SelectValue /></SelectTrigger>
+                    <SelectContent>{DAYS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Select value={String(slot.weekday * 24 + slot.hour)} disabled={!editable} onValueChange={(v) => at(slots[Number(v)]!)}>
+                    <SelectTrigger className="num w-28" aria-label="Time"><SelectValue /></SelectTrigger>
+                    <SelectContent>{hoursOf(slots, slot.day).map((s) => <SelectItem key={`${s.weekday} ${s.hour}`} value={String(s.weekday * 24 + s.hour)} className="num">{s.time}</SelectItem>)}</SelectContent>
+                  </Select>
+                </GroupRow>
+                <GroupRow label="To" hint={wrong.length ? <span role="alert" className="text-error">Not an email address: {wrong.join(', ')}</span> : editable && 'One address a line. A team’s list works well.'} className="items-start">
+                  <Textarea value={draft.to} disabled={!editable} onChange={(e) => set({ to: e.target.value })} placeholder={'oncall@acme.example\nlead@acme.example'} aria-label="To" aria-invalid={wrong.length > 0} className="w-72" />
+                </GroupRow>
+              </Group>
+              <SaveBar changed={changed} ready={!draft.enabled || recipients.length > 0} onUndo={() => change({})} onSave={save} />
+            </>
           )}
-          <Button variant="outline" size="sm" className="h-8 text-[12.5px]" disabled={busy} onClick={() => run(async () => setPreview(await api('/v1/reports/weekly/preview')), 'This is how it reads now')}>
-            Preview
-          </Button>
-          {editable && data.email && (
-            <Button variant="outline" size="sm" className="h-8 text-[12.5px]" disabled={busy || changed || !data.recipients.length} onClick={() => run(() => api('/v1/reports/weekly/send', {}, { method: 'POST' }), `Sent to ${data.recipients.length} ${data.recipients.length === 1 ? 'person' : 'people'}`)}>
-              Send now
-            </Button>
-          )}
-          {changed && <span className="text-[12px] text-muted-foreground">Save before sending</span>}
-        </div>
-      </Panel>
-      {preview && (
-        <Panel title={preview.subject} bodyClassName="p-0">
-          {/* The report's own HTML, sandboxed: no scripts, no access to the console. */}
-          <iframe title="The report" sandbox="" srcDoc={preview.html} className="h-[640px] w-full rounded-b-md bg-white" />
+        </Once>
+        <Panel
+          title="How it reads today"
+          actions={editable && saved?.email && <Button size="sm" variant="outline" disabled={sending || changed || !saved.recipients.length} onClick={send}><Send /> Send it now</Button>}
+        >
+          <Once of={[preview]} rows={6}>
+            <p className="pb-3 text-pretty"><span className="text-muted-foreground">Subject:</span> {preview.data?.subject}</p>
+            {/* The letter itself, white in either theme. Sandboxed: no scripts, no access to the console. */}
+            <div className="rounded-xl bg-panel p-2 sm:p-6">
+              <iframe title="The report" sandbox="" srcDoc={preview.data?.html} className="mx-auto block h-[640px] w-full max-w-[38rem] rounded-lg bg-white" />
+            </div>
+          </Once>
         </Panel>
-      )}
-    </div>
+      </Column>
+    </Section>
   )
 }

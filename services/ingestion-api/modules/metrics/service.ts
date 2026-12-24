@@ -1,10 +1,10 @@
 import { Service } from '../../../shared/di.ts'
 import { TOPICS } from '../../../shared/event.ts'
-import { type ExportMetricsRequest, type MetricRow, toMetricRows } from '../../../shared/metric.ts'
+import { type ExportMetricsRequest, type MetricRow, metricSchema, toMetricRows } from '../../../shared/metric.ts'
 import { meter } from '../../../shared/runtime.ts'
 import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import type { Transport } from '../../lib/gatekeeper.ts'
-import { SignalPublisher } from '../../lib/signals.ts'
+import { partialSuccess, SignalPublisher } from '../../lib/signals.ts'
 
 const pointsTotal = meter.createCounter('oriel.ingest.metric_points', { description: 'Metric data points received' })
 
@@ -21,8 +21,8 @@ export class MetricIngestService {
 
   async ingest(project: string, request: unknown, transport: Transport) {
     const rows = toMetricRows(project, request as ExportMetricsRequest)
-    await this.signals.publish<MetricRow>(project, rows, { topic: TOPICS.metrics, limit: this.config.limits.points, unit: 'points', key: (r) => r.series })
+    const refused = await this.signals.publish<MetricRow>(project, rows, { topic: TOPICS.metrics, limit: this.config.limits.points, unit: 'points', key: (r) => r.series, schema: metricSchema, what: (r) => `metric "${r.metric}"` })
     pointsTotal.add(rows.length, { transport })
-    return {}
+    return partialSuccess('rejectedDataPoints', refused)
   }
 }

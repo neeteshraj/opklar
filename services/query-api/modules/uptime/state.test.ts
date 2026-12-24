@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProbeResult } from '../../lib/probe.ts'
-import { advance, toAnnounce } from './state.ts'
+import { advance, toAnnounce, unseen } from './state.ts'
 
 const NOW = Date.parse('2026-12-21T12:00:00Z')
 const pass: ProbeResult = { ok: true, status: 200, duration_ms: 40, error: '', cert_expires_at: '2027-06-01T00:00:00Z' }
@@ -101,4 +101,16 @@ test('states from before locations carry their count over', () => {
   const r = advance(old, 'server', fail, spec, NOW)
   assert.equal(r.state.status, 'down', 'second failure in a row')
   assert.equal(r.state.locations?.server?.fails, 2)
+})
+
+test('a check nobody looks at any more: noticed once its places had the time to report, and told again when one does', () => {
+  const up = advance(null, 'eu', pass, spec, NOW).state
+  const quiet = (minutes: number, listening = 0) => unseen(up, 60, listening, NOW + minutes * 60_000)
+  assert.deepEqual([quiet(4), quiet(4.1), quiet(4.1, NOW + 60_000), quiet(5.1, NOW + 60_000)], [false, true, false, true], 'three rounds and a minute, from when they could report')
+  assert.equal(unseen({ ...up, status: 'down' }, 60, 0, NOW + 86_400_000), false, 'one that is down has been told')
+  const silent = { ...up, silent: true }
+  assert.equal(unseen(silent, 60, 0, NOW + 86_400_000), false, 'once')
+  const back = advance(silent, 'eu', pass, spec, NOW + 3600_000)
+  assert.deepEqual([back.changes, back.state.silent, back.state.status], [['seen'], false, 'up'])
+  assert.deepEqual(advance(silent, 'eu', fail, { ...spec, failures: 1 }, NOW + 3600_000).changes, ['seen', 'down'])
 })

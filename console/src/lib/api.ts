@@ -219,8 +219,8 @@ export type TracePanelQuery = {
   group_by?: 'service' | 'operation'
   kind?: 'entry' | 'all'
   where?: string[]
-  /** Bucket size in seconds; one bucket as wide as the range gives a figure for the whole of it. */
-  step?: number
+  /** Bucket size in seconds; `whole` gives one figure for the whole range. */
+  step?: number | 'whole'
 }
 export type LogPanelQuery = {
   source: 'logs'
@@ -285,8 +285,6 @@ export type ReplaysPanelQuery = {
   group_by?: 'page' | 'element' | 'kind' | 'service' | 'release'
   step?: number
 }
-/** Whether a query is a share of visits or people, and not a count of clicks. */
-export const isShare = (q: { source?: string; measure?: string }) => q.source === 'replays' && !!q.measure?.startsWith('error_free')
 export type PanelQuery = MetricPanelQuery | TracePanelQuery | LogPanelQuery | ExceptionPanelQuery | VitalsPanelQuery | ProfilesPanelQuery | UptimePanelQuery | ReplaysPanelQuery
 export type PanelView = 'line' | 'bar' | 'stat' | 'pie' | 'toplist' | 'table'
 export type PanelWidth = 3 | 4 | 6 | 8 | 12

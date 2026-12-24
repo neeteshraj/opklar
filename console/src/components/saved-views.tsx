@@ -33,33 +33,33 @@ export function SavedViews({ page, search, apply }: { page: Page; search: Record
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-md text-[12px]">
-          <Bookmark className="size-3.5" /> Views{list.length > 0 && <span className="num text-faint">{list.length}</span>}
+        <Button variant="outline" size="sm">
+          <Bookmark /> Views{list.length > 0 && <span className="num font-normal text-muted-foreground">{list.length}</span>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel className="text-[11px] font-medium text-faint">Saved views, shared with the project</DropdownMenuLabel>
-        {list.length === 0 && <div className="px-2 py-1.5 text-[12px] text-muted-foreground">{canEdit ? 'None yet: set the filters, then save them here.' : 'None yet.'}</div>}
+        <DropdownMenuLabel>Saved views, shared with the project</DropdownMenuLabel>
+        {list.length === 0 && <div className="px-2.5 pb-1.5 text-sm text-muted-foreground">{canEdit ? 'None yet: set the filters, then save them here.' : 'None yet.'}</div>}
         {list.map((v) => (
-          <DropdownMenuItem key={v.id} className="group text-[12.5px]" onSelect={() => apply(v.search)}>
+          <DropdownMenuItem key={v.id} className="group" onSelect={() => apply(v.search)}>
             <span className="flex-1 truncate">{v.name}</span>
             {canEdit && <button
               type="button"
               aria-label={`Delete ${v.name}`}
-              className="invisible rounded-[3px] p-0.5 text-faint group-hover:visible hover:text-error"
+              className="invisible -my-1 grid size-7 place-items-center rounded-md text-muted-foreground group-hover:visible group-focus:visible hover:text-error"
               onClick={(e) => {
                 e.stopPropagation()
                 api(`/v1/views/${v.id}`, {}, { method: 'DELETE' }).then(refresh, (err: Error) => toast.error(err.message))
               }}
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 />
             </button>}
           </DropdownMenuItem>
         ))}
         {canEdit && <DropdownMenuSeparator />}
-        {canEdit && <form onSubmit={save} className="flex gap-1.5 p-1.5" onKeyDown={(e) => e.stopPropagation()}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this view" maxLength={100} aria-label="View name" className="h-7 text-[12.5px]" />
-          <Button type="submit" size="sm" className="h-7 rounded-md text-[12px]" disabled={!name.trim()}>
+        {canEdit && <form onSubmit={save} className="flex gap-2 px-1 pb-1" onKeyDown={(e) => e.stopPropagation()}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this view" maxLength={100} aria-label="View name" className="h-8 text-sm" />
+          <Button type="submit" size="sm" disabled={!name.trim()}>
             Save
           </Button>
         </form>}

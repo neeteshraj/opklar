@@ -1,5 +1,6 @@
 import { BaseService } from '../../lib/core.ts'
-import { fail } from '../../lib/http.ts'
+import { fail, type Step } from '../../lib/http.ts'
+import { stepsOf } from '../../lib/series.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { runCheck } from '../../lib/api-check.ts'
@@ -21,7 +22,7 @@ import { escalations, matchingRoutes, type Route, type ScheduleSpec, targets } f
 import { UptimeRepository } from './repository.ts'
 import { exportChecks, type ImportPlan, planImport } from './transfer.ts'
 import type { Check, CheckSpec, CheckState, ProbeLocation } from './schema.ts'
-import { advance, type Change, SERVER, toAnnounce } from './state.ts'
+import { advance, type Change, SERVER, toAnnounce, unseen } from './state.ts'
 import { StatusRepository } from '../status/repository.ts'
 import { inMaintenance } from '../status/notices.ts'
 
@@ -36,23 +37,23 @@ export type ReportedResult = { check_id: string; at: string; ok: boolean; status
 
 const isHeartbeat = (c: Pick<Check, 'url'>) => c.url.startsWith('heartbeat:')
 
-/** A check as the notifier and on-call routes see an alert rule; a certificate warning is its own incident. */
-function asRule(check: Check, cert: boolean, days: number | null = null) {
+/** A check as the notifier and on-call routes see an alert rule. Its certificate, and that nobody checks it any more, are incidents of their own. */
+function asRule(check: Check, about: 'cert' | 'silent' | null = null, days: number | null = null) {
   return {
-    id: cert ? `${check.id}-cert` : check.id,
+    id: about ? `${check.id}-${about}` : check.id,
     project: check.project,
-    name: cert ? `${check.name}: TLS certificate` : check.name,
-    severity: cert ? 'warning' : check.severity,
+    name: about === 'cert' ? `${check.name}: TLS certificate` : check.name,
+    severity: about ? 'warning' : check.severity,
     channels: check.channels,
     // A route's services match a check's tags: it has no service of its own.
     query: { service: check.tags ?? [] },
     path: `/uptime/${check.id}`,
-    words: cert ? { firing: `expires in ${days} days`, resolved: 'renewed' } : { firing: 'is down', resolved: 'is back up' },
+    words: about === 'cert' ? { firing: `expires in ${days} days`, resolved: 'renewed' } : about ? { firing: 'is no longer checked', resolved: 'is checked again' } : { firing: 'is down', resolved: 'is back up' },
   } as unknown as Rule & { severity: 'critical' | 'warning' | 'info' }
 }
 
 /** The on-call routes a check's notification takes: by its severity, and by its tags against routes' services. */
-export function uptimeRoutes(routes: Route[], check: Check, rule = asRule(check, false)) {
+export function uptimeRoutes(routes: Route[], check: Check, rule = asRule(check)) {
   return matchingRoutes(routes, rule, { breaches: [] })
 }
 
@@ -82,6 +83,24 @@ export function agentCanRun(c: Pick<Check, 'steps' | 'browser'> & { url?: string
   if (c.browser) return v >= 4 && /\+browser\b/.test(version)
   return !c.steps?.length || v >= 3 || (v >= 2 && !secretNames(JSON.stringify(c.steps)).length)
 }
+/** Latin letters that Unicode does not take apart into a plain letter and an accent. */
+const PLAIN: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i' }
+
+/** A location's id, from its name: São Paulo is sao-paulo. */
+export function locationId(name: string) {
+  const full = name.normalize('NFKD').toLowerCase()
+  const plain = full.replace(/\p{M}/gu, '').replace(/[ßæœøłđðþı]/g, (c) => PLAIN[c]!)
+  const id = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+  // Letters of another script are not in the id, so a hash of the name stands for them: 東京 and 大阪 are two places.
+  return id && !/[^\P{L}a-z]/u.test(plain) ? id : `${id || 'location'}-${createHash('sha256').update(full).digest('hex').slice(0, 8)}`
+}
+
+/** What a message calls a check beside its name: its address. A job has none but its name. */
+const addressOf = (c: Check) => (isHeartbeat(c) ? c.name : c.url)
+/** A time as messages say it: "2026-12-24 05:50 UTC". */
+const utc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
+const or = new Intl.ListFormat('en-GB', { type: 'disjunction' })
+
 /** Milliseconds to a tenth, or null where there were none (Float32 averages carry noise past that). */
 const ms = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10)
 
@@ -92,6 +111,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
   private readonly secrets: SecretService
   private readonly browserUrl: string | undefined
   private readonly alerts: AlertRepository
+  /** Since when agents can report here: silence before that was this server's. */
+  private readonly listening = Date.now()
 
   constructor(repo: UptimeRepository, notifier: Notifier, status: StatusRepository, secrets: SecretService, browserUrl: string | null, alerts: AlertRepository) {
     super(repo)
@@ -125,7 +146,9 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   async runDue(now: number) {
     // This server probes the checks that list it; agents elsewhere probe theirs and report.
-    const all = (await this.repo.all()).filter((c) => c.enabled && (c.locations ?? [SERVER]).includes(SERVER))
+    const enabled = (await this.repo.all()).filter((c) => c.enabled)
+    const all = enabled.filter((c) => (c.locations ?? [SERVER]).includes(SERVER))
+    await this.unseen(enabled.filter((c) => !all.includes(c)), now)
     await this.missedBeats(all.filter(isHeartbeat), now)
     const checks = all.filter((c) => !isHeartbeat(c))
     const last = await this.repo.lastRuns(checks)
@@ -134,6 +157,18 @@ export class UptimeService extends BaseService<UptimeRepository> {
     if (!due.length) return
     await this.repo.markRun(due, now)
     for (let i = 0; i < due.length; i += PARALLEL) await this.runAll(due.slice(i, i + PARALLEL))
+  }
+
+  /** Checks that only agents run, once none of those has reported for a while: told once, and not in planned maintenance. */
+  private async unseen(checks: Check[], now: number) {
+    const states = await this.repo.states(checks)
+    for (const [i, check] of checks.entries()) {
+      if (!unseen(states[i]!, check.interval_seconds, this.listening, now)) continue
+      if (inMaintenance(await this.status.notices(check.project).catch(() => []), check.id, now)) continue
+      const state = { ...states[i]!, silent: true }
+      await this.repo.setState(check, state)
+      await this.announce(check, 'silent', state, null)
+    }
   }
 
   /**
@@ -218,7 +253,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
             const escalate = escalations(uptimeRoutes(routes, check), schedules, { state: 'firing', since: state.since, acked_at: state.acked_at, escalated: state.escalated } as never, at)
             if (escalate.length) {
               state.escalated = true
-              await this.notifier.send(asRule(check, false), { state: 'firing', value: null, breaches: [], message: `${check.url} has been down since ${state.since.slice(0, 16).replace('T', ' ')} UTC: ${state.last_error}`, since: state.since, evaluated_at: new Date().toISOString() }, false, escalate, 'Escalated')
+              await this.notifier.send(asRule(check), { state: 'firing', value: null, breaches: [], message: `${addressOf(check)} has been down since ${utc(state.since)}: ${state.last_error}`, since: state.since, evaluated_at: new Date().toISOString() }, false, escalate, 'Escalated')
             }
           }
         }
@@ -290,27 +325,36 @@ export class UptimeService extends BaseService<UptimeRepository> {
   async addLocation(project: string, name: string) {
     const existing = await this.repo.locations(project)
     if (existing.length >= 20) throw fail(400, 'at most 20 probe locations per project')
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'location'
-    if (id === SERVER || existing.some((l) => l.id === id)) throw fail(409, `a location called ${id} already exists`)
+    const id = locationId(name)
+    // By name as well: ids given before accents were read (s-o-paulo) stay as they are.
+    if (id === SERVER || existing.some((l) => l.id === id || l.name === name)) throw fail(409, `a location called ${id} already exists`)
     const token = `oriel_probe_${randomBytes(24).toString('base64url')}`
     const loc: ProbeLocation = { id, name, created_at: new Date().toISOString() }
     await this.repo.saveLocation(project, loc, createHash('sha256').update(token).digest('hex'))
     return { ...loc, token }
   }
 
+  /** Takes a place off the checks that use it, too. One that is checked from nowhere else has to get another place first. */
   async removeLocation(project: string, id: string) {
     if (!(await this.repo.locations(project)).some((l) => l.id === id)) throw fail(404, 'no such probe location')
+    const used = (await this.repo.list(project)).filter((c) => c.locations?.includes(id))
+    const only = used.filter((c) => c.locations.length === 1).map((c) => c.name)
+    if (only.length) throw fail(409, `${only.length === 1 ? `${only[0]} is` : `${only.length} checks are`} checked from there only. Choose another place for ${only.length === 1 ? 'it' : `${only.slice(0, 5).join(', ')}${only.length > 5 ? ' and the others' : ''}`} first`)
+    for (const { id: check, project: _, ...spec } of used) await this.repo.save(project, check, { ...spec, locations: spec.locations.filter((l) => l !== id) })
     await this.repo.removeLocation(project, id)
   }
 
   private async announce(check: Check, change: Change, state: CheckState, certExpires: string | null) {
     if (!change) return
-    const cert = change === 'cert' || change === 'cert_ok'
+    const about = change === 'cert' || change === 'cert_ok' ? 'cert' : change === 'silent' || change === 'seen' ? 'silent' : null
+    const places = change === 'silent' ? (await this.repo.locations(check.project)).filter((l) => check.locations.includes(l.id)).map((l) => l.name) : []
     const days = certExpires ? Math.max(0, Math.floor((Date.parse(certExpires) - Date.now()) / 86_400_000)) : null
-    const rule = asRule(check, cert, days)
+    const rule = asRule(check, about, days)
     const message =
-      change === 'down' ? `${check.url} failed ${check.failures} ${check.failures === 1 ? 'check' : 'checks in a row'}: ${state.last_error}` :
-      change === 'up' ? `${check.url} answers again.` :
+      change === 'down' ? (isHeartbeat(check) ? `${check.name}: ${state.last_error}` : `${check.url} failed ${check.failures} ${check.failures === 1 ? 'check' : 'checks in a row'}: ${state.last_error}`) :
+      change === 'up' ? (isHeartbeat(check) ? `${check.name} has called again.` : `${check.url} answers again.`) :
+      change === 'silent' ? `No result from ${or.format(places) || 'anywhere'} since ${utc(state.last_at ?? state.since)}. ${places.length > 1 ? 'Do their probe agents' : 'Does its probe agent'} still run?` :
+      change === 'seen' ? `${check.url} is checked again.` :
       change === 'cert' ? `The TLS certificate of ${new URL(check.url).host} expires on ${certExpires?.slice(0, 10)}.` :
       `The TLS certificate of ${new URL(check.url).host} now expires on ${certExpires?.slice(0, 10)}.`
     // An outage is an incident, whoever is told: its start and end go in the history.
@@ -319,8 +363,8 @@ export class UptimeService extends BaseService<UptimeRepository> {
     const { routes, schedules } = await this.oncall(check.project)
     const channels = targets(rule, uptimeRoutes(routes, check, rule), schedules)
     if (!channels.length) return
-    const firing = change === 'down' || change === 'cert'
-    await this.notifier.send(rule, { state: firing ? 'firing' : 'ok', value: null, breaches: [], message, since: state.since, evaluated_at: new Date().toISOString() }, false, channels)
+    const firing = change === 'down' || change === 'cert' || change === 'silent'
+    await this.notifier.send(rule, { state: firing ? 'firing' : 'ok', value: null, breaches: [], message, since: (change === 'silent' && state.last_at) || state.since, evaluated_at: new Date().toISOString() }, false, channels)
   }
 
   /** A project's on-call routes and schedules. ponytail: read on each outage change, not cached; cache if it shows. */
@@ -460,17 +504,18 @@ export class UptimeService extends BaseService<UptimeRepository> {
 
   /**
    * Uptime results as a series, for dashboard panels and alert rules: the same shape every source answers in.
-   * Checks chosen by id, or by a tag, or every check; labelled by the check's name when grouped by check.
+   * Checks chosen by id, or by a tag, or every check; labelled by name when grouped by check or by place.
    */
-  async series(project: string, q: UptimeQuery, w: { from: number; to: number }, step?: number) {
-    const s = step ?? [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400].find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
+  async series(project: string, q: UptimeQuery, w: { from: number; to: number }, step?: Step) {
+    const { step: s, origin } = stepsOf(w, step)
     const checks = await this.repo.list(project)
     const chosen = q.check?.length || q.tag ? checks.filter((c) => (!q.check?.length || q.check.includes(c.id)) && (!q.tag || (c.tags ?? []).includes(q.tag))) : null
-    const rows = chosen && !chosen.length ? [] : await this.repo.series(project, chosen?.map((c) => c.id) ?? null, q, w, s)
-    const names = new Map(checks.map((c) => [c.id, c.name]))
+    const rows = chosen && !chosen.length ? [] : await this.repo.series(project, chosen?.map((c) => c.id) ?? null, q, w, s, origin)
+    const places = q.group_by === 'location' ? [{ id: SERVER, name: 'This server' }, ...(await this.repo.locations(project))] : checks
+    const names = new Map(places.map((c) => [c.id, c.name]))
     const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
     for (const r of rows) {
-      const name = q.group_by === 'check' ? (names.get(r.label) ?? 'a deleted check') : r.label
+      const name = names.get(r.label) ?? (q.group_by === 'check' ? 'a deleted check' : r.label)
       const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: name } : {}, points: [], total: 0 }
       one.points.push([Number(r.bucket), r.v == null || !Number.isFinite(Number(r.v)) ? null : Math.round(Number(r.v) * 1000) / 1000])
       one.total += Number(r.n)
@@ -479,7 +524,7 @@ export class UptimeService extends BaseService<UptimeRepository> {
     const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'uptime',
-      unit: q.measure === 'failed_share' || q.measure === 'cls' ? '1' : 'ms',
+      unit: q.measure === 'failed_share' ? '1' : q.measure === 'cls' ? '' : 'ms',
       agg: q.measure === 'failed_share' ? 'share' : q.stat,
       interval_seconds: s,
       truncated: sorted.length > 20,

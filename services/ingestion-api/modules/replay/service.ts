@@ -1,6 +1,6 @@
 import { Service } from '../../../shared/di.ts'
 import { TOPICS } from '../../../shared/event.ts'
-import { type ReplayRow, toReplayRow } from '../../../shared/replay.ts'
+import { type ReplayRow, replaySchema, toReplayRow } from '../../../shared/replay.ts'
 import { meter } from '../../../shared/runtime.ts'
 import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import { IngestError } from '../../lib/errors.ts'
@@ -27,7 +27,8 @@ export class ReplayIngestService {
     } catch (err) {
       throw new IngestError(400, (err as Error).message)
     }
-    await this.signals.publish<ReplayRow>(project, [row], { topic: TOPICS.replay, limit: this.config.limits.replay, unit: 'replay chunks', key: (r) => r.session_id })
+    const [refused] = await this.signals.publish<ReplayRow>(project, [row], { topic: TOPICS.replay, limit: this.config.limits.replay, unit: 'replay chunks', key: (r) => r.session_id, schema: replaySchema, what: () => 'replay chunk' })
+    if (refused) throw new IngestError(400, refused)
     chunksTotal.add(1)
     return { accepted: 1 }
   }

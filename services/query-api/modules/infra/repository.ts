@@ -1,6 +1,6 @@
 // Kubernetes, from the metrics the OpenTelemetry Collector sends: kubeletstats (node, pod and container usage)
 // and k8s_cluster (pod phases, restarts, deployments, node conditions and allocatable resources).
-import { between, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { added, BEFORE_SECONDS, between, type Db, SINCE, windowParams } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
@@ -24,6 +24,9 @@ const EVENT_NAMESPACE = `coalesce(nullIf(attributes['k8s.namespace.name'], ''), 
 
 const RESOURCE = `resource['k8s.cluster.name'] AS cluster, resource['k8s.node.name'] AS node, resource['k8s.namespace.name'] AS namespace,
   resource['k8s.pod.name'] AS pod, resource['k8s.deployment.name'] AS deployment, resource['k8s.container.name'] AS container`
+
+const IO = `project_id = {project:String} AND metric IN ('system.network.io', 'system.disk.io') AND ${between('timestamp')}`
+const PER_SECOND = `sum(added) / sum(dateDiff('millisecond', since, timestamp) / 1000)`
 
 @Repository(DB)
 export class InfraRepository extends BaseRepository {
@@ -107,16 +110,16 @@ export class InfraRepository extends BaseRepository {
 
   /** Bytes a second over the last five minutes of the window, from the cumulative network and disk counters. */
   hostRates(project: string, w: Window) {
+    const recent = w.to / 1000 - 300
     return this.rows<{ host: string; metric: string; direction: string; rate: number }>(
       `SELECT host, metric, direction, sum(rate) AS rate FROM (
-         SELECT resource['host.name'] AS host, metric, attributes['direction'] AS direction, series,
-                (argMax(value, timestamp) - argMin(value, timestamp)) / greatest(1, dateDiff('millisecond', min(timestamp), max(timestamp)) / 1000) AS rate
-         FROM metric_points
-         WHERE project_id = {project:String} AND metric IN ('system.network.io', 'system.disk.io') AND resource['host.name'] != ''
-           AND timestamp >= toDateTime64({to:Float64} - 300, 9, 'UTC') AND timestamp < toDateTime64({to:Float64}, 9, 'UTC')
-         GROUP BY host, metric, direction, series HAVING rate >= 0)
+         SELECT host, metric, direction, series, ${PER_SECOND} AS rate
+         FROM (SELECT resource['host.name'] AS host, metric, attributes['direction'] AS direction, series, timestamp, ${added()} AS added, ${SINCE} AS since
+               FROM metric_points WHERE ${IO} AND resource['host.name'] != '')
+         WHERE since < timestamp AND timestamp >= toDateTime64({recent:Float64}, 9, 'UTC')
+         GROUP BY host, metric, direction, series)
        GROUP BY host, metric, direction`,
-      { project, ...windowParams(w) },
+      { project, recent, from: recent - BEFORE_SECONDS, to: w.to / 1000 },
     )
   }
 
@@ -135,17 +138,17 @@ export class InfraRepository extends BaseRepository {
     )
   }
 
-  /** Network and disk bytes a second over time for one host. */
+  /** Network and disk bytes a second over time for one host, at each time its counters were read. */
   hostIo(project: string, w: Window, step: number, host: string) {
     return this.rows<{ metric: string; direction: string; bucket: number; rate: number }>(
       `SELECT metric, direction, bucket, sum(rate) AS rate FROM (
-         SELECT metric, attributes['direction'] AS direction, series, toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket,
-                (max(value) - min(value)) / greatest(1, dateDiff('millisecond', min(timestamp), max(timestamp)) / 1000) AS rate
-         FROM metric_points
-         WHERE project_id = {project:String} AND metric IN ('system.network.io', 'system.disk.io') AND resource['host.name'] = {host:String} AND ${between('timestamp')}
+         SELECT metric, direction, series, toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket, ${PER_SECOND} AS rate
+         FROM (SELECT metric, attributes['direction'] AS direction, series, timestamp, ${added()} AS added, ${SINCE} AS since
+               FROM metric_points WHERE ${IO} AND resource['host.name'] = {host:String})
+         WHERE since < timestamp AND bucket >= {cut:UInt64}
          GROUP BY metric, direction, series, bucket)
        GROUP BY metric, direction, bucket ORDER BY bucket`,
-      { project, step, host, ...windowParams(w) },
+      { project, step, host, cut: Math.floor(w.from / 1000 / step) * step, from: w.from / 1000 - BEFORE_SECONDS, to: w.to / 1000 },
     )
   }
 
@@ -158,7 +161,8 @@ export class InfraRepository extends BaseRepository {
     if (of.kind) where.push(`${EVENT_KIND} = {kind:String}`)
     if (of.name) where.push(`${EVENT_OBJECT} = {name:String}`)
     if (of.namespace) where.push(`${EVENT_NAMESPACE} = {namespace:String}`)
-    if (of.warnings) where.push(`level IN ('warn', 'error', 'fatal')`)
+    // The column by its table: beside `any(level) AS level` the bare name would mean the aggregate.
+    if (of.warnings) where.push(`logs.level IN ('warn', 'error', 'fatal')`)
     const params = { project, kind: of.kind ?? '', name: of.name ?? '', namespace: of.namespace ?? '', ...windowParams(w) }
     return Promise.all([
       this.rows<{ time: string; level: string; reason: string; kind: string; object: string; namespace: string; node: string; message: string; count: number; cluster: string; uid: string }>(
@@ -169,7 +173,7 @@ export class InfraRepository extends BaseRepository {
         params,
       ),
       this.rows<{ reason: string; level: string; n: number; objects: number }>(
-        `SELECT attributes['k8s.event.reason'] AS reason, any(level) AS level, count() AS n, uniqExact(${EVENT_OBJECT}) AS objects
+        `SELECT attributes['k8s.event.reason'] AS reason, any(level) AS level, uniqExact(if(attributes['k8s.event.uid'] != '', attributes['k8s.event.uid'], toString(timestamp))) AS n, uniqExact(${EVENT_OBJECT}) AS objects
          FROM logs WHERE ${where.join(' AND ')} GROUP BY reason ORDER BY n DESC LIMIT 50`,
         params,
       ),

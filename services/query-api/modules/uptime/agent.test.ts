@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentCanRun } from './service.ts'
+import { agentCanRun, locationId } from './service.ts'
+
+test('a location id: letters without accents, and never the same for two places', () => {
+  const named = { 'São Paulo': 'sao-paulo', Zürich: 'zurich', Tromsø: 'tromso', Łódź: 'lodz', 'Straße 7': 'strasse-7', İstanbul: 'istanbul', Diyarbakır: 'diyarbakir', 'eu-west-1 (AWS)': 'eu-west-1-aws', '10.0.0.5': '10-0-0-5' }
+  for (const [name, id] of Object.entries(named)) assert.equal(locationId(name), id)
+  assert.equal(locationId('Sa\u0303o Paulo'), 'sao-paulo', 'typed with a separate accent, as macOS writes file names')
+  // Another script: the id says what it can, and a hash of the name makes up for the letters it cannot.
+  const others = ['東京', '大阪', 'Москва', '東京 2', '大阪 2', '東京 DC2', '🚀', '!'].map(locationId)
+  assert.equal(new Set(others).size, others.length)
+  for (const id of others) assert.match(id, /^[a-z0-9]+-[0-9a-f]{8}$/)
+  assert.match(locationId('東京 DC2'), /^dc2-/)
+  assert.equal(locationId('東京'), locationId('東京'), 'the same name gives the same id')
+})
 
 const step = (body = '') => ({ name: 's', method: 'GET', url: 'https://x', headers: {}, body, assertions: [], extract: [] })
 const browser = { wait_for: '', text_contains: '', max_load_ms: 0 }

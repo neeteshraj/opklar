@@ -35,7 +35,7 @@ export class MetricService extends BaseService<MetricRepository> {
     const step = q.step ?? STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
 
     const rows = await this.repo.points(project, metric, kind, agg, q, w, step)
-    const points = kind === 'histogram' ? histogramValues(rows, agg, step) : rows
+    const points = kind === 'histogram' && agg !== 'rate' ? histogramValues(rows, agg) : rows
 
     const series = new Map<string, MetricSeries & { total: number }>()
     for (const p of points) {
@@ -65,10 +65,10 @@ export class MetricService extends BaseService<MetricRepository> {
 /**
  * One value per bucket and group from histogram rows. Counts add up only between identical bucket layouts:
  * where series in one bucket disagree (an SDK upgrade or a changed view), quantiles come from the layout
- * holding the most observations; avg and rate still count them all.
+ * holding the most observations; avg still counts them all.
  * ponytail: picks one layout instead of re-binning; merge layouts if mixed fleets become common.
  */
-function histogramValues(rows: PointRow[], agg: string, step: number): PointRow[] {
+function histogramValues(rows: PointRow[], agg: string): PointRow[] {
   const merged = new Map<string, PointRow & { top: number }>()
   for (const r of rows) {
     const id = `${r.bucket}\u0000${JSON.stringify(r.labels)}`
@@ -84,6 +84,6 @@ function histogramValues(rows: PointRow[], agg: string, step: number): PointRow[
   return [...merged.values()].map((r) => ({
     bucket: r.bucket,
     labels: r.labels,
-    value: agg === 'avg' ? (r.n ? r.s! / r.n : null) : agg === 'rate' ? r.n! / step : histogramQuantile(Number(agg.slice(1)) / 100, r.b!, r.counts!),
+    value: agg === 'avg' ? (r.n ? r.s! / r.n : null) : histogramQuantile(Number(agg.slice(1)) / 100, r.b!, r.counts!),
   }))
 }

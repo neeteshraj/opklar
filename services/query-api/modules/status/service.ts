@@ -93,7 +93,7 @@ export class StatusService extends BaseService<StatusRepository> {
     if (!this.takes(page)) return
     const names = new Map(page.components.map((c) => [c.check_id, c.name]))
     const last = n.updates.at(-1)!
-    const post = { kind: n.kind, title: n.title, status: last.status, message: last.message, starts_at: n.starts_at, ends_at: n.ends_at, components: n.components.map((id) => names.get(id)).filter((x): x is string => !!x) }
+    const post = { kind: n.kind, title: n.title, impact: n.impact, status: last.status, message: last.message, starts_at: n.starts_at, ends_at: n.ends_at, components: n.components.map((id) => names.get(id)).filter((x): x is string => !!x) }
     void (async () => {
       const to = (await this.repo.subscribers(page.id)).filter((s) => s.confirmed)
       let failed = 0
@@ -194,7 +194,7 @@ export class StatusService extends BaseService<StatusRepository> {
         const days: Day[] = daily.filter((d) => d.check_id === c.check_id).map((d) => ({ day: d.day, n: Number(d.n), failed: Number(d.failed) }))
         const n = days.reduce((a, d) => a + d.n, 0)
         const failed = days.reduce((a, d) => a + d.failed, 0)
-        const checkStatus = !check.enabled ? 'unknown' : (states[i]?.status ?? 'unknown')
+        const checkStatus = !check.enabled || states[i]?.silent ? 'unknown' : (states[i]?.status ?? 'unknown')
         return { name: c.name, status: componentStatus(checkStatus, c.check_id, notices, now), uptime: n ? (n - failed) / n : null, days }
       })
       .filter((c) => c !== null)

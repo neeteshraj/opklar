@@ -1,9 +1,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
+import { retention } from '../../lib/retention.ts'
 import { UsageRepository } from './repository.ts'
-
-/** How long each signal is kept, as schema.sql's TTLs set it (days; null: until deleted). */
-const RETENTION = { spans: 15, logs: 15, metric_points: 30, events: null }
 
 @Service(UsageRepository)
 export class UsageService extends BaseService<UsageRepository> {
@@ -14,8 +12,10 @@ export class UsageService extends BaseService<UsageRepository> {
     const all = Array.from({ length: days }, (_, i) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (days - 1 - i))).toISOString().slice(0, 10))
     const at = (rows: { day: string; n: number }[]) => new Map(rows.map((x) => [x.day, Number(x.n)]))
     const [spans, logs, points, events] = [at(r.spans), at(r.logs), at(r.points), at(r.events)]
+    const kept = retention()
     return {
-      retention_days: RETENTION,
+      /** Days; null: until deleted. */
+      retention_days: { spans: kept.traces, logs: kept.logs, metric_points: kept.metrics, events: kept.events },
       days: all.map((day) => ({ day, spans: spans.get(day) ?? 0, logs: logs.get(day) ?? 0, metric_points: points.get(day) ?? 0, events: events.get(day) ?? 0 })),
       services: {
         spans: r.spanServices.map((s) => ({ service: s.service, count: Number(s.n) })),

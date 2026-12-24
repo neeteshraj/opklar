@@ -3,6 +3,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { ApiError, api } from './api'
+import { setDisplay } from './display'
+import { setRelativeTimes } from './format'
 
 export type User = { id: string; email: string; name: string; created_at: string; verified?: boolean; title?: string; avatar?: string; two_factor?: boolean }
 /** What a role can allow beyond reading; the server defines them and checks them on every change. */
@@ -42,12 +44,18 @@ function subscribe(listener: () => void) {
 }
 export const useProjectId = () => useSyncExternalStore(subscribe, getProject)
 
+/** How times read, as the account wants them: set before anything is drawn with it, since plain formatters read it from there. */
+export function readTimes(p: Account['preferences'] = {}) {
+  setDisplay({ timezone: p.timezone, clock: p.clock })
+  setRelativeTimes(p.times !== 'exact')
+}
+
 /** The account, or null when signed out. */
 export function useAccount() {
   return useQuery({
     queryKey: ['account'],
     // After any confirmation link is used, so the account read reflects it.
-    queryFn: () => confirming.then(() => api<Account>('/v1/auth/me')).catch((err) => (err instanceof ApiError && err.status === 401 ? null : Promise.reject(err))),
+    queryFn: () => confirming.then(() => api<Account>('/v1/auth/me')).then((a) => (readTimes(a.preferences), a)).catch((err) => (err instanceof ApiError && err.status === 401 ? null : Promise.reject(err))),
     retry: false,
     staleTime: 5 * 60_000,
   })

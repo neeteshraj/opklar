@@ -53,9 +53,11 @@ async function schema() {
   // The URL usually names the oriel database, which this step creates: connect without it.
   const url = new URL(env('CLICKHOUSE_URL'))
   url.pathname = '/'
-  const clickhouse = createClient({ url })
+  // Filling a new rollup reads every span still kept, which takes minutes where there are billions.
+  const clickhouse = createClient({ url, request_timeout: 30 * 60_000 })
   const sql = readFileSync(new URL('schema.sql', import.meta.url), 'utf8').replace(/^\s*--.*$/gm, '')
   for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) {
+    if (statement.startsWith('INSERT')) console.log(JSON.stringify({ level: 30, service: 'setup', msg: 'a new rollup is filled from what is kept, once: with hundreds of millions of spans that takes minutes' }))
     await clickhouse.command({ query: statement })
   }
   // A rollup added after spans were stored starts empty: fill it once from the spans still kept.

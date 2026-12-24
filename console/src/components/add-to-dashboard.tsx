@@ -31,26 +31,22 @@ export function AddToDashboard({ panel }: { panel: Omit<DashboardPanel, 'id'> })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-6 gap-1.5 rounded-md px-2 text-[11.5px] font-normal">
-          <LayoutDashboard className="size-3.5" /> Add to dashboard
-        </Button>
+        <Button variant="outline" size="sm"><LayoutDashboard /> Add to dashboard</Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-80 w-60 overflow-y-auto">
+      <DropdownMenuContent align="end" className="max-h-80 w-64">
         {!!list.data?.dashboards.length && (
           <>
-            <DropdownMenuLabel className="text-[11px] text-faint uppercase">Dashboards</DropdownMenuLabel>
+            <DropdownMenuLabel>As a panel on</DropdownMenuLabel>
             {list.data.dashboards.map((d) => (
-              <DropdownMenuItem key={d.id} className="text-[12.5px]" onSelect={() => run(addTo(d.id))}>
+              <DropdownMenuItem key={d.id} onSelect={() => run(addTo(d.id))}>
                 <span className="flex-1 truncate">{d.title}</span>
-                <span className="num text-[11px] text-faint">{d.panels}</span>
+                <span className="num text-xs text-muted-foreground">{d.panels} {d.panels === 1 ? 'panel' : 'panels'}</span>
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem className="text-[12.5px]" onSelect={() => run(create())}>
-          <Plus className="size-3.5" /> New dashboard
-        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => run(create())}><Plus /> New dashboard</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

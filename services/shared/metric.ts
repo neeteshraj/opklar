@@ -7,7 +7,7 @@ const nano = z.string().regex(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9}$/)
 /** One metric data point as stored. Gauges and sums use `value`; histograms and summaries the rest. */
 export const metricSchema = z.object({
   project_id: z.string().min(1).max(128),
-  metric: z.string().min(1).max(256),
+  metric: z.string().min(1, 'must not be empty').max(256),
   type: z.enum(['gauge', 'sum', 'histogram', 'summary']),
   temporality: z.enum(['cumulative', 'delta', 'unspecified']),
   is_monotonic: z.boolean(),
@@ -32,24 +32,22 @@ export const metricSchema = z.object({
 export type MetricRow = z.infer<typeof metricSchema>
 
 type Num = string | number | undefined
-type NumberPoint = { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num; asDouble?: number; asInt?: Num }
-type HistogramPoint = {
-  attributes?: KeyValue[]
-  startTimeUnixNano?: Num
-  timeUnixNano?: Num
+type Point = { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num; flags?: number }
+type NumberPoint = Point & { asDouble?: Num | null; asInt?: Num | null }
+type HistogramPoint = Point & {
   count?: Num
-  sum?: number
-  min?: number
-  max?: number
+  sum?: Num
+  min?: Num
+  max?: Num
   bucketCounts?: Num[]
-  explicitBounds?: number[]
+  explicitBounds?: Num[]
 }
 type ExpHistogramPoint = Omit<HistogramPoint, 'bucketCounts' | 'explicitBounds'> & {
   scale?: number
   zeroCount?: Num
   positive?: { offset?: number; bucketCounts?: Num[] }
 }
-type SummaryPoint = { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num; count?: Num; sum?: number; quantileValues?: { quantile?: number; value?: number }[] }
+type SummaryPoint = Point & { count?: Num; sum?: Num; quantileValues?: { quantile?: Num; value?: Num }[] }
 type Temporality = number | string | undefined
 type OtlpMetric = {
   name?: string
@@ -65,7 +63,11 @@ export type ExportMetricsRequest = {
   resourceMetrics?: { resource?: { attributes?: KeyValue[] }; scopeMetrics?: { metrics?: OtlpMetric[] }[] }[]
 }
 
+// OTLP/JSON may send any number as text, and has no other way to send NaN or Infinity.
 const n = (v: Num) => (v === undefined || v === '' ? 0 : Number(v))
+const orNull = (v: Num) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null)
+/** Points with a value. A sender that lost sight of a series says so with a flag on an empty point, which is not a 0. */
+const valued = <P extends Point>(points: P[] | undefined) => (points ?? []).filter((p) => !((p.flags ?? 0) & 1))
 const temporalityOf = (t: Temporality): MetricRow['temporality'] => {
   if (t === 1 || (typeof t === 'string' && t.endsWith('DELTA'))) return 'delta'
   if (t === 2 || (typeof t === 'string' && t.endsWith('CUMULATIVE'))) return 'cumulative'
@@ -105,10 +107,9 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
     const service = resource['service.name'] || 'unknown_service'
     for (const sm of rm.scopeMetrics ?? []) {
       for (const m of sm.metrics ?? []) {
-        if (!m.name) continue
         const base = {
           project_id: projectId,
-          metric: m.name.slice(0, 256),
+          metric: (m.name ?? '').slice(0, 256),
           unit: (m.unit ?? '').slice(0, 64),
           description: (m.description ?? '').slice(0, 1024),
           service: service.slice(0, 256),
@@ -123,7 +124,7 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
           quantiles: [] as number[],
           quantile_values: [] as number[],
         }
-        const point = (p: { attributes?: KeyValue[]; startTimeUnixNano?: Num; timeUnixNano?: Num }) => {
+        const point = (p: Point) => {
           const attributes = flatten(p.attributes)
           const time = nanosOf(p.timeUnixNano) || BigInt(Date.now()) * 1_000_000n
           return {
@@ -135,18 +136,19 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
         }
         if (m.gauge || m.sum) {
           const data = (m.gauge ?? m.sum)!
-          for (const p of data.dataPoints ?? []) {
+          for (const p of valued(data.dataPoints)) {
             rows.push({
               ...base,
               ...point(p),
               type: m.gauge ? 'gauge' : 'sum',
               temporality: m.sum ? temporalityOf(m.sum.aggregationTemporality) : 'unspecified',
               is_monotonic: !!m.sum?.isMonotonic,
-              value: p.asDouble ?? n(p.asInt),
+              // JSON has no NaN: older JavaScript SDKs write null for it, and that is no 0. The schema refuses it.
+              value: n(p.asDouble ?? p.asInt ?? NaN),
             })
           }
         } else if (m.histogram) {
-          for (const p of m.histogram.dataPoints ?? []) {
+          for (const p of valued(m.histogram.dataPoints)) {
             rows.push({
               ...base,
               ...point(p),
@@ -154,15 +156,15 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
               temporality: temporalityOf(m.histogram.aggregationTemporality),
               is_monotonic: true,
               count: n(p.count),
-              sum: p.sum ?? 0,
-              min: p.min ?? null,
-              max: p.max ?? null,
-              bounds: p.explicitBounds ?? [],
+              sum: n(p.sum),
+              min: orNull(p.min),
+              max: orNull(p.max),
+              bounds: (p.explicitBounds ?? []).map(n),
               bucket_counts: (p.bucketCounts ?? []).map(n),
             })
           }
         } else if (m.exponentialHistogram) {
-          for (const p of m.exponentialHistogram.dataPoints ?? []) {
+          for (const p of valued(m.exponentialHistogram.dataPoints)) {
             const converted = expToExplicit(p.scale ?? 0, p.positive?.offset ?? 0, (p.positive?.bucketCounts ?? []).map(n), n(p.zeroCount))
             rows.push({
               ...base,
@@ -171,15 +173,16 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
               temporality: temporalityOf(m.exponentialHistogram.aggregationTemporality),
               is_monotonic: true,
               count: n(p.count),
-              sum: p.sum ?? 0,
-              min: p.min ?? null,
-              max: p.max ?? null,
+              sum: n(p.sum),
+              min: orNull(p.min),
+              max: orNull(p.max),
               ...converted,
             })
           }
         } else if (m.summary) {
-          for (const p of m.summary.dataPoints ?? []) {
-            const qv = p.quantileValues ?? []
+          for (const p of valued(m.summary.dataPoints)) {
+            // A quantile of nothing is NaN: left out, while the count and the sum still stand.
+            const qv = (p.quantileValues ?? []).filter((q) => Number.isFinite(n(q.value)))
             rows.push({
               ...base,
               ...point(p),
@@ -187,9 +190,9 @@ export function toMetricRows(projectId: string, request: ExportMetricsRequest): 
               temporality: 'cumulative',
               is_monotonic: true,
               count: n(p.count),
-              sum: p.sum ?? 0,
-              quantiles: qv.map((q) => q.quantile ?? 0),
-              quantile_values: qv.map((q) => q.value ?? 0),
+              sum: n(p.sum),
+              quantiles: qv.map((q) => n(q.quantile)),
+              quantile_values: qv.map((q) => n(q.value)),
             })
           }
         }
@@ -226,6 +229,7 @@ export const significant = (v: number) => (Number.isInteger(v) ? String(v) : Str
 export function withUnit(v: number, unit: string) {
   if (unit === 's') return Math.abs(v) < 1 ? `${significant(v * 1000)}ms` : `${significant(v)}s`
   if (unit === 'ms') return `${significant(v)}ms`
+  if (unit.endsWith('/s')) return `${significant(v)}/s`
   // Near the whole it is the last digits that tell: 99.85% is not 99.9%.
   if (unit === '1') return `${Number((v * 100).toPrecision(v > 0.9 && v < 1 ? 4 : 3))}%`
   if (unit === 'By') {

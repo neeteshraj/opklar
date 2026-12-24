@@ -1,14 +1,15 @@
 // Cmd+K: jump to any page, service, dashboard, alert or trace from anywhere.
 import { useNavigate } from '@tanstack/react-router'
-import { BellRing, LayoutDashboard, type LucideIcon, Moon, Search, Settings, Sun, Waypoints } from '@/components/icons'
+import { BellRing, LayoutDashboard, type Icon, Moon, Server, Settings, SlidersHorizontal, Sun, Waypoints } from '@/components/icons'
 import { useEffect, useState } from 'react'
-import { ServiceName } from '@/components/kit'
+import { Lamp } from '@/components/kit'
+import { SETTINGS } from '@/components/sidebar'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'
 import { type AlertRule, type DashboardSummary, useApi } from '@/lib/api'
 import { setTheme, useTheme } from '@/lib/theme'
 import { iso } from '@/lib/time'
 
-type Page = { to: string; label: string; icon: LucideIcon }
+type Page = { to: string; label: string; icon: Icon }
 
 export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate()
@@ -30,10 +31,10 @@ export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; o
   const dashboards = useApi<{ dashboards: DashboardSummary[] }>(open ? '/v1/dashboards' : null, {}, { staleTime: 60_000 })
   const alerts = useApi<{ rules: AlertRule[] }>(open ? '/v1/alerts' : null, {}, { staleTime: 60_000 })
 
-  const go = (to: string, params?: Record<string, string>) => {
+  const go = (to: string, params?: Record<string, string>, search?: Record<string, string>) => {
     onOpenChange(false)
     setQuery('')
-    navigate({ to, params } as never)
+    navigate({ to, params, search } as never)
   }
   const traceId = query.trim().toLowerCase()
   const isTrace = /^[0-9a-f]{32}$/.test(traceId)
@@ -41,13 +42,13 @@ export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; o
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange} title="Go to" description="Search pages, services, dashboards and alerts, or paste a trace id">
-      <CommandInput value={query} onValueChange={setQuery} placeholder="Search pages, services, dashboards, alerts, or paste a trace id…" />
+      <CommandInput value={query} onValueChange={setQuery} placeholder="Search, or paste a trace id" />
       <CommandList className="max-h-[420px]">
-        <CommandEmpty>Nothing matches.</CommandEmpty>
+        <CommandEmpty>Nothing by that name.</CommandEmpty>
         {isTrace && (
           <CommandGroup heading="Trace">
             <CommandItem value={traceId} onSelect={() => go('/traces/$traceId', { traceId })}>
-              <Waypoints /> Open trace <span className="num text-muted-foreground">{traceId}</span>
+              <Waypoints /> Open trace <span className="truncate font-mono text-sm text-muted-foreground">{traceId}</span>
             </CommandItem>
           </CommandGroup>
         )}
@@ -57,15 +58,24 @@ export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; o
               <p.icon /> {p.label}
             </CommandItem>
           ))}
-          <CommandItem value="page settings api keys connect" onSelect={() => go('/settings')}>
-            <Settings /> Settings <span className="text-faint">API keys, connecting, projects</span>
+          <CommandItem value="page settings" onSelect={() => go('/settings')}>
+            <Settings /> Settings
+          </CommandItem>
+          {/* The settings by name, once something is typed. */}
+          {query && SETTINGS.flatMap((g) => g.items).filter((i) => i.id !== 'overview').map((i) => (
+            <CommandItem key={i.id} value={`settings ${i.label}`} onSelect={() => go('/settings', undefined, { section: i.id })}>
+              <i.icon /> {i.label} <span className="text-muted-foreground">in Settings</span>
+            </CommandItem>
+          ))}
+          <CommandItem value="page preferences theme accent time zone density" onSelect={() => go('/preferences')}>
+            <SlidersHorizontal /> Your preferences
           </CommandItem>
         </CommandGroup>
         {!!services.data?.services.length && (
           <CommandGroup heading="Services">
             {services.data.services.map((s) => (
               <CommandItem key={s.service} value={`service ${s.service}`} onSelect={() => go('/services/$service', { service: s.service })}>
-                <ServiceName name={s.service} />
+                <Server /> {s.service}
               </CommandItem>
             ))}
           </CommandGroup>
@@ -84,7 +94,7 @@ export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; o
             {alerts.data.rules.map((r) => (
               <CommandItem key={r.id} value={`alert ${r.name} ${r.id}`} onSelect={() => go('/alerts/$id', { id: r.id })}>
                 <BellRing /> {r.name}
-                {r.state?.state === 'firing' && <CommandShortcut className="text-error">firing</CommandShortcut>}
+                {r.state?.state === 'firing' && <CommandShortcut className="flex items-center gap-2"><Lamp tone="red" />firing</CommandShortcut>}
               </CommandItem>
             ))}
           </CommandGroup>
@@ -96,21 +106,5 @@ export function CommandPalette({ pages, open, onOpenChange }: { pages: Page[]; o
         </CommandGroup>
       </CommandList>
     </CommandDialog>
-  )
-}
-
-/** The sidebar's way in, for those who don't know the shortcut. */
-export function PaletteButton({ onClick }: { onClick: () => void }) {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-7 w-60 items-center gap-2 rounded-md border bg-background px-2.5 text-[12.5px] text-muted-foreground hover:border-input hover:text-foreground"
-    >
-      <Search className="size-3.5" />
-      <span className="flex-1 text-left">Search or jump to…</span>
-      <kbd className="num rounded-[3px] border px-1 text-[10.5px] text-faint">{mac ? '⌘K' : 'Ctrl K'}</kbd>
-    </button>
   )
 }

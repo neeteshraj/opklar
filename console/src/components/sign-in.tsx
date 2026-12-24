@@ -1,9 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeOff, Loader2 } from '@/components/icons'
-import { useState } from 'react'
-import { NetBackground } from '@/components/net-background'
-import { RequestJourney } from '@/components/request-journey'
-import { Logo } from '@/components/shell'
+import { type ReactNode, useEffect, useState } from 'react'
+import { Lamp } from '@/components/kit'
+import { Logo } from '@/components/sidebar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
@@ -28,12 +27,12 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', code: '' })
   // The second step of a two-factor sign-in: what the password step answered with.
   const [challenge, setChallenge] = useState('')
+  const [error, setError] = useState<string | null>(null)
   // Back from the identity provider with a refusal: shown once, then gone from the address.
-  const [error, setError] = useState<string | null>(() => {
-    const message = new URLSearchParams(location.search).get('sso_error')
-    if (message) history.replaceState(null, '', location.pathname)
-    return message
-  })
+  const [refused] = useState(() => new URLSearchParams(location.search).get('sso_error'))
+  useEffect(() => {
+    if (refused) history.replaceState(null, '', location.pathname)
+  }, [refused])
   const [passwordAnyway, setPasswordAnyway] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reveal, setReveal] = useState(false)
@@ -89,215 +88,155 @@ export function SignIn({ onDone }: { onDone: (welcome: boolean) => void }) {
   }
 
   const choosing = signup || mode === 'reset'
+  const sso = mode === 'signin' ? config.data?.sso : undefined
+  // Single sign-on only: the password form stays out of the way until its owner asks for it.
+  const ssoOnly = !!sso && !config.data?.password_signin && !passwordAnyway
+  // What the window has in it depends on the server: it opens once that is known, and does not grow afterwards.
+  if (config.isPending) return <div className="grid min-h-svh place-items-center bg-side"><Logo className="size-8 animate-pulse" /></div>
   return (
-    <main className="relative min-h-svh overflow-hidden bg-background">
-      {/* The net fades out behind the headline, where it would cross the words. */}
-      <NetBackground className="absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_44%_34%_at_22%_24%,transparent_35%,black_100%)]" />
-      <div className="relative grid min-h-svh lg:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]">
-      <Scene />
-      <section className="flex flex-col items-center justify-center px-6 py-10">
-        <div className="mb-8 flex items-center gap-2.5 self-start lg:hidden">
-          <Logo className="size-7" />
-          <span className="text-[16px] font-semibold tracking-[-0.02em]">Opklar</span>
-        </div>
-        <div className="flex w-full max-w-[400px] flex-col rounded-2xl border bg-card px-8 py-9 shadow-[0_40px_100px_-40px_rgba(0,0,0,0.55)]">
-          <p className="num mb-6 inline-flex w-fit items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-ok" />
-            {location.host}
-          </p>
-          <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em]">{TITLE[mode]}</h1>
-          <p className="mt-2 text-[13.5px] text-muted-foreground">{LEAD[mode]}</p>
-          {notice && (
-            <p role="status" className="mt-5 rounded-lg border border-ok/40 bg-ok/5 px-3 py-2.5 text-[12.5px]">
-              {notice}
-            </p>
-          )}
-          {invite && (
-            <p role="status" className="mt-5 rounded-lg border border-primary/40 bg-accent/50 px-3 py-2.5 text-[12.5px]">
-              You have been invited to a project. Create an account, or sign in, with the address the invitation was sent to.
-            </p>
-          )}
-          {config.data?.sso && mode === 'signin' && (
-            <div className="mt-8 grid gap-4">
-              <Button
-                type="button"
-                variant={config.data.password_signin ? 'outline' : 'default'}
-                className="h-10 w-full rounded-lg text-[13.5px]"
-                onClick={() => {
-                  const next = new URLSearchParams(location.search).get('next')
-                  location.href = `/v1/auth/sso/start${next ? `?next=${encodeURIComponent(next)}` : ''}`
-                }}
-              >
-                Continue with {config.data.sso.name}
-              </Button>
-              {config.data.password_signin || passwordAnyway ? (
-                <div className="flex items-center gap-3 text-[11.5px] text-faint">
-                  <span className="h-px flex-1 bg-border" />
-                  or with a password
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-              ) : (
-                <button type="button" className="text-center text-[12px] text-muted-foreground hover:text-foreground" onClick={() => setPasswordAnyway(true)}>
-                  Server owner? Sign in with your password
-                </button>
-              )}
-            </div>
-          )}
-          {error && mode === 'signin' && config.data?.sso && !config.data.password_signin && !passwordAnyway && (
-            <p role="alert" className="mt-4 text-[12.5px] text-error">{error}</p>
-          )}
-          {!(mode === 'signin' && config.data?.sso && !config.data.password_signin && !passwordAnyway) && (
-          <form className={cn('grid gap-4', config.data?.sso && mode === 'signin' ? 'mt-4' : 'mt-8')} onSubmit={submit}>
-            {signup && (
-              <Field id="name" label="Your name">
-                <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-10 rounded-lg bg-background" />
-              </Field>
-            )}
-            {mode === 'code' && (
-              <Field id="code" label="Code">
-                <Input
-                  id="code"
-                  autoComplete="one-time-code"
-                  inputMode="text"
-                  required
-                  autoFocus
-                  maxLength={16}
-                  value={form.code}
-                  onChange={set('code')}
-                  aria-invalid={!!error}
-                  aria-describedby={error ? 'auth-error' : 'code-hint'}
-                  className="num h-11 rounded-lg bg-background text-center text-[18px] tracking-[0.3em]"
-                  placeholder="123456"
-                />
-                <span id="code-hint" className="text-[11.5px] text-faint">Lost your phone? A recovery code (xxxxx-xxxxx) works here too, once each.</span>
-              </Field>
-            )}
-            {mode !== 'reset' && mode !== 'code' && (
-              <Field id="email" label="Email">
-                <Input id="email" type="email" autoComplete="email" required maxLength={254} autoFocus value={form.email} onChange={set('email')} className="h-10 rounded-lg bg-background" placeholder="you@company.com" />
-              </Field>
-            )}
-            {mode !== 'forgot' && mode !== 'code' && (
-              <Field
-                id="password"
-                label={mode === 'reset' ? 'New password' : 'Password'}
-                aside={
-                  mode === 'signin' && config.data?.password_reset ? (
-                    <button type="button" className="text-[12px] text-muted-foreground hover:text-foreground" onClick={() => go('forgot')}>
-                      Forgot it?
-                    </button>
-                  ) : undefined
-                }
-              >
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={reveal ? 'text' : 'password'}
-                    autoComplete={choosing ? 'new-password' : 'current-password'}
-                    autoFocus={mode === 'reset'}
-                    required
-                    minLength={choosing ? 12 : 1}
-                    maxLength={256}
-                    value={form.password}
-                    onChange={set('password')}
-                    aria-invalid={!!error}
-                    aria-describedby={[error ? 'auth-error' : '', choosing ? 'password-length' : ''].filter(Boolean).join(' ') || undefined}
-                    className="h-10 rounded-lg bg-background pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setReveal(!reveal)}
-                    aria-label={reveal ? 'Hide password' : 'Show password'}
-                    aria-pressed={reveal}
-                    className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-secondary hover:text-foreground"
-                  >
-                    {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
-                {choosing && <LengthMeter length={form.password.length} />}
-              </Field>
-            )}
-            {error && (
-              <p id="auth-error" role="alert" className="text-[12.5px] text-error">
-                {error}
-              </p>
-            )}
-            <Button type="submit" className="mt-2 h-10 w-full rounded-lg text-[13.5px]" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />}
-              {SUBMIT[mode]}
-            </Button>
-          </form>
-          )}
-          {(mode === 'forgot' || mode === 'reset' || mode === 'code') && (
-            <p className="mt-6 text-center text-[12.5px]">
-              <button type="button" className="text-primary hover:underline" onClick={() => go('signin')}>
-                Back to sign in
-              </button>
-            </p>
-          )}
-          {config.data?.signup && (mode === 'signin' || mode === 'signup') && (
-            <p className="mt-6 text-center text-[12.5px] text-muted-foreground">
+    <Entrance
+      title={TITLE[mode]}
+      note={LEAD[mode]}
+      foot={
+        mode === 'signin' || mode === 'signup' ? (
+          config.data?.signup ? (
+            <>
               {signup ? 'Already have an account? ' : 'New here? '}
-              <button type="button" className="text-primary hover:underline" onClick={() => go(signup ? 'signin' : 'signup')}>
-                {signup ? 'Sign in' : 'Create an account'}
-              </button>
-            </p>
+              <TextButton onClick={() => go(signup ? 'signin' : 'signup')}>{signup ? 'Sign in' : 'Create an account'}</TextButton>
+            </>
+          ) : (
+            config.data && 'New here? Ask someone on your team for an invitation.'
+          )
+        ) : (
+          <TextButton onClick={() => go('signin')}>Back to sign in</TextButton>
+        )
+      }
+    >
+      {notice && <Notice>{notice}</Notice>}
+      {invite && <Notice>You have been invited to a project. Create an account, or sign in, with the address the invitation was sent to.</Notice>}
+      {refused && mode === 'signin' && <Problem>{refused}</Problem>}
+      {sso && (
+        <Button
+          type="button"
+          size="lg"
+          variant={config.data?.password_signin ? 'outline' : 'default'}
+          className="w-full text-base"
+          onClick={() => {
+            const next = new URLSearchParams(location.search).get('next')
+            location.href = `/v1/auth/sso/start${next ? `?next=${encodeURIComponent(next)}` : ''}`
+          }}
+        >
+          Continue with {sso.name}
+        </Button>
+      )}
+      {sso && !ssoOnly && <p className="text-center text-sm text-muted-foreground">or with a password</p>}
+      {ssoOnly && <p className="text-center text-sm text-muted-foreground"><TextButton onClick={() => setPasswordAnyway(true)}>Server owner? Sign in with your password</TextButton></p>}
+      {!ssoOnly && (
+        <form className="grid gap-4" onSubmit={submit}>
+          {signup && (
+            <Field id="name" label="Your name">
+              <Input id="name" autoComplete="name" required maxLength={100} value={form.name} onChange={set('name')} className="h-11" />
+            </Field>
           )}
-          {!config.data?.signup && mode === 'signin' && <p className="mt-6 text-center text-[12px] text-faint">New here? Ask someone on your team for an invitation.</p>}
+          {mode === 'code' && (
+            <Field id="code" label="Code">
+              <Input
+                id="code"
+                autoComplete="one-time-code"
+                inputMode="text"
+                required
+                autoFocus
+                maxLength={16}
+                value={form.code}
+                onChange={set('code')}
+                aria-invalid={!!error}
+                aria-describedby={error ? 'auth-error' : 'code-hint'}
+                className="num h-12 text-center text-xl tracking-[0.3em]"
+                placeholder="123456"
+              />
+              <span id="code-hint" className="text-sm text-muted-foreground">Lost your phone? A recovery code (xxxxx-xxxxx) works here too, once each.</span>
+            </Field>
+          )}
+          {mode !== 'reset' && mode !== 'code' && (
+            <Field id="email" label="Email">
+              <Input id="email" type="email" autoComplete="email" required maxLength={254} autoFocus value={form.email} onChange={set('email')} className="h-11" placeholder="you@company.com" />
+            </Field>
+          )}
+          {mode !== 'forgot' && mode !== 'code' && (
+            <Field id="password" label={mode === 'reset' ? 'New password' : 'Password'} aside={mode === 'signin' && config.data?.password_reset ? <TextButton onClick={() => go('forgot')}>Forgot it?</TextButton> : undefined}>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={reveal ? 'text' : 'password'}
+                  autoComplete={choosing ? 'new-password' : 'current-password'}
+                  autoFocus={mode === 'reset'}
+                  required
+                  minLength={choosing ? 12 : 1}
+                  maxLength={256}
+                  value={form.password}
+                  onChange={set('password')}
+                  aria-invalid={!!error}
+                  aria-describedby={[error ? 'auth-error' : '', choosing ? 'password-length' : ''].filter(Boolean).join(' ') || undefined}
+                  className="h-11 pr-11"
+                />
+                <Button type="button" variant="ghost" size="icon-sm" onClick={() => setReveal(!reveal)} aria-label={reveal ? 'Hide password' : 'Show password'} aria-pressed={reveal} className="absolute top-1.5 right-1.5 text-muted-foreground">
+                  {reveal ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
+              {choosing && <PasswordLength length={form.password.length} />}
+            </Field>
+          )}
+          {error && <Problem id="auth-error">{error}</Problem>}
+          <Button type="submit" size="lg" className="mt-1 w-full text-base" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />}
+            {SUBMIT[mode]}
+          </Button>
+        </form>
+      )}
+    </Entrance>
+  )
+}
+
+/** The way in: one white window on a grey ground, before the console itself is there. */
+export function Entrance({ title, note, children, foot, wide = false }: { title: string; note: string; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+  return (
+    <main className="flex min-h-svh flex-col items-center bg-side px-4 py-10">
+      <div className={cn('my-auto grid w-full grid-cols-[minmax(0,1fr)] gap-7 rounded-2xl bg-background px-6 py-9 shadow-near sm:px-10', wide ? 'max-w-3xl' : 'max-w-[27rem]')}>
+        <div>
+          <Logo className="size-9" />
+          <h1 className="mt-6 font-heading text-3xl font-semibold tracking-[-0.035em] text-balance">{title}</h1>
+          <p className="mt-2 text-pretty text-muted-foreground">{note}</p>
         </div>
-        <p className="mt-6 text-[11.5px] text-faint">Self-hosted. Your telemetry stays on servers you run.</p>
-      </section>
+        {children}
+        {foot && <div className="text-center text-sm text-muted-foreground">{foot}</div>}
       </div>
+      <p className="mt-8 text-center text-sm text-balance text-muted-foreground">Opklar on {location.host}. What you send stays on this server.</p>
     </main>
   )
 }
 
-/** Twelve characters is the floor; the bar fills towards twenty, where a passphrase usually lands. */
-function LengthMeter({ length }: { length: number }) {
-  const enough = length >= 12
-  return (
-    <div className="mt-1.5 flex items-center gap-2">
-      <div className="h-1 flex-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
-        <div className={cn('h-full rounded-full transition-[width] duration-300', enough ? 'bg-ok' : 'bg-warn')} style={{ width: `${Math.min(100, (length / 20) * 100)}%` }} />
-      </div>
-      <span id="password-length" className={cn('num text-[11px]', enough ? 'text-ok' : 'text-faint')}>
-        {enough ? 'long enough' : `${12 - length} more`}
-      </span>
-    </div>
-  )
-}
+const TextButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button type="button" onClick={onClick} className="font-medium text-foreground underline decoration-faint underline-offset-3 hover:decoration-current">{children}</button>
+)
 
-// ---------- the scene beside the form: Opklar's own pieces, moving as they do with real data ----------
+const Notice = ({ children }: { children: ReactNode }) => (
+  <p role="status" className="flex items-baseline gap-2.5 rounded-xl bg-panel px-4 py-3 text-sm text-pretty"><Lamp tone="green" className="translate-y-px" />{children}</p>
+)
 
-function Scene() {
+const Problem = ({ id, children }: { id?: string; children: string }) => <p id={id} role="alert" className="text-sm text-error first-letter:uppercase">{children}</p>
+
+/** Twelve characters is the floor. */
+function PasswordLength({ length }: { length: number }) {
   return (
-    // A picture of the product, not the product: nothing in it can be clicked, focused, selected or read out.
-    <aside aria-hidden inert className="pointer-events-none relative hidden min-w-0 flex-col overflow-hidden px-12 py-8 select-none lg:flex xl:px-16">
-      <div className="flex items-center gap-2.5">
-        <Logo className="size-7" />
-        <span className="text-[16px] font-semibold tracking-[-0.02em]">Opklar</span>
-      </div>
-      <div className="mt-[4vh] max-w-[640px]">
-        <h2 className="text-[clamp(38px,4vw,56px)] leading-[1.02] font-semibold tracking-[-0.045em]">
-          Every request,
-          <br />
-          <span className="text-muted-foreground">end to end.</span>
-        </h2>
-        <p className="mt-5 max-w-[480px] text-[15px] leading-relaxed text-muted-foreground">
-          Traces, logs, metrics and exceptions from everything you run, joined so one click takes you from a slow page to the query behind it.
-        </p>
-      </div>
-      <div className="mt-4 w-full max-w-[900px]">
-        <RequestJourney />
-      </div>
-      <p className="num mt-auto pt-10 text-[11px] text-faint">OpenTelemetry in · ClickHouse underneath · MIT licensed</p>
-    </aside>
+    <span id="password-length" className={cn('num text-sm', length >= 12 ? 'text-ok' : 'text-muted-foreground')}>
+      {length === 0 ? 'At least 12 characters' : length < 12 ? `${12 - length} more` : 'Long enough'}
+    </span>
   )
 }
 
 const TITLE: Record<Mode, string> = { signin: 'Sign in', signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password', code: 'Enter your code' }
 const LEAD: Record<Mode, string> = {
-  signin: 'Traces, logs, metrics and exceptions from everything you run.',
+  signin: 'When it breaks, see why.',
   signup: 'You get a project and the keys to send it telemetry from any language.',
   forgot: 'We email a link to choose a new one, if an account uses that address.',
   reset: 'Every other session is signed out once it is changed.',
@@ -305,13 +244,11 @@ const LEAD: Record<Mode, string> = {
 }
 const SUBMIT: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', forgot: 'Send the link', reset: 'Change password', code: 'Verify and sign in' }
 
-function Field({ id, label, aside, children }: { id: string; label: string; aside?: React.ReactNode; children: React.ReactNode }) {
+function Field({ id, label, aside, children }: { id: string; label: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-[12.5px] font-medium">
-          {label}
-        </label>
+      <div className="flex items-center justify-between text-sm">
+        <label htmlFor={id} className="font-medium">{label}</label>
         {aside}
       </div>
       {children}

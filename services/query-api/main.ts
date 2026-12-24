@@ -5,9 +5,10 @@ import { createClient } from '@clickhouse/client'
 import { Redis } from 'ioredis'
 import { createAuthenticator } from '../shared/auth.ts'
 import { fromRoot } from '../shared/paths.ts'
+import { ROW_JSON } from '../shared/tokens.ts'
 import { createApp } from './app.ts'
 
-const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000 })
+const clickhouse = createClient({ url: env('CLICKHOUSE_URL'), request_timeout: 10_000, json: ROW_JSON })
 const redis = new Redis(env('REDIS_URL'), { enableOfflineQueue: false, maxRetriesPerRequest: 0, commandTimeout: 1000 })
 redis.on('error', (err) => log.warn({ err: err.message }, 'redis unavailable'))
 

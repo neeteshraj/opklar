@@ -1,0 +1,36 @@
+/*
+  The picture in the player. rrweb draws the pointer at the scale of the recorded page (--fit); here it is about as large as
+  a real one, however small the picture is. Its colours do not change with the theme: the page under it does not either.
+*/
+.replay-picture .replayer-wrapper {
+  position: absolute;
+  top: 0;
+  transform: scale(var(--fit));
+  transform-origin: 0 0;
+}
+.replay-picture .replayer-mouse { z-index: 1; }
+/* Until the pointer has moved it is nowhere. */
+.replay-picture .replayer-mouse:not([style*='left']) { display: none; }
+.replay-picture .replayer-mouse:not(.touch-device) {
+  width: calc(min(22px, 10px + 20px * var(--fit)) / var(--fit));
+  height: calc(min(22px, 10px + 20px * var(--fit)) / var(--fit));
+  margin: calc(-3px / var(--fit)) 0 0 calc(-3px / var(--fit));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 16 224 224'%3E%3Cpath stroke='%23fff' stroke-width='16' paint-order='stroke' stroke-linejoin='round' d='M220.49,207.8,207.8,220.49a12,12,0,0,1-17,0l-56.57-56.57L115,214.08l-.13.33A15.84,15.84,0,0,1,100.26,224l-.78,0a15.82,15.82,0,0,1-14.41-11L32.8,52.92A15.95,15.95,0,0,1,52.92,32.8L213,85.07a16,16,0,0,1,1.41,29.8l-.33.13-50.16,19.27,56.57,56.56A12,12,0,0,1,220.49,207.8Z'/%3E%3C/svg%3E");
+}
+/* A press spreads from the point of the arrow, or from the middle of the finger. */
+.replay-picture .replayer-mouse::after {
+  position: absolute;
+  top: calc(3px / var(--fit));
+  left: calc(3px / var(--fit));
+  width: calc(44px / var(--fit));
+  height: calc(44px / var(--fit));
+  background: #0c0e12;
+  opacity: 0;
+}
+.replay-picture .replayer-mouse.touch-device::after { top: 50%; left: 50%; }
+.replay-picture .replayer-mouse.active::after { animation: replay-press 0.5s ease-out 1; }
+.replay-picture .replayer-mouse.touch-active { border-color: rgb(12 14 18 / 0.55); }
+@keyframes replay-press {
+  from { opacity: 0.4; transform: translate(-50%, -50%) scale(0.3); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+}

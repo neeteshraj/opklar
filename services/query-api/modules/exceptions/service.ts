@@ -2,6 +2,7 @@
 import { BaseService } from '../../lib/core.ts'
 import { Service } from '../../../shared/di.ts'
 import { fail, type Window } from '../../lib/http.ts'
+import { buckets, lines } from '../../lib/series.ts'
 import { ExceptionRepository } from './repository.ts'
 import type { Decision, ExceptionFilters, ListQuery, SeriesQuery } from './schema.ts'
 
@@ -10,11 +11,6 @@ const MAX_SERIES = 30
 
 /** Buckets for the trend lines: about 48 per window, at least a minute each. */
 const stepFor = (w: Window) => Math.max(60, Math.ceil((w.to - w.from) / 1000 / 48 / 60) * 60)
-/** Every bucket from the window's start, with zero where there were no occurrences. */
-const fill = (w: Window, step: number, counts: Map<number, number>) => {
-  const start = Math.floor(w.from / 1000 / step) * step
-  return Array.from({ length: Math.ceil((w.to / 1000 - start) / step) }, (_, i) => [start + i * step, counts.get(start + i * step) ?? 0] as const)
-}
 
 @Service(ExceptionRepository)
 export class ExceptionService extends BaseService<ExceptionRepository> {
@@ -23,10 +19,10 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
     const groups = await this.repo.groups(project, w, f)
     if (!groups.length) return { interval_seconds: step, groups: [] }
     const fps = groups.map((g) => g.fingerprint)
-    const [firsts, buckets] = await Promise.all([this.repo.firstSeen(project, fps), this.repo.trends(project, fps, w, step)])
+    const [firsts, trends] = await Promise.all([this.repo.firstSeen(project, fps), this.repo.trends(project, fps, w, step)])
     const first = new Map(firsts.map((r) => [r.fingerprint, r.first_seen]))
     const counts = new Map<string, Map<number, number>>()
-    for (const b of buckets) counts.set(b.fingerprint, (counts.get(b.fingerprint) ?? new Map()).set(b.t, b.n))
+    for (const b of trends) counts.set(b.fingerprint, (counts.get(b.fingerprint) ?? new Map()).set(b.t, b.n))
     return {
       interval_seconds: step,
       groups: groups.map((g) => ({
@@ -43,7 +39,7 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
         status: g.state,
         // Of the traces it appears in, the share where it was thrown rather than passed up. null: never in a trace.
         origin_share: g.traced ? g.started / g.traced : null,
-        trend: fill(w, step, counts.get(g.fingerprint) ?? new Map()).map(([, n]) => n),
+        trend: buckets(w, step).map((t) => counts.get(g.fingerprint)?.get(t) ?? 0),
       })),
     }
   }
@@ -57,6 +53,7 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
       : d.status.status === 'resolved' && Date.parse(d.latest.at) > Date.parse(d.status.updated_at)
         ? 'regressed'
         : d.status.status
+    const counts = new Map(d.series.map((s) => [s.t, s.n]))
     const dimensions: Record<string, { value: string; n: number }[]> = {}
     for (const { key, value, n } of d.breakdown) {
       dimensions[key] ??= []
@@ -69,7 +66,7 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
       status,
       status_changed_at: d.status?.updated_at ?? null,
       interval_seconds: step,
-      series: fill(w, step, new Map(d.series.map((s) => [s.t, s.n]))),
+      series: buckets(w, step).map((t) => [t, counts.get(t) ?? 0] as const),
       dimensions,
       messages: d.messages,
       recent: d.recent,
@@ -85,25 +82,16 @@ export class ExceptionService extends BaseService<ExceptionRepository> {
     return { fingerprint: fp, status, updated_at: new Date(now).toISOString() }
   }
 
-  /** Exceptions over time, for panels and alerts, in the shape metric queries answer with. */
-  async series(project: string, q: SeriesQuery, w: Window) {
+  /** Exceptions over time, for panels and alerts, in the shape metric queries answer with. `zeros`: false for only what there was. */
+  async series(project: string, q: SeriesQuery, w: Window, zeros = true) {
     const step = q.step ?? SERIES_STEPS.find((s) => (w.to - w.from) / 1000 / s <= 150) ?? 86_400
     const rows = await this.repo.series(project, w, q, step)
-    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
-    for (const r of rows) {
-      const s = series.get(r.key) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
-      s.points.push([r.bucket, q.measure === 'rate' ? r.n / step : r.n])
-      s.total += r.n
-      series.set(r.key, s)
-    }
-    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'exceptions',
       unit: q.measure === 'rate' ? '{exception}/s' : '{exception}',
       agg: q.measure,
       interval_seconds: step,
-      truncated: sorted.length > MAX_SERIES,
-      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+      ...lines(rows, (r) => (q.measure === 'rate' ? r.n / step : r.n), MAX_SERIES, q.group_by, zeros ? { window: w, step } : undefined),
     }
   }
 

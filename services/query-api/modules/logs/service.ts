@@ -1,4 +1,5 @@
 import { BaseService } from '../../lib/core.ts'
+import { lines } from '../../lib/series.ts'
 import { Service } from '../../../shared/di.ts'
 import { LogRepository, PATTERN_SAMPLE } from './repository.ts'
 
@@ -31,25 +32,16 @@ export class LogService extends BaseService<LogRepository> {
     }
   }
 
-  /** A log panel: counts (or counts per second) over time, in the shape metric queries answer with. */
-  async series(project: string, q: SeriesQuery) {
+  /** A log panel: counts (or counts per second) over time, in the shape metric queries answer with. `zeros`: false for only what there was. */
+  async series(project: string, q: SeriesQuery, zeros = true) {
     const step = q.step ?? STEPS.find((s) => (q.to - q.from) / 1000 / s <= 150) ?? 86_400
     const rows = await this.repo.series(project, q, step)
-    const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
-    for (const r of rows) {
-      const s = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
-      s.points.push([r.bucket, q.measure === 'rate' ? r.n / step : r.n])
-      s.total += r.n
-      series.set(r.label, s)
-    }
-    const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'logs',
       unit: q.measure === 'rate' ? '{log}/s' : '{log}',
       agg: q.measure,
       interval_seconds: step,
-      truncated: sorted.length > MAX_SERIES,
-      series: sorted.slice(0, MAX_SERIES).map(({ labels, points }) => ({ labels, points })),
+      ...lines(rows, (r) => (q.measure === 'rate' ? r.n / step : r.n), MAX_SERIES, q.group_by, zeros ? { window: q, step } : undefined),
     }
   }
 }

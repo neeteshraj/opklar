@@ -5,6 +5,7 @@
 // Sign-in: one answer and about one duration for a wrong password, an unknown email and a locked account,
 // so nobody can learn which addresses have accounts; failures per address and attempts per IP are limited.
 // API keys: 24 random bytes, shown once; only their SHA-256 is stored, as with every other key.
+import { esc, letter } from '../../lib/letter.ts'
 import { expired, security } from '../../lib/security.ts'
 import { newSecret, otpauthUri, recoveryCodes, verify as verifyTotp } from '../../lib/totp.ts'
 import { authorizeUrl, discover, exchange, pkce, providerKey, randomToken, verifyIdToken } from '../../lib/oidc.ts'
@@ -487,7 +488,12 @@ export class AuthService {
     await this.repo.createLink('reset', sha256(token), userId, RESET_TTL)
     const link = this.mailer.link(`/console/#reset=${token}`)!
     const text = `Someone asked to reset the password of your Opklar account (${email}).\n\nTo choose a new one, open this link within an hour:\n${link}\n\nIf it was not you, ignore this email: your password stays as it is.`
-    const html = `<p>Someone asked to reset the password of your Opklar account.</p><p><a href="${link}">Choose a new password</a> within an hour.</p><p style="color:#8a8f99">If it was not you, ignore this email: your password stays as it is.</p>`
+    const html = letter({
+      title: 'Reset your password',
+      body: ['Someone asked to reset the password of your Opklar account. The link works for an hour.'],
+      button: { label: 'Choose a new password', to: link },
+      foot: 'If it was not you, ignore this email: your password stays as it is.',
+    })
     await this.mailer.mail(email, 'Reset your Opklar password', { text, html })
   }
 
@@ -511,7 +517,12 @@ export class AuthService {
     await this.repo.createLink('verify', sha256(token), user.id, VERIFY_TTL)
     const link = this.mailer.link(`/console/#verify=${token}`)!
     const text = `Welcome to Opklar. To confirm that ${user.email} is your address, open this link within 2 days:\n${link}\n\nIf you did not create an account, ignore this email.`
-    const html = `<p>Welcome to Opklar.</p><p><a href="${link}">Confirm your email address</a> within 2 days.</p><p style="color:#8a8f99">If you did not create an account, ignore this email.</p>`
+    const html = letter({
+      title: 'Welcome to Opklar',
+      body: ['One step is left: confirm that this address is yours. The link works for 2 days.'],
+      button: { label: 'Confirm this address', to: link },
+      foot: 'If you did not create an account, ignore this email.',
+    })
     await this.mailer.mail(user.email, 'Confirm your Opklar email address', { text, html })
   }
 
@@ -707,9 +718,12 @@ export class AuthService {
     const [inviter, project] = await Promise.all([this.repo.user(userId), this.repo.projectsOf(userId).then((ps) => ps.find((p) => p.id === projectId))])
     const who = inviter ? `${inviter.name} (${inviter.email})` : 'Someone'
     const what = project?.name ?? 'a project'
-    const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
     const text = `${who} invited you to ${what} on Opklar.\n\nOpen this link within 7 days to join, signing in or creating an account with this address:\n${link}`
-    const html = `<p>${esc(who)} invited you to <b>${esc(what)}</b> on Opklar.</p><p><a href="${link}">Join ${esc(what)}</a> within 7 days, signing in or creating an account with this address.</p>`
+    const html = letter({
+      title: `Join ${what} on Opklar`,
+      body: [`${esc(who)} invited you. Sign in or create an account with this address; the link works for 7 days.`],
+      button: { label: `Join ${what}`, to: link },
+    })
     await this.mailer.mail(email, `${inviter?.name ?? 'Someone'} invited you to ${what} on Opklar`, { text, html })
   }
 

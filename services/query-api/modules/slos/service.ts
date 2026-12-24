@@ -30,13 +30,11 @@ export function summarise(spec: SloSpec, window: Bucket[], recent: Bucket[], now
   const burn_6h = burn(recent)
   const status =
     remaining === null ? 'no data' : remaining <= 0 ? 'breached' : burn_1h !== null && burn_6h !== null && burn_1h >= FAST.short && burn_6h >= FAST.long ? 'burning fast' : remaining < 0.25 ? 'at risk' : 'healthy'
-  // Budget left over the window as it went, bucket by bucket from its start.
-  let seenTotal = 0
-  let seenBad = 0
+  // The window's budget as it was spent, bucket by bucket: from whole down to what `remaining` says.
+  let bad = 0
   const budget = window.map((b) => {
-    seenTotal += b.total
-    seenBad += b.total - b.good
-    return [b.t, seenTotal ? 1 - seenBad / (seenTotal * allowed) : 1] as [number, number]
+    bad += b.total - b.good
+    return [b.t, total ? 1 - bad / (total * allowed) : 1] as [number, number]
   })
   return { sli, total, bad: total - good, remaining, burn_1h, burn_6h, status, budget }
 }

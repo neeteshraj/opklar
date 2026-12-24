@@ -1,66 +1,66 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { confirmed } from '@/components/confirm'
 import { Braces, Trash2 } from '@/components/icons'
-import { Empty, ErrorBox, Loading, Panel } from '@/components/kit'
+import { type Column, DataTable, Empty, Once, Panel } from '@/components/kit'
 import { CodeBlock } from '@/components/setup'
+import { Button } from '@/components/ui/button'
 import { api, useApi } from '@/lib/api'
 import { ago, bytes } from '@/lib/format'
 import { useCan } from '@/lib/session'
 
 type Release = { release: string; uploaded_at: string; files: { file: string; bytes: number }[] }
+const sizeOf = (r: Release) => r.files.reduce((n, f) => n + f.bytes, 0)
 
-/** The source maps uploaded for this project, by release, and the build step that uploads them. */
+/** The build step that uploads source maps, and those uploaded for this project, by release. */
 export function SourceMaps() {
-  const { data, error, isLoading } = useApi<{ releases: Release[] }>('/v1/sourcemaps')
+  const list = useApi<{ releases: Release[] }>('/v1/sourcemaps')
   const canWrite = useCan('sourcemaps:write')
   const queryClient = useQueryClient()
-  const origin = window.location.origin
   const remove = async (release: string) => {
-    if (!window.confirm(`Delete the source maps of release ${release}? Its stack traces will show minified code again.`)) return
-    await api(`/v1/sourcemaps/${encodeURIComponent(release)}`, {}, { method: 'DELETE' })
+    if (!(await confirmed({ title: `Delete the source maps of ${release}?`, body: 'Its stack traces will show minified code again.', action: 'Delete' }))) return
+    await api(`/v1/sourcemaps/${encodeURIComponent(release)}`, {}, { method: 'DELETE' }).catch((e: Error) => toast.error(e.message))
     await queryClient.invalidateQueries({ queryKey: ['/v1/sourcemaps'] })
   }
+  const columns: Column<Release>[] = [
+    { key: 'release', header: 'Release', cell: (r) => <span className="block max-w-[28ch] truncate font-semibold" title={r.release}>{r.release}</span>, sort: (r) => r.release },
+    {
+      key: 'files',
+      header: 'Files',
+      cell: (r) => <span className="block max-w-[44ch] truncate" title={r.files.map((f) => f.file).join(', ')}><span className="num">{r.files.length}</span> <code className="pl-1.5 font-mono text-xs">{r.files.map((f) => f.file).join(', ')}</code></span>,
+      sort: (r) => r.files.length,
+    },
+    { key: 'size', header: 'Size', cell: (r) => bytes(sizeOf(r)), sort: sizeOf, align: 'right' },
+    { key: 'uploaded', header: 'Uploaded', cell: (r) => ago(r.uploaded_at), sort: (r) => r.uploaded_at, align: 'right' },
+  ]
+  if (canWrite)
+    columns.push({
+      key: 'delete',
+      header: '',
+      align: 'right',
+      cell: (r) => <Button variant="ghost" size="icon-sm" className="-mr-2 text-muted-foreground" aria-label={`Delete release ${r.release}`} onClick={() => remove(r.release)}><Trash2 /></Button>,
+    })
   return (
-    <div className="grid gap-3">
-      <Panel title="Upload in your build" bodyClassName="grid gap-3 p-4 text-[12.5px] text-muted-foreground">
-        <p>
-          Browser code is minified, so its stack traces point at one long line. Upload each script&apos;s map after the build, under the release your app reports as <span className="num text-foreground">service.version</span>. Exceptions from that release then show the original file, line and code.
-        </p>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-11">
+      <section className="grid max-w-[46rem] grid-cols-[minmax(0,1fr)] gap-3">
+        <p className="text-pretty">Run this after each build. The release is what your app sends as <code>service.version</code>: exceptions of that release then show your own files, lines and code.</p>
         <CodeBlock
-          code={`RELEASE=$(git rev-parse --short HEAD)   # the same value your app sends as service.version
+          code={`RELEASE=$(git rev-parse --short HEAD)   # your service.version
 for f in dist/assets/*.js.map; do
-  curl -fsS -X PUT "${origin}/v1/sourcemaps/$RELEASE/$(basename "$f")" \\
+  curl -fsS -X PUT "${window.location.origin}/v1/sourcemaps/$RELEASE/$(basename "$f")" \\
     -H "x-api-key: $ORIEL_QUERY_KEY" -H 'content-type: application/json' \\
     --data-binary @"$f"
 done`}
         />
-        <p>Keep maps off your public web server: Opklar only needs them here. A query key from API keys works in CI.</p>
-      </Panel>
-      <Panel title="Uploaded" bodyClassName="p-1">
-        <ErrorBox error={error} />
-        {isLoading ? (
-          <Loading rows={3} />
-        ) : !data?.releases.length ? (
-          <Empty icon={<Braces className="size-5" />} title="No source maps yet">Run the step above in your build. Releases appear here as they arrive.</Empty>
-        ) : (
-          <ul className="grid">
-            {data.releases.map((r) => (
-              <li key={r.release} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-3 py-2.5 last:border-0">
-                <div className="grid min-w-0 gap-0.5">
-                  <span className="num text-[13px]">{r.release}</span>
-                  <span className="truncate text-[11.5px] text-muted-foreground" title={r.files.map((f) => f.file).join(', ')}>
-                    {r.files.length} {r.files.length === 1 ? 'file' : 'files'}, {bytes(r.files.reduce((n, f) => n + f.bytes, 0))}, uploaded {ago(r.uploaded_at)}: {r.files.slice(0, 3).map((f) => f.file).join(', ')}
-                    {r.files.length > 3 && '…'}
-                  </span>
-                </div>
-                {canWrite && (
-                  <button type="button" onClick={() => remove(r.release)} aria-label={`Delete release ${r.release}`} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
-                    <Trash2 className="size-3.5" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="text-sm text-pretty text-muted-foreground">
+          A query key from <Link to="/settings" search={{ section: 'keys' }} className="text-foreground underline decoration-faint underline-offset-3 hover:decoration-current">API keys</Link> is enough for this. Keep the maps off your public web server: they are only needed here.
+        </p>
+      </section>
+      <Panel title="Releases">
+        <Once of={[list]} rows={3}>
+          <DataTable rows={list.data?.releases ?? []} rowKey={(r) => r.release} columns={columns} empty={<Empty icon={<Braces />} title="No source maps yet">Run the step above in your build, and each release appears here as it arrives.</Empty>} />
+        </Once>
       </Panel>
     </div>
   )

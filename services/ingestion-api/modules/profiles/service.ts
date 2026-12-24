@@ -1,10 +1,10 @@
 import { Service } from '../../../shared/di.ts'
 import { TOPICS } from '../../../shared/event.ts'
-import { type OtlpProfilesRequest, otlpToProfileRows, type ProfileRow, toProfileRows, type Upload } from '../../../shared/profile.ts'
+import { type OtlpProfilesRequest, otlpToProfileRows, type ProfileRow, profileSchema, toProfileRows, type Upload } from '../../../shared/profile.ts'
 import { meter } from '../../../shared/runtime.ts'
 import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import { IngestError } from '../../lib/errors.ts'
-import { SignalPublisher } from '../../lib/signals.ts'
+import { SignalPublisher, warning } from '../../lib/signals.ts'
 
 const uploads = meter.createCounter('oriel.ingest.profiles', { description: 'Profiles received' })
 
@@ -28,12 +28,12 @@ export class ProfileIngestService {
     } catch (err) {
       throw new IngestError(400, (err as Error).message)
     }
-    await this.publish(project, rows)
+    const refused = await this.publish(project, rows)
     uploads.add(1)
-    return { accepted: rows.length }
+    return { accepted: rows.length - refused.length }
   }
 
-  /** OpenTelemetry profiles: decoded by the route (protobuf or JSON). */
+  /** OpenTelemetry profiles: decoded by the route (protobuf or JSON). A profile missing some stacks is not a refused one. */
   async ingestOtlp(project: string, request: OtlpProfilesRequest) {
     let rows: ProfileRow[]
     try {
@@ -41,12 +41,12 @@ export class ProfileIngestService {
     } catch (err) {
       throw new IngestError(400, `not a readable OTLP profiles request: ${(err as Error).message}`)
     }
-    await this.publish(project, rows)
+    const refused = await this.publish(project, rows)
     uploads.add(1)
-    return { accepted: rows.length }
+    return warning('rejectedProfiles', refused[0] && `${refused.length} stacks were left out: ${refused[0]}`)
   }
 
   private publish(project: string, rows: ProfileRow[]) {
-    return this.signals.publish<ProfileRow>(project, rows, { topic: TOPICS.profiles, limit: this.config.limits.profiles, unit: 'profile stacks', key: (r) => r.service })
+    return this.signals.publish<ProfileRow>(project, rows, { topic: TOPICS.profiles, limit: this.config.limits.profiles, unit: 'profile stacks', key: (r) => r.service, schema: profileSchema, what: (r) => `${r.type} profile of ${r.service}` })
   }
 }

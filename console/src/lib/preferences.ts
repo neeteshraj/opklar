@@ -1,10 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { api } from '@/lib/api'
-import { setDisplay } from '@/lib/display'
-import { setRelativeTimes } from '@/lib/format'
 import { setLive } from '@/lib/live'
-import { type Account, useAccount } from '@/lib/session'
+import { type Account, readTimes, useAccount } from '@/lib/session'
 import { setTheme } from '@/lib/theme'
 import type { Preset } from '@/lib/time'
 
@@ -37,18 +35,18 @@ export function useSavePreferences() {
   const queryClient = useQueryClient()
   return async (change: { [K in keyof Preferences]?: Preferences[K] | null }) => {
     const { preferences } = await api<{ preferences: Preferences }>('/v1/auth/me/preferences', {}, { method: 'PUT', body: change })
+    readTimes(preferences)
     queryClient.setQueryData<Account | null>(['account'], (a) => (a ? { ...a, preferences } : a))
     return preferences
   }
 }
 
-/** Puts the stored preferences into effect: theme, time display and density. Mounted once, in the shell. */
+/** Puts the stored preferences into effect: theme, density, colour, size and motion. Mounted once, in the shell. (Times: `readTimes`.) */
 export function useApplyPreferences() {
   const p = usePreferences()
   useEffect(() => {
     if (p.theme) setTheme(p.theme)
   }, [p.theme])
-  useEffect(() => setDisplay({ timezone: p.timezone, clock: p.clock }), [p.timezone, p.clock])
   useEffect(() => {
     document.documentElement.dataset.density = p.density ?? 'comfortable'
   }, [p.density])
@@ -63,12 +61,14 @@ export function useApplyPreferences() {
     root.dataset.accent = a ? 'custom' : ''
   }, [p.accent])
   useEffect(() => {
-    document.documentElement.style.zoom = p.scale && p.scale !== '100' ? String(Number(p.scale) / 100) : ''
+    const zoom = p.scale && p.scale !== '100' ? String(Number(p.scale) / 100) : ''
+    document.documentElement.style.zoom = zoom
+    // The window's height grows with it; --screen takes that back.
+    document.documentElement.style.setProperty('--zoom', zoom || null)
   }, [p.scale])
   useEffect(() => {
     document.documentElement.dataset.motion = p.motion ?? 'system'
   }, [p.motion])
-  useEffect(() => setRelativeTimes(p.times !== 'exact'), [p.times])
   // Live from the start of a browser session, unless live was already switched on or off in this one.
   useEffect(() => {
     if (p.live && sessionStorage.getItem('oriel.live') === null) setLive(p.live)
@@ -76,13 +76,13 @@ export function useApplyPreferences() {
 }
 
 export type Accent = 'ink' | 'violet' | 'blue' | 'teal' | 'green' | 'amber' | 'rose'
-/** Each accent's shade on light pages, then on dark ones. Ink is the theme's own, stored as no accent. */
+/** Each accent's shade on light pages, then on dark ones: a button's words read on either. Ink is the theme's own, stored as no accent. */
 export const ACCENTS: Record<Accent, [string, string]> = {
-  ink: ['#15161a', '#f1f1f4'],
-  violet: ['#5a49ee', '#7262ff'],
+  ink: ['#0c0e12', '#f2f3f5'],
+  violet: ['#5a49ee', '#8f82ff'],
   blue: ['#2563eb', '#4f8cff'],
-  teal: ['#0d9488', '#2dd4bf'],
-  green: ['#16a34a', '#3fd59b'],
-  amber: ['#d97706', '#f5b04a'],
+  teal: ['#0f766e', '#2dd4bf'],
+  green: ['#15803d', '#3fd59b'],
+  amber: ['#b45309', '#f5b04a'],
   rose: ['#e11d48', '#ff6b8f'],
 }

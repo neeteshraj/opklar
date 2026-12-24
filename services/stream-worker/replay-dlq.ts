@@ -1,6 +1,6 @@
-// Inspect dead-lettered events and put them back on the main topic. Run it with:
+// Inspect dead letters and put them back on the topic they came from. Run it with:
 //   make replay-dlq -- --since=1h --error=SchemaError --dry-run
-// Replaying twice is harmless: storage is idempotent on event_id.
+// Rows are stored once however often they are replayed, but profiles, and spans in the per-minute counts, count each time.
 import { KafkaJS } from '@confluentinc/kafka-javascript'
 import { parseArgs } from 'node:util'
 import { TOPICS } from '../shared/event.ts'
@@ -47,7 +47,7 @@ if (pending.size > 0) {
         try {
           if (!args['dry-run']) {
             const headers: Record<string, string> = h.traceparent ? { traceparent: h.traceparent } : {}
-            await producer.send({ topic: TOPICS.raw, messages: [{ key: m.key ?? null, value: m.value, headers }] })
+            await producer.send({ topic: h['source-topic'] || TOPICS.raw, messages: [{ key: m.key ?? null, value: m.value, headers }] })
           }
         } catch (err) {
           return finished.reject(err)

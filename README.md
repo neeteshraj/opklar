@@ -43,7 +43,7 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 ## What you get
 
-**Overview.** One page for the whole project: requests, error rate, p95 latency, exceptions and error logs, each with its trend and its change since the period before. Below them: service health, what needs attention (new and regressed exceptions, firing alerts), the slowest and most failing operations, and the latest errors.
+**Overview.** It opens with what needs a look, worst first: a firing alert, a check that is down, a deployment that made things worse, an SLO running out, a new or returned exception. Each is said in a sentence, with its chart and what the traces found about it. With nothing broken it says so, and it says so only when everything could be checked. Below: requests, error rate, p95 latency, exceptions and error logs for the whole project, each with its trend and its change since the period before, then the services, the slowest and most failing operations, and the latest errors.
 
 **Services.** For every service: request rate, error rate and p50/p90/p95/p99 latency, measured on the requests it receives, with traffic and latency sparklines. Each service has tabs for:
 
@@ -65,21 +65,21 @@ Product events can also be sent directly as JSON or protobuf (see [contracts](co
 
 **Dashboards.** Panels over metrics, traces, logs and exceptions, as lines, single numbers or tables. Start from a template: service health, logs and exceptions, or runtime. A service filter narrows every panel at once.
 
-**Alerts.** Start from one-click rules (a failing service, a slow service, a new exception, an error log spike), or write your own on any of the four signals: thresholds, anomalies against the hours before, and new or regressed exceptions. Notifications go by email, Slack or webhook, and again when more series start breaching. A rule can be **silenced** for a while: it is still evaluated, and if it is still firing when the silence ends, it notifies then.
+**Alerts.** Start from one-click rules (a failing service, a slow service, a new exception, an error log spike), or write your own on any of the four signals: thresholds, anomalies against the hours before, and new or regressed exceptions. A count of nothing is 0, so a rule that requests fall below a floor also fires when they stop altogether, unless it is split by service: one that sends nothing has no figure. Notifications go by email, Slack or webhook, and again when more series start breaching. A rule can be **silenced** for a while: it is still evaluated, and if it is still firing when the silence ends, it notifies then.
 
 **SLOs.** Promise that a share of a service's requests succeed, or finish within a threshold, or that an uptime check passes, over 1 to 30 days. Each SLO shows the error budget left, the burn rate over the last hour and six hours, and when it is burning fast.
 
-**Service map.** Who calls whom, drawn from the traces, with call volume, p95 and error rate on every edge and dots flowing the way requests go. Each card says what it is: a service (with its language), a gateway or proxy (Kong, NGINX, Envoy, Istio, Traefik, APISIX, Tyk, HAProxy and others are recognised), a front end, a database with its family (SQL, document, key-value, wide-column, search, graph, time series: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Cassandra, DynamoDB, Elasticsearch, Neo4j and many more), a cache, a message broker's topic or queue, or an API outside. Each line says what it spoke: HTTP, gRPC and other RPC (labelled on the line), event-driven through Kafka, RabbitMQ, Pulsar, NATS, SQS, Pub/Sub and others (dashed, producer to topic to consumer), or a database. Traces carry the same: every span shows its protocol, and the traces list filters by it. Group it by Kubernetes namespace or node, draw curved or structured lines, and drag cards where you want them.
+**Service map.** Who calls whom, drawn from the traces: the busier the call, the thicker the line, and red on the way to what is broken. Point at a line for its call volume, p95 and error rate, with dots travelling the way its requests go. Pick a part for everything it calls and is called by. Each part says what it is: a service (with its language), a gateway or proxy (Kong, NGINX, Envoy, Istio, Traefik, APISIX, Tyk, HAProxy and others are recognised), a front end, a database with its family (SQL, document, key-value, wide-column, search, graph, time series: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Cassandra, DynamoDB, Elasticsearch, Neo4j and many more), a cache, a message broker's topic or queue, or an API outside. Each line says what it spoke: HTTP, gRPC and other RPC (labelled on the line), event-driven through Kafka, RabbitMQ, Pulsar, NATS, SQS, Pub/Sub and others (dashed, producer to topic to consumer), or a database. Traces carry the same: every span shows its protocol, and the traces list filters by it. Group it by Kubernetes namespace or node, draw curved or structured lines, and drag parts where you want them.
 
 **Infrastructure.** Hosts and Kubernetes as the OpenTelemetry Collector reports them. Hosts: CPU, load, memory, the fullest disk and network per machine, each opening to its history and filesystems. Kubernetes: nodes with their CPU, memory and pods against what each can hold, pods with phase, usage against requests and limits, readiness and restarts, deployments with available against desired, and namespaces. A node opens to its usage over time and its pods; a pod to its usage per container and the traces and logs its apps sent. Kubernetes events (scheduling, pulls, kills, back-offs) are listed with warnings marked, and shown on each node's and pod's page. Use the standard collector setup (kubeletstats, hostmetrics and k8sattributes on every node; k8s_cluster and k8s_events once); [examples/kubernetes](examples/kubernetes) has it ready, with a three-node cluster to try it in Docker.
 
 **Databases and caches.** Each one on the service map opens to its operations by table, the services calling it, latency and failures over time, and its slowest statements and recent failures linked to their traces.
 
-**External APIs.** Every API and system your services call, with rate, failures and latency, who calls it, its endpoints, status codes and recent failures linked to their traces.
+**External APIs.** Every API your services call, with rate, failures and latency, who calls it, its endpoints, status codes and recent failures linked to their traces. A call to a language model that names no address goes by its provider. Databases and message brokers are on each service's page and on the map.
 
 **Product analytics.** Count or measure any event over time and split it by any property. Funnels show drop-off at each step, and retention is shown in cohorts. People are followed from anonymous visits to logged-in sessions.
 
-**Pipeline.** A live tail of what is arriving, and the data that could never be stored, with its error and original payload.
+**Pipeline.** A live tail of what is arriving, and the data that was accepted but could not be stored, with its error and original payload.
 
 **Teams.** Each project has its own data, keys, dashboards and alerts. Invite teammates by email with a role: viewer, editor, admin, or one you define by ticking the scopes it allows. Each invitation is a one-use link for that address. New accounts confirm their email address, and forgotten passwords are reset by email. Searches on logs, traces and exceptions can be saved as named views for everyone in the project.
 
@@ -113,7 +113,7 @@ Only top-level properties can be queried, so keep the ones you care about out of
 
 **Separate applications.** Each API key belongs to a project, and projects never see each other's events.
 
-**When things fail.** Temporary storage errors go through a retry topic with backoff. Events that can never be stored go to a dead-letter topic. To inspect them, fix the cause and replay them:
+**When things fail.** Spans, metric points and log records that can never be stored, such as a reading of `NaN` or a trace id of the wrong length, are refused when they arrive: the rest of the request is kept, and OTLP's partial success tells the sender why. Temporary storage errors go through a retry topic with backoff. Whatever else cannot be stored goes to a dead-letter topic. To inspect it, fix the cause and replay it:
 
 ```sh
 make replay-dlq -- --since=1h --error=SchemaError --dry-run

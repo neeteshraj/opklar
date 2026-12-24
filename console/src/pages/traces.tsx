@@ -1,19 +1,19 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Waypoints, X } from '@/components/icons'
-import { useState } from 'react'
-import { Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, serviceColor, Stat, StatStrip } from '@/components/kit'
+import { type ReactNode, useState } from 'react'
+import { FilterBar, FilterMenu, FilterPill } from '@/components/filters'
+import { Waypoints } from '@/components/icons'
+import { type Column, DataTable, Empty, Field, Lamp, Meter, Once, Panel, Segmented, Stat, StatStrip, State, toneOf, WhereChips } from '@/components/kit'
+import { ProtocolBadge } from '@/components/protocol-badge'
 import { SavedViews } from '@/components/saved-views'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { type LatencyBucket, type Params, type ServiceSummary, type SpanSearch, useApi } from '@/lib/api'
-import { clock, compact, duration, percent } from '@/lib/format'
+import { type LatencyBucket, type Params, type ServiceSummary, type SpanListItem, type SpanSearch, useApi } from '@/lib/api'
+import { clock, compact, duration } from '@/lib/format'
+import { listedProtocol } from '@/lib/protocol'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { ProtocolBadge } from '@/components/protocol-badge'
-import { listedProtocol } from '@/lib/protocol'
 
 export function TracesPage() {
   const search = useSearch({ from: '/traces' })
@@ -38,273 +38,178 @@ export function TracesPage() {
     },
     { refetchInterval: 15_000 },
   )
-  const spans = result.data?.spans ?? []
-  const longest = Math.max(1, ...spans.map((s) => s.duration_ms))
-  const selected = new Set(search.service ?? [])
+  const found = result.data
+  const what = search.all ? 'calls' : 'requests'
+  const where = search.where ?? []
+  const filtered = search.service || search.status || search.protocol || search.min_ms || search.max_ms || search.operation || search.where
+  const pick = (key: string, value: string) =>
+    key === 'service' ? set({ service: [value] }) : key === 'operation' ? set({ operation: value }) : set({ where: [...where.filter((w) => !w.startsWith(`${key}:`)), `${key}:${value}`] })
 
   return (
     <>
-      <PageBar title="Traces">
+      <PageBar title="Traces" state={!!found?.total && <State tone={toneOf(found.errors / found.total)}>{found.errors ? `${compact(found.errors)} of ${compact(found.total)} ${what} failed` : `${compact(found.total)} ${what}, none failed`}</State>}>
         <SavedViews page="traces" search={search} apply={(s) => navigate({ search: s as never, replace: true })} />
         <TimeRangePicker max="7d" />
       </PageBar>
-      <div className="flex min-h-[calc(100svh-48px)]">
-        <aside aria-label="Filters" className="w-[232px] shrink-0 border-r bg-panel">
-          <Filter title="Service">
-            {(services.data?.services ?? []).map((s) => (
-              <label key={s.service} className="flex h-7 cursor-pointer items-center gap-2 rounded-[3px] px-1 text-[12.5px] hover:bg-row-hover">
-                <Checkbox
-                  checked={selected.has(s.service)}
-                  onCheckedChange={(on) => {
-                    const next = new Set(selected)
-                    if (on) next.add(s.service)
-                    else next.delete(s.service)
-                    set({ service: next.size ? [...next] : undefined })
-                  }}
-                />
-                <ServiceName name={s.service} className="flex-1" />
-                <span className="num text-[11px] text-faint">{compact(s.calls)}</span>
-              </label>
-            ))}
-          </Filter>
-          <Filter title="Status">
-            <Segmented
-              label="Status"
-              value={search.status ?? 'all'}
-              onChange={(v) => set({ status: v === 'all' ? undefined : v })}
-              options={[
-                { value: 'all', label: 'All' },
-                { value: 'error', label: 'Error' },
-                { value: 'ok', label: 'Ok' },
-              ]}
-            />
-          </Filter>
-          <Filter title="Protocol">
-            <Segmented
-              label="Protocol"
-              value={search.protocol ?? 'all'}
-              onChange={(v) => set({ protocol: v === 'all' ? undefined : v })}
-              options={[
-                { value: 'all', label: 'All' },
-                { value: 'http', label: 'HTTP' },
-                { value: 'grpc', label: 'gRPC' },
-                { value: 'messaging', label: 'Events' },
-                { value: 'db', label: 'DB' },
-              ]}
-            />
-          </Filter>
-          <Filter title="Duration (ms)">
-            <div className="flex items-center gap-1.5">
-              <NumberField label="Minimum duration" value={search.min_ms} onCommit={(v) => set({ min_ms: v })} placeholder="min" />
-              <span className="text-faint">–</span>
-              <NumberField label="Maximum duration" value={search.max_ms} onCommit={(v) => set({ max_ms: v })} placeholder="max" />
-            </div>
-          </Filter>
-          <Filter title="Operation">
-            <TextField label="Operation" value={search.operation} onCommit={(v) => set({ operation: v })} placeholder="e.g. POST /checkout" />
-          </Filter>
-          <Filter title="Spans">
-            <Segmented label="Which spans" value={search.all ? 'all' : 'roots'} onChange={(v) => set({ all: v === 'all' || undefined })} options={[{ value: 'roots', label: 'Trace roots' }, { value: 'all', label: 'All spans' }]} />
-          </Filter>
-          {(search.service || search.status || search.protocol || search.min_ms || search.max_ms || search.operation || search.where) && (
-            <div className="p-3">
-              <Button variant="ghost" size="sm" className="h-7 w-full text-[12px]" onClick={() => navigate({ search: { range: search.range, from: search.from, to: search.to }, replace: true })}>
-                <X className="size-3.5" /> Clear filters
-              </Button>
-            </div>
-          )}
-        </aside>
+      <div className="page @container gap-9">
+        <FilterBar>
+          <FilterMenu label="Service" value={search.service} onChange={(service) => set({ service })} options={services.data?.services.map((s) => ({ value: s.service, count: s.calls }))} />
+          <FilterMenu label="Outcome" single value={search.status && [search.status]} onChange={(v) => set({ status: v?.[0] as typeof search.status })} options={[{ value: 'error', label: 'Failed' }, { value: 'ok', label: 'Worked' }]} />
+          <FilterPill label="Time taken" on={between(search.min_ms, search.max_ms)} onClear={() => set({ min_ms: undefined, max_ms: undefined })} className="w-72 p-3">
+            <Bounds key={`${search.min_ms}-${search.max_ms}`} min={search.min_ms} max={search.max_ms} onCommit={(min_ms, max_ms) => set({ min_ms, max_ms })} />
+          </FilterPill>
+          <FilterPill label="Operation" on={search.operation} onClear={() => set({ operation: undefined })} className="w-72 p-3">
+            <Asked key={search.operation} label="Operation" value={search.operation} placeholder="POST /checkout" onCommit={(operation) => set({ operation })} />
+          </FilterPill>
+          <FilterMenu
+            label="Kind"
+            single
+            value={search.protocol && [search.protocol]}
+            onChange={(v) => set({ protocol: v?.[0] as typeof search.protocol })}
+            options={[{ value: 'http', label: 'HTTP' }, { value: 'grpc', label: 'gRPC' }, { value: 'messaging', label: 'Messages and events' }, { value: 'db', label: 'Databases' }]}
+          />
+          <FilterPill label="Attribute" on={where.length > 0 && where.join(', ')} onClear={() => set({ where: undefined })} className="w-80 p-3">
+            <p className="pb-2.5 text-sm text-pretty text-muted-foreground">Only spans that carry it, like <code>service.version:3.2.0</code></p>
+            <WhereChips where={where} onChange={(w) => set({ where: w.length ? w : undefined })} />
+          </FilterPill>
+          {filtered && <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => navigate({ search: { range: search.range, from: search.from, to: search.to, all: search.all }, replace: true })}>Clear all</Button>}
+          <div className="sm:ml-auto">
+            <Segmented label="Which spans" value={search.all ? 'all' : 'roots'} onChange={(v) => set({ all: v === 'all' || undefined })} options={[{ value: 'roots', label: 'Requests' }, { value: 'all', label: 'Every call in them' }]} />
+          </div>
+        </FilterBar>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-          <ErrorBox error={result.error} />
-          <StatStrip loading={result.isLoading}>
-            <Stat label={search.all ? 'Spans' : 'Traces'} value={compact(result.data?.total)} />
-            <Stat label="Errors" value={compact(result.data?.errors)} tone={result.data?.errors ? 'error' : undefined} hint={result.data?.total ? percent(result.data.errors / result.data.total) : undefined} />
-            <Stat label="p50" value={duration(result.data?.p50_ms)} />
-            <Stat label="p95" value={duration(result.data?.p95_ms)} />
-            <Stat label="p99" value={duration(result.data?.p99_ms)} />
-            <Stat label="Max" value={duration(result.data?.max_ms)} />
-          </StatStrip>
-          {!!result.data?.total && (
-            <WhatsDifferent
-              filters={{ ...window, service: search.service, operation: search.operation, where: search.where }}
-              hasErrors={result.data.errors > 0}
-              p95={result.data.p95_ms}
-              onPick={(key, value) =>
-                key === 'service'
-                  ? set({ service: [value] })
-                  : key === 'operation'
-                    ? set({ operation: value })
-                    : set({ where: [...(search.where ?? []).filter((w) => !w.startsWith(`${key}:`)), `${key}:${value}`] })
-              }
-            />
-          )}
-          {!!result.data?.histogram.length && (
-            <Panel
-              title="Latency distribution"
-              actions={
-                (search.min_ms !== undefined || search.max_ms !== undefined) && (
-                  <button type="button" className="text-[11.5px] text-primary hover:underline" onClick={() => set({ min_ms: undefined, max_ms: undefined })}>
-                    Clear {duration(search.min_ms ?? 0)}–{search.max_ms ? duration(search.max_ms) : '∞'}
-                  </button>
-                )
-              }
-              bodyClassName="p-3"
-            >
-              <LatencyHistogram buckets={result.data.histogram} p50={result.data.p50_ms} p95={result.data.p95_ms} onPick={(b) => set({ min_ms: Math.floor(b.from_ms), max_ms: Math.ceil(b.to_ms) })} />
-            </Panel>
-          )}
-          <Panel title={result.data ? `Latest ${spans.length} of ${compact(result.data.total)}` : 'Results'} bodyClassName="p-0">
-            {result.isLoading ? (
-              <Loading rows={10} />
-            ) : spans.length === 0 ? (
-              <Empty icon={<Waypoints className="size-5" />} title="No traces match">
-                Widen the time range or remove a filter.
-              </Empty>
-            ) : (
-              <div className="scrollbar-thin overflow-x-auto">
-                <table className="w-full text-left text-[12.5px]">
-                  <thead>
-                    <tr className="h-8 border-b text-muted-foreground">
-                      <th className="px-3 font-normal">Time</th>
-                      <th className="px-3 font-normal">Service</th>
-                      <th className="px-3 font-normal">Operation</th>
-                      <th className="w-[26%] px-3 font-normal">Duration</th>
-                      <th className="px-3 font-normal">Size</th>
-                      <th className="px-3 font-normal">Status</th>
-                      <th className="px-3 font-normal">Trace</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {spans.map((s) => (
-                      <tr key={s.span_id} className="h-8 border-b border-border/60 last:border-0 hover:bg-row-hover">
-                        <td className="num px-3 whitespace-nowrap text-muted-foreground">{clock(s.timestamp)}</td>
-                        <td className="max-w-40 px-3"><ServiceName name={s.service} /></td>
-                        <td className="max-w-[24rem] px-3" title={s.name}>
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <span className="num truncate">{s.name}</span>
-                            {(() => {
-                              const p = listedProtocol(s.protocol, s.system)
-                              return p && p.protocol !== 'http' ? <ProtocolBadge {...p} /> : null
-                            })()}
-                          </span>
-                        </td>
-                        <td className="px-3">
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 flex-1 rounded-full bg-muted">
-                              <div className="h-full rounded-full" style={{ width: `${Math.max(1, (s.duration_ms / longest) * 100)}%`, background: s.status_code === 2 ? 'var(--error)' : serviceColor(s.service) }} />
-                            </div>
-                            <span className="num w-16 text-right">{duration(s.duration_ms)}</span>
-                          </div>
-                        </td>
-                        <td className="num px-3 whitespace-nowrap text-[11.5px] text-muted-foreground" title={s.trace_spans === null ? undefined : `${s.trace_spans} spans across ${s.trace_services} services`}>
-                          {s.trace_spans === null ? '–' : (
-                            <>
-                              {s.trace_spans} <span className="text-faint">spans ·</span> {s.trace_services} <span className="text-faint">svc</span>
-                              {!!s.trace_errors && <span className="ml-1.5 rounded-[3px] bg-error/15 px-1 text-error">{s.trace_errors} failed</span>}
-                            </>
-                          )}
-                        </td>
-                        <td className="px-3 whitespace-nowrap">
-                          <StatusCell code={s.status_code} http={s.http_status_code} method={s.http_method} />
-                        </td>
-                        <td className="px-3">
-                          <Link
-                            to="/traces/$traceId"
-                            params={{ traceId: s.trace_id }}
-                            search={{ span: s.span_id }}
-                            className="num text-[12px] text-primary hover:underline"
-                          >
-                            {s.trace_id.slice(0, 12)}
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        <Once of={[result]} rows={12}>
+          {found?.total ? (
+            <>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-9 @4xl:grid-cols-2">
+                <Panel title="How long they take" bodyClassName="grid gap-6">
+                  <StatStrip className="grid-cols-2 @md:grid-cols-4">
+                    <Stat label="p50" value={duration(found.p50_ms)} />
+                    <Stat label="p95" value={duration(found.p95_ms)} />
+                    <Stat label="p99" value={duration(found.p99_ms)} />
+                    <Stat label="Slowest" value={duration(found.max_ms)} />
+                  </StatStrip>
+                  {found.histogram.length > 0 && <Latency buckets={found.histogram} p50={found.p50_ms} p95={found.p95_ms} onPick={(b) => set({ min_ms: Math.floor(b.from_ms), max_ms: Math.ceil(b.to_ms) })} />}
+                </Panel>
+                <Apart filters={{ ...window, service: search.service, operation: search.operation, where: search.where }} failures={found.errors > 0} p95={found.p95_ms} onPick={pick} />
               </div>
-            )}
-          </Panel>
-        </div>
+              <Panel title={found.spans.length < found.total ? `The latest ${found.spans.length}` : 'All of them'}>
+                <DataTable rows={found.spans} rowKey={(s) => s.trace_id + s.span_id} onRowClick={(s) => navigate({ to: '/traces/$traceId', params: { traceId: s.trace_id }, search: { span: s.span_id } })} columns={columns(found.spans)} />
+              </Panel>
+            </>
+          ) : (
+            <Empty icon={<Waypoints />} title={`No ${what} match`}>Widen the time range or take a filter off.</Empty>
+          )}
+        </Once>
       </div>
     </>
   )
 }
 
+const between = (min?: number, max?: number) => (min !== undefined && max !== undefined ? `${duration(min)} to ${duration(max)}` : min !== undefined ? `over ${duration(min)}` : max !== undefined && `up to ${duration(max)}`)
+
+/** What one call was: whether it worked, who answered what, how long it took against the slowest here, and how much it set off. */
+function columns(spans: SpanListItem[]): Column<SpanListItem>[] {
+  const slowest = Math.max(1, ...spans.map((s) => s.duration_ms))
+  return [
+    {
+      key: 'operation',
+      header: 'Request',
+      cell: (s) => {
+        const p = listedProtocol(s.protocol, s.system)
+        return (
+          <span className="flex max-w-[26rem] items-center gap-2.5" title={s.name}>
+            <Lamp tone={s.status_code === 2 ? 'red' : 'grey'} says={s.status_code === 2 ? 'failed' : undefined} />
+            <Link to="/traces/$traceId" params={{ traceId: s.trace_id }} search={{ span: s.span_id }} tabIndex={-1} onClick={(e) => e.stopPropagation()} className="truncate font-semibold">{s.name}</Link>
+            {p && p.protocol !== 'http' && <ProtocolBadge {...p} />}
+          </span>
+        )
+      },
+      sort: (s) => s.name,
+    },
+    {
+      key: 'duration',
+      header: 'Time taken',
+      cell: (s) => (
+        <span className="flex items-center justify-end gap-3">
+          <span className="block h-2 w-28 @4xl:w-40"><span className={cn('block h-full min-w-[3px] rounded-[3px]', s.status_code === 2 ? 'bg-red' : 'bg-bar')} style={{ width: `${(s.duration_ms / slowest) * 100}%` }} /></span>
+          <span className="w-16 text-foreground">{duration(s.duration_ms)}</span>
+        </span>
+      ),
+      sort: (s) => s.duration_ms,
+      align: 'right',
+    },
+    { key: 'service', header: 'Answered by', cell: (s) => s.service, sort: (s) => s.service },
+    { key: 'answer', header: 'Answer', cell: (s) => <span className={cn('num', s.status_code === 2 && 'font-medium text-error')}>{s.http_status_code || (s.status_code === 2 ? 'failed' : '')}</span>, sort: (s) => s.http_status_code },
+    {
+      key: 'spans',
+      header: 'Set off',
+      cell: (s) =>
+        s.trace_spans !== null && (
+          <span className="num">
+            {compact(s.trace_spans)} {s.trace_spans === 1 ? 'call' : 'calls'} in {s.trace_services} {s.trace_services === 1 ? 'service' : 'services'}
+            {!!s.trace_errors && <span className="font-medium text-error">, {compact(s.trace_errors)} failed</span>}
+          </span>
+        ),
+      sort: (s) => s.trace_spans ?? 0,
+    },
+    { key: 'time', header: 'At', cell: (s) => clock(s.timestamp), sort: (s) => s.timestamp, align: 'right' },
+  ]
+}
+
 type Difference = { key: string; value: string; selected: number; rest: number; selected_share: number; rest_share: number }
+const FEW = 5
 
 /**
  * What sets the failed (or slow) requests apart: attribute values far commoner among them than among the
- * rest. Clicking one narrows the search to it.
+ * rest. Pressing one narrows the search to it.
  */
-function WhatsDifferent({ filters, hasErrors, p95, onPick }: { filters: Params; hasErrors: boolean; p95: number; onPick: (key: string, value: string) => void }) {
-  const [by, setBy] = useState<'errors' | 'slow'>(hasErrors ? 'errors' : 'slow')
+function Apart({ filters, failures, p95, onPick }: { filters: Params; failures: boolean; p95: number; onPick: (key: string, value: string) => void }) {
+  const [by, setBy] = useState<'errors' | 'slow'>(failures ? 'errors' : 'slow')
+  const [whole, setWhole] = useState(false)
   const slow = Math.max(1, Math.round(p95))
-  const result = useApi<{ selected: number; rest: number; differences: Difference[] }>('/v1/traces/compare', { ...filters, by, slow_ms: by === 'slow' ? slow : undefined })
-  const label = by === 'errors' ? 'failed' : `slower than ${duration(slow)}`
-  const diffs = result.data?.differences ?? []
+  const { data, error } = useApi<{ selected: number; rest: number; differences: Difference[] }>('/v1/traces/compare', { ...filters, by, slow_ms: by === 'slow' ? slow : undefined })
+  const these = by === 'errors' ? 'failed' : 'slow'
+  const all = data?.differences ?? []
+  const share = (v: number) => `${Math.round(v * 100)}%`
   return (
-    <Panel
-      title="What's different"
-      actions={
-        <Segmented
-          label="Compare"
-          value={by}
-          onChange={setBy}
-          options={[
-            { value: 'errors', label: 'Failed' },
-            { value: 'slow', label: `Slower than p95` },
-          ]}
-        />
-      }
-      bodyClassName="p-0"
-    >
-      {result.isLoading ? (
-        <Loading rows={4} />
-      ) : !result.data?.selected ? (
-        <Empty title={by === 'errors' ? 'Nothing failed' : 'Nothing that slow'}>No {label} requests in this search to compare.</Empty>
-      ) : !diffs.length ? (
-        <Empty title="Nothing stands out">The {compact(result.data.selected)} {label} requests look like the rest: no attribute value is much commoner among them.</Empty>
-      ) : (
-        <div>
-          <p className="border-b px-3 py-2 text-[11.5px] text-faint">
-            Among {compact(result.data.selected)} {label} requests against {compact(result.data.rest)} others. Click a value to search for it.
-          </p>
-          <ul className="text-[12px]">
-            {diffs.map((d) => (
-              <li key={`${d.key}=${d.value}`}>
-                <button type="button" onClick={() => onPick(d.key, d.value)} className="grid w-full grid-cols-[minmax(0,1fr)_200px_140px] items-center gap-4 border-b border-border/50 px-3 py-1.5 text-left hover:bg-row-hover">
-                  <span className="num min-w-0 truncate">
-                    <span className="text-muted-foreground">{d.key}</span> = {d.value}
-                  </span>
-                  <span className="grid gap-0.5">
-                    <span className="h-1.5 overflow-hidden rounded-full bg-secondary">
-                      <span className="block h-full" style={{ width: `${d.selected_share * 100}%`, background: by === 'errors' ? 'var(--error)' : 'var(--warn)' }} />
-                    </span>
-                    <span className="h-1.5 overflow-hidden rounded-full bg-secondary">
-                      <span className="block h-full bg-faint" style={{ width: `${d.rest_share * 100}%` }} />
-                    </span>
-                  </span>
-                  <span className="num text-right text-[11.5px] whitespace-nowrap text-muted-foreground" title={`${d.selected} of the ${label} requests, ${d.rest} of the others`}>
-                    <span className={by === 'errors' ? 'text-error' : 'text-warn'}>{Math.round(d.selected_share * 100)}%</span> vs {Math.round(d.rest_share * 100)}% of others
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <Panel title={by === 'errors' ? 'What the failed ones share' : 'What the slow ones share'} actions={<Segmented label="Compare" value={by} onChange={setBy} options={[{ value: 'errors', label: 'Failed' }, { value: 'slow', label: `Over ${duration(slow)}` }]} />}>
+      <Once of={[{ data, error }]} rows={FEW}>
+        {!data?.selected ? (
+          <Empty slim title={by === 'errors' ? 'Nothing failed' : 'Nothing that slow'}>There is nothing to compare here.</Empty>
+        ) : !all.length ? (
+          <Empty slim title="Nothing stands out">{data.selected === 1 ? `The one ${these} call looks` : `The ${compact(data.selected)} ${these} calls look`} like the rest.</Empty>
+        ) : (
+          <>
+            <DataTable
+              rows={whole ? all : all.slice(0, FEW)}
+              rowKey={(d) => `${d.key}=${d.value}`}
+              onRowClick={(d) => onPick(d.key, d.value)}
+              columns={[
+                { key: 'what', header: `Among ${compact(data.selected)} ${these} calls, ${compact(data.rest)} others`, cell: (d) => <span className="grid max-w-[24rem] grid-cols-[minmax(0,1fr)] py-1 leading-tight" title={`${d.key} = ${d.value}`}><span className="truncate font-semibold">{d.value}</span><span className="truncate text-xs font-normal text-muted-foreground">{d.key}</span></span> },
+                { key: 'these', header: by === 'errors' ? 'Failed' : 'Slow', cell: (d) => <span className="flex items-center justify-end gap-3"><Meter value={d.selected_share} tone={by === 'errors' ? 'red' : 'amber'} className="w-20" /><span className="w-9 font-semibold text-foreground">{share(d.selected_share)}</span></span>, sort: (d) => d.selected_share, align: 'right' },
+                { key: 'others', header: 'Others', cell: (d) => share(d.rest_share), sort: (d) => d.rest_share, align: 'right' },
+              ]}
+            />
+            {all.length > FEW && <Button variant="ghost" size="sm" className="mt-1 -ml-3.5 text-muted-foreground" onClick={() => setWhole(!whole)}>{whole ? 'Show fewer' : `Show all ${all.length}`}</Button>}
+          </>
+        )}
+      </Once>
     </Panel>
   )
 }
 
 /**
- * How long the matching requests took: bars on a logarithmic scale (ten per power of ten), failures in red,
- * with the p50 and p95 marked. Clicking a bar narrows the search to that latency.
+ * How long the matching requests took: bars on a logarithmic scale (ten per power of ten), failures in red at the
+ * foot, with the p50 and p95 marked. Pressing a bar narrows the search to that latency.
  */
-function LatencyHistogram({ buckets, p50, p95, onPick }: { buckets: LatencyBucket[]; p50: number; p95: number; onPick: (b: LatencyBucket) => void }) {
-  const first = Math.round(Math.log10(buckets[0]!.from_ms) * 10)
-  const last = Math.round(Math.log10(buckets.at(-1)!.from_ms) * 10)
+function Latency({ buckets, p50, p95, onPick }: { buckets: LatencyBucket[]; p50: number; p95: number; onPick: (b: LatencyBucket) => void }) {
+  const low = Math.round(Math.log10(buckets[0]!.from_ms) * 10)
+  const high = Math.round(Math.log10(buckets.at(-1)!.from_ms) * 10)
+  // At least a dozen bars wide, so that requests which all took the same time read as one narrow heap.
+  const room = Math.max(0, 12 - (high - low + 1))
+  const first = low - Math.ceil(room / 2)
+  const last = high + Math.floor(room / 2)
   const byIndex = new Map(buckets.map((b) => [Math.round(Math.log10(b.from_ms) * 10), b]))
   const every = Array.from({ length: last - first + 1 }, (_, i) => byIndex.get(first + i) ?? { from_ms: 10 ** ((first + i) / 10), to_ms: 10 ** ((first + i + 1) / 10), count: 0, errors: 0 })
   // A few very slow requests would stretch the axis over empty buckets: the axis ends where 99.9% of requests
@@ -317,86 +222,68 @@ function LatencyHistogram({ buckets, p50, p95, onPick }: { buckets: LatencyBucke
   const tail = rest.some((b) => b.count) ? { from_ms: rest[0]!.from_ms, to_ms: rest.at(-1)!.to_ms, count: rest.reduce((n, b) => n + b.count, 0), errors: rest.reduce((n, b) => n + b.errors, 0) } : null
   const max = Math.max(...all.map((b) => b.count), tail?.count ?? 0)
   const at = (ms: number) => ((Math.log10(Math.max(ms, all[0]!.from_ms)) * 10 - first) / all.length) * 100
+  // The whole powers of ten: 1 ms, 10 ms, 100 ms, 1 s. A short stretch has its two ends instead.
+  const tens = [0.01, 0.1, 1, 10, 100, 1000, 10_000, 100_000].filter((ms) => ms >= all[0]!.from_ms * 0.99 && at(ms) < 92)
+  const marks = tens.length > 1 ? tens : [all[0]!.from_ms, all.at(-1)!.to_ms]
+  const bar = (b: LatencyBucket, name: string, className?: string): ReactNode => (
+    <button
+      type="button"
+      key={b.from_ms}
+      disabled={!b.count}
+      onClick={() => onPick(b)}
+      title={`${name}: ${compact(b.count)}${b.errors ? `, ${compact(b.errors)} failed` : ''}`}
+      aria-label={`${name}: ${compact(b.count)}${b.errors ? `, ${compact(b.errors)} failed` : ''}. Show only these`}
+      className={cn('flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[4px] transition-opacity enabled:hover:opacity-70', className)}
+      style={{ height: `${b.count ? Math.max(3, (b.count / max) * 100) : 0}%` }}
+    >
+      <span className="w-full bg-red" style={{ height: `${(b.errors / Math.max(1, b.count)) * 100}%` }} />
+      <span className="w-full flex-1 bg-bar" />
+    </button>
+  )
   return (
-    <div className="grid gap-1.5">
-      <div className="flex h-24 items-end">
-      <div className="relative flex h-full flex-1 items-end gap-px">
-        {all.map((b) => (
-          <button
-            type="button"
-            key={b.from_ms}
-            disabled={!b.count}
-            onClick={() => onPick(b)}
-            title={`${duration(b.from_ms)}–${duration(b.to_ms)}: ${compact(b.count)} requests${b.errors ? `, ${compact(b.errors)} failed` : ''}`}
-            className="flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t-[2px] enabled:cursor-pointer enabled:hover:opacity-75"
-            style={{ height: `${b.count ? Math.max(3, (b.count / max) * 100) : 0}%` }}
-          >
-            <span className="w-full bg-error" style={{ height: `${(b.errors / Math.max(1, b.count)) * 100}%` }} />
-            <span className="w-full flex-1 bg-primary/70" />
-          </button>
-        ))}
-        {[
-          ['p50', p50],
-          ['p95', p95],
-        ].map(([label, ms]) => (
-          <span key={label} className="pointer-events-none absolute top-0 bottom-0 border-l border-dashed border-foreground/40" style={{ left: `${at(ms as number)}%` }}>
-            <span className="num absolute -top-0.5 left-1 text-[10.5px] whitespace-nowrap text-muted-foreground">
-              {label} {duration(ms as number)}
+    <div>
+      <div className="flex h-48 items-end border-b border-input pt-5">
+        <div className="relative flex h-full flex-1 items-end gap-[2px]">
+          {all.map((b) => bar(b, `${duration(b.from_ms)} to ${duration(b.to_ms)}`))}
+          {([['p50', p50], ['p95', p95]] as const).map(([label, ms]) => (
+            <span key={label} className="pointer-events-none absolute -top-5 bottom-0 border-l border-dashed border-foreground/45" style={{ left: `${at(ms)}%` }} aria-hidden>
+              <span className={cn('absolute top-0 text-xs text-muted-foreground', at(ms) > 88 || (label === 'p50' && at(p95) - at(p50) < 9) ? 'right-1.5' : 'left-1.5')}>{label}</span>
             </span>
-          </span>
-        ))}
+          ))}
+        </div>
+        {tail && bar(tail, `Over ${duration(tail.from_ms)}`, 'ml-3 max-w-6')}
       </div>
-        {tail && (
-          <button
-            type="button"
-            onClick={() => onPick(tail)}
-            title={`Slower than ${duration(tail.from_ms)}, up to ${duration(tail.to_ms)}: ${compact(tail.count)} requests${tail.errors ? `, ${compact(tail.errors)} failed` : ''}`}
-            className="ml-2 flex w-4 shrink-0 cursor-pointer flex-col-reverse overflow-hidden rounded-t-[2px] border-l border-dashed border-foreground/30 pl-px hover:opacity-75"
-            style={{ height: `${Math.max(3, (tail.count / max) * 100)}%` }}
-          >
-            <span className="w-full bg-error" style={{ height: `${(tail.errors / Math.max(1, tail.count)) * 100}%` }} />
-            <span className="w-full flex-1 bg-warn/70" />
-          </button>
-        )}
-      </div>
-      <div className="num flex justify-between text-[10.5px] text-faint">
-        <span>{duration(all[0]!.from_ms)}</span>
-        <span>{duration(all[Math.floor(all.length / 2)]!.from_ms)}</span>
-        <span>
-          {duration(all.at(-1)!.to_ms)}
-          {tail && <span className="ml-3 text-warn">+{compact(tail.count)} slower, up to {duration(tail.to_ms)}</span>}
-        </span>
+      <div className="num relative h-6 text-xs text-muted-foreground" aria-hidden>
+        {marks.map((ms) => <span key={ms} className="absolute top-1.5" style={at(ms) > 92 ? { right: 0 } : { left: `${at(ms)}%` }}>{duration(ms)}</span>)}
+        {tail && <span className="absolute top-1.5 right-0 bg-background pl-2">slower</span>}
       </div>
     </div>
   )
 }
 
-function StatusCell({ code, http, method }: { code: number; http: number; method: string }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <span className={cn('size-1.5 rounded-full', code === 2 ? 'bg-error' : 'bg-ok')} />
-      {http ? <span className={cn('num', http >= 500 ? 'text-error' : http >= 400 ? 'text-warn' : 'text-muted-foreground')}>{method} {http}</span> : <span className="text-muted-foreground">{code === 2 ? 'Error' : 'Ok'}</span>}
-    </span>
-  )
-}
-
-function Filter({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="border-b px-3 py-3">
-      <div className="mb-2 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">{title}</div>
-      {children}
-    </div>
-  )
-}
-
-function NumberField({ value, onCommit, placeholder, label }: { value?: number; onCommit: (v: number | undefined) => void; placeholder: string; label: string }) {
-  const [draft, setDraft] = useState(value === undefined ? '' : String(value))
-  const commit = () => onCommit(draft.trim() === '' || Number.isNaN(Number(draft)) ? undefined : Number(draft))
-  return <Input aria-label={label} inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} placeholder={placeholder} className="num h-7 rounded-md text-[12px]" />
-}
-
-function TextField({ value, onCommit, placeholder, label }: { value?: string; onCommit: (v: string | undefined) => void; placeholder: string; label: string }) {
+/** A field of a filter: taken over with Enter, or when one leaves it. */
+function Asked({ label, value, placeholder, onCommit }: { label: string; value?: string; placeholder: string; onCommit: (v: string | undefined) => void }) {
   const [draft, setDraft] = useState(value ?? '')
-  const commit = () => onCommit(draft.trim() || undefined)
-  return <Input aria-label={label} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} placeholder={placeholder} className="num h-7 rounded-md text-[12px]" />
+  const commit = () => draft.trim() !== (value ?? '') && onCommit(draft.trim() || undefined)
+  return <Input autoFocus aria-label={label} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} placeholder={placeholder} className="h-8 text-sm" />
+}
+
+/** The least and the most time a request may have taken, in milliseconds. */
+function Bounds({ min, max, onCommit }: { min?: number; max?: number; onCommit: (min?: number, max?: number) => void }) {
+  const [from, setFrom] = useState(min === undefined ? '' : String(min))
+  const [to, setTo] = useState(max === undefined ? '' : String(max))
+  const number = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? undefined : Number(s))
+  return (
+    <form
+      className="grid grid-cols-2 items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onCommit(number(from), number(to))
+      }}
+    >
+      <Field label="At least, ms"><Input autoFocus aria-label="Minimum duration" inputMode="decimal" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="0" className="num h-8 text-sm" /></Field>
+      <Field label="At most, ms"><Input aria-label="Maximum duration" inputMode="decimal" value={to} onChange={(e) => setTo(e.target.value)} placeholder="any" className="num h-8 text-sm" /></Field>
+      <Button type="submit" size="sm" className="col-span-2">Show these</Button>
+    </form>
+  )
 }

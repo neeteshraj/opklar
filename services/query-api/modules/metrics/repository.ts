@@ -1,5 +1,5 @@
 // Metric points: the catalog, the keys points carry, and per-bucket values for each kind of metric.
-import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
+import { added, attributeFilters, BEFORE_SECONDS, before, type Db, SINCE } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
@@ -50,14 +50,15 @@ export class MetricRepository extends BaseRepository {
   }
 
   /**
-   * Values per bucket of `step` seconds, from `cut` on, per group. Reads from one step before the window,
-   * so the first bucket's counters have a previous point to subtract.
+   * Values per bucket of `step` seconds, from `cut` on, per group. What a counter added between two points is shared
+   * out over the buckets by the seconds between them that each has, so a steady counter is a flat line however its
+   * points fall, and what the buckets add up to is what was counted.
    */
   async points(project: string, metric: string, kind: Kind, agg: string, q: MetricQuery, w: Window, step: number): Promise<PointRow[]> {
     const params: Record<string, unknown> = {
       project,
       metric,
-      from: (w.from - step * 1000) / 1000,
+      from: w.from / 1000 - Math.max(step, BEFORE_SECONDS),
       cut: Math.floor(w.from / 1000 / step) * step,
       to: w.to / 1000,
       step,
@@ -86,8 +87,14 @@ export class MetricRepository extends BaseRepository {
     const filter = conditions.join(' AND ')
     const gSelect = groups.map((g) => `${g.expr} AS ${g.alias}`).join(', ')
     const gList = groups.length ? `, ${groups.map((g) => g.alias).join(', ')}` : ''
-    const bucket = `toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket`
-    const window = 'OVER (PARTITION BY series ORDER BY timestamp ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)'
+    const bucket = 'toUnixTimestamp(toStartOfInterval(timestamp, toIntervalSecond({step:UInt32}))) AS bucket'
+    // The points once for each bucket between the one before (`since`) and them (`till`), with the part of that time in it.
+    const spread = (columns: string) => `(
+      SELECT *, toFloat64(intDiv(till, {step:UInt32}) - nth) * {step:UInt32} AS bucket,
+             if(since < till, (least(till, bucket + {step:UInt32}) - greatest(since, bucket)) / (till - since), 1) AS part
+      FROM (SELECT ${columns}, toFloat64(timestamp) AS till, toFloat64(${SINCE}) AS since FROM metric_points WHERE ${filter})
+      ARRAY JOIN range(toUInt32(intDiv(till, {step:UInt32}) - intDiv(since, {step:UInt32})) + 1) AS nth
+      WHERE part > 0 AND bucket >= {cut:UInt64})`
 
     let rows: Record<string, any>[]
     if (kind === 'gauge' || kind === 'updown') {
@@ -99,33 +106,27 @@ export class MetricRepository extends BaseRepository {
          WHERE bucket >= {cut:UInt64} GROUP BY bucket${gList} ORDER BY bucket`,
         params,
       )
-    } else if (kind === 'counter') {
-      // Differences between consecutive points of a series; a drop means the counter restarted.
+    } else if (kind === 'counter' || agg === 'rate') {
+      // A histogram's rate is that of its count. Per second of the bucket's time that is known: up to its end, or up to the
+      // last point where the next one may still come.
+      const seconds = 'least(if(last + every < ended, ended, last), ended) - bucket'
       rows = await this.rows(
-        `SELECT bucket${gList}, ${agg === 'rate' ? 'sum(delta) / {step:UInt32}' : 'sum(delta)'} AS value FROM (
-           SELECT ${bucket}${gSelect ? `, ${gSelect}` : ''},
-                  if(temporality = 'delta', value, if(value < prev, value, value - prev)) AS delta
-           FROM (SELECT timestamp, temporality, value, attributes, resource, service, lagInFrame(value, 1, value) ${window} AS prev
-                 FROM metric_points WHERE ${filter}))
-         WHERE bucket >= {cut:UInt64} GROUP BY bucket${gList} ORDER BY bucket`,
+        `SELECT bucket${gList}, sum(${agg === 'rate' ? `more / (${seconds})` : 'more'}) AS value FROM (
+           SELECT bucket${gList}, sum(added * part) AS more, max(till) AS last, argMax(till - since, (till, -since)) AS every, least(bucket + {step:UInt32}, {to:Float64}) AS ended
+           FROM ${spread(`series${gSelect ? `, ${gSelect}` : ''}, ${added(kind === 'counter' ? 'value' : 'toFloat64(count)')} AS added`)}
+           GROUP BY series, bucket${gList})
+         GROUP BY bucket${gList} ORDER BY bucket`,
         params,
       )
     } else if (kind === 'histogram') {
       // Per bucket and bucket layout: the bucket counts, observations and sum added since the previous point.
+      const again = "temporality = 'delta' OR count < prev_n"
       rows = await this.rows(
-        `SELECT bucket${gList}, bounds AS b, sumForEach(dc) AS counts, sum(dn) AS n, sum(ds) AS s FROM (
-           SELECT ${bucket}${gSelect ? `, ${gSelect}` : ''}, bounds,
-                  if(temporality = 'delta' OR prev_b != bounds OR length(prev_c) != length(bucket_counts) OR count < prev_n, arrayMap(a -> toInt64(a), bucket_counts),
-                     arrayMap((a, b) -> toInt64(a) - toInt64(b), bucket_counts, prev_c)) AS dc,
-                  if(temporality = 'delta' OR count < prev_n, toInt64(count), toInt64(count) - toInt64(prev_n)) AS dn,
-                  if(temporality = 'delta' OR count < prev_n, sum, sum - prev_s) AS ds
-           FROM (SELECT timestamp, temporality, bounds, bucket_counts, count, sum, attributes, resource, service,
-                        lagInFrame(bucket_counts, 1, bucket_counts) ${window} AS prev_c,
-                        lagInFrame(bounds, 1, bounds) ${window} AS prev_b,
-                        lagInFrame(count, 1, count) ${window} AS prev_n,
-                        lagInFrame(sum, 1, sum) ${window} AS prev_s
-                 FROM metric_points WHERE ${filter}))
-         WHERE bucket >= {cut:UInt64} GROUP BY bucket${gList}, bounds ORDER BY bucket`,
+        `SELECT bucket${gList}, bounds AS b, sumForEach(arrayMap(c -> c * part, dc)) AS counts, sum(dn * part) AS n, sum(ds * part) AS s
+         FROM ${spread(`bounds${gSelect ? `, ${gSelect}` : ''}, ${before('bucket_counts', '[]')} AS prev_c, ${before('bounds', '[]')} AS prev_b, ${before('count', '0')} AS prev_n, ${before('sum', '0')} AS prev_s,
+                  if(${again} OR prev_b != bounds OR length(prev_c) != length(bucket_counts), arrayMap(a -> toFloat64(a), bucket_counts), arrayMap((a, b) -> toFloat64(a) - toFloat64(b), bucket_counts, prev_c)) AS dc,
+                  if(${again}, toFloat64(count), toFloat64(count) - toFloat64(prev_n)) AS dn, if(${again}, sum, sum - prev_s) AS ds`)}
+         GROUP BY bucket${gList}, bounds ORDER BY bucket`,
         params,
       )
     } else {

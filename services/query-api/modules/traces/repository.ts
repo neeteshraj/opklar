@@ -1,8 +1,9 @@
 // Spans and the per-minute span metrics: services, operations, dependencies, search, one trace, the map.
-import { attributeFilters, between, chTime, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
+import { attributeFilters, between, chTime, stepOf, urlHost, type Db, windowParams } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { Repository } from '../../../shared/di.ts'
 import type { Window } from '../../lib/http.ts'
+import { PROVIDER } from '../llm/repository.ts'
 import type { CompareQuery, SearchQuery, SeriesQuery, ServiceSettings } from './schema.ts'
 
 /** Spans that callers see: a service's entry points. */
@@ -13,6 +14,10 @@ export const PROTOCOL = `multiIf(attributes['messaging.system'] != '', 'messagin
   db_system != '', 'db', http_method != '' OR mapContains(attributes, 'http.request.method') OR mapContains(attributes, 'http.method'), 'http', '')`
 /** Which broker, RPC system or database, when the protocol has one. */
 export const PROTOCOL_SYSTEM = `multiIf(attributes['messaging.system'] != '', attributes['messaging.system'], attributes['rpc.system'] != '', attributes['rpc.system'], db_system)`
+
+/** Whom a client span called, for a coalesce: the peer service if instrumented, else the host it names or its URL does, else a language model's provider. */
+export const CALLED = `nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
+  nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, ''), nullIf(${PROVIDER}, '')`
 
 /** Apdex counts: requests, those within T (satisfied) and those within 4T (tolerating). Failed requests are neither. */
 export type ApdexCounts = { n: number; sat: number; tol: number }
@@ -150,6 +155,15 @@ export class TraceRepository extends BaseRepository {
     )
   }
 
+  /** When each of these versions was first seen at all: a range tells only when it was first seen in it. */
+  firstSeen(project: string, service: string, versions: string[]) {
+    return this.rows<{ version: string; first: string }>(
+      `SELECT version, formatDateTime(min(first_seen), '%FT%TZ', 'UTC') AS first FROM service_versions
+       WHERE project_id = {project:String} AND service = {service:String} AND version IN {versions:Array(String)} GROUP BY version`,
+      { project, service, versions },
+    )
+  }
+
   /** What a service calls, from its client spans: endpoints by host or peer service, databases by operation and table. */
   dependencies(project: string, service: string, w: Window) {
     const params = { project, service, ...windowParams(w) }
@@ -157,9 +171,7 @@ export class TraceRepository extends BaseRepository {
     const stats = `count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.95, 0.99)(duration_ns) AS q`
     return Promise.all([
       this.rows(
-        `SELECT coalesce(nullIf(peer_service, ''), nullIf(attributes['server.address'], ''), nullIf(attributes['net.peer.name'], ''),
-                         nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, ''), 'unknown') AS target,
-                ${stats}
+        `SELECT coalesce(${CALLED}, 'unknown') AS target, ${stats}
          FROM spans WHERE ${scope} AND db_system = ''
          GROUP BY target ORDER BY n DESC LIMIT 200`,
         params,
@@ -304,8 +316,7 @@ export class TraceRepository extends BaseRepository {
       // already edges above, from their own spans.
       this.rows<EdgeRow & { messaging: string; protocol: string; system: string }>(
         `SELECT service AS source, ${PROTOCOL} AS protocol, any(${PROTOCOL_SYSTEM}) AS system,
-                coalesce(nullIf(attributes['messaging.destination.name'], ''), nullIf(peer_service, ''), nullIf(attributes['server.address'], ''),
-                         nullIf(attributes['net.peer.name'], ''), nullIf(${urlHost("attributes['url.full']")}, ''), nullIf(${urlHost("attributes['http.url']")}, '')) AS target,
+                coalesce(nullIf(attributes['messaging.destination.name'], ''), ${CALLED}, '') AS target,
                 any(attributes['messaging.system']) AS messaging, count() AS calls, countIf(status_code = 2) AS errors, quantile(0.95)(duration_ns) AS p95
          FROM spans WHERE ${scope} AND kind IN ('client', 'producer') AND db_system = ''
          GROUP BY source, target, protocol
@@ -345,8 +356,8 @@ export class TraceRepository extends BaseRepository {
    * Calls, errors and latency quantiles per bucket of `step` seconds, per group. From the per-minute
    * rollup, unless attributes are filtered on: those need the raw spans.
    */
-  series(project: string, q: SeriesQuery, w: Window, step: number) {
-    const params: Record<string, unknown> = { project, step, ...windowParams(w) }
+  series(project: string, q: SeriesQuery, w: Window, step: number, origin: number) {
+    const params: Record<string, unknown> = { project, step, origin, ...windowParams(w) }
     const raw = !!q.where?.length
     const conditions = ['project_id = {project:String}']
     conditions.push(raw ? between('timestamp') : 'minute >= toDateTime({from:Float64}) AND minute < toDateTime({to:Float64})')
@@ -361,12 +372,12 @@ export class TraceRepository extends BaseRepository {
     }
     if (raw) conditions.push(...attributeFilters(q.where, params))
     const group = q.group_by === 'operation' ? 'name' : q.group_by === 'service' ? 'service' : "''"
-    const time = raw ? 'timestamp' : 'minute'
+    const time = raw ? 'toUnixTimestamp64Milli(timestamp)' : 'toUnixTimestamp(minute) * 1000'
     const stats = raw
       ? 'count() AS n, countIf(status_code = 2) AS failed, quantiles(0.5, 0.9, 0.95, 0.99)(duration_ns) AS q'
       : `sum(calls) AS n, sum(errors) AS failed, ${QUANTILES}(duration) AS q`
     return this.rows<{ bucket: number; label: string; n: number; failed: number; q: number[] }>(
-      `SELECT toUnixTimestamp(toStartOfInterval(${time}, toIntervalSecond({step:UInt32}))) AS bucket, ${group} AS label, ${stats}
+      `SELECT ${stepOf(time)} AS bucket, ${group} AS label, ${stats}
        FROM ${raw ? 'spans' : 'span_metrics_1m'} WHERE ${conditions.join(' AND ')}
        GROUP BY bucket, label ORDER BY bucket`,
       params,

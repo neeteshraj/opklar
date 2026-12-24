@@ -1,351 +1,166 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Fragment, useState } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowLeft, Copy, Plus, Trash2 } from '@/components/icons'
-import { type Column, DataTable, Empty, ErrorBox, Loading, Panel, Segmented } from '@/components/kit'
-import { asJudged, MetricView } from '@/components/metric-chart'
-import { WatchPanel } from '@/components/replay-links'
+import { usePeople } from '@/components/alert-lookups'
+import { BellRing, CheckCheck, ChevronDown, ChevronUp, Siren } from '@/components/icons'
+import { DataTable, Empty, Lamp, Once, Segmented, State, type Tone } from '@/components/kit'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
-import { type AlertRule, type AlertSpec, api, type PanelQuery, useApi } from '@/lib/api'
-import { ago, clock, duration } from '@/lib/format'
+import { type AlertRule, type AlertSpec, api, useApi } from '@/lib/api'
+import { clock, compact, duration, hour, percent, roughly, when } from '@/lib/format'
+import { queryFormat } from '@/lib/query'
 import { useCan } from '@/lib/session'
 import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { dayName, standingOf } from './incident'
+import { briefOf, capital, type Incident, nameOf } from './incident-words'
 
-type Incident = {
-  id: string
-  rule_id: string
-  started: string
-  ended: string | null
-  end_state: string | null
-  first: string
-  last: string
-  firings: number
-  acked_by?: string
-  /** An alert rule, or an uptime check (rule_id "uptime:<check>"); null once deleted. */
-  rule: { id: string; name: string; severity: string; kind?: 'alert' | 'uptime'; query?: PanelQuery; condition?: { window_minutes: number } } | null
-}
-/** In words, when the rule or check is gone. */
-const deletedName = (ruleId: string) => (ruleId.startsWith('uptime:') ? 'A deleted uptime check' : 'A deleted rule')
-type Item = { at: string; kind: 'fired' | 'grew' | 'resolved' | 'nodata' | 'action' | 'deploy' | 'exception' | 'note'; text: string; actor?: string; link?: Record<string, string>; bad?: boolean }
-
-const SEVERITY: Record<string, string> = { critical: 'bg-error/15 text-error', warning: 'bg-warn/15 text-warn', info: 'bg-secondary text-muted-foreground' }
-const lasted = (i: Incident) => (i.ended ? Date.parse(i.ended) : Date.now()) - Date.parse(i.started)
-
-function Status({ i }: { i: Incident }) {
-  if (!i.ended) return <span className="rounded-[3px] bg-error/15 px-1.5 py-0.5 text-[11px] font-medium text-error">{i.acked_by ? 'Acknowledged' : 'Firing'}</span>
-  return <span className="rounded-[3px] bg-ok/15 px-1.5 py-0.5 text-[11px] font-medium text-ok">{i.end_state === 'nodata' ? 'Ended: no data' : 'Resolved'}</span>
-}
+export { IncidentPage } from './incident'
 
 export function IncidentsPage() {
-  const search = useSearch({ from: '/incidents' })
+  const { view } = useSearch({ from: '/incidents' })
+  return view === 'actions' ? <ActionItems /> : view === 'noise' ? <Noise /> : <IncidentList />
+}
+
+/** What happened, what is left to do about it, and which alerts cry wolf. */
+function Views() {
+  const { view } = useSearch({ from: '/incidents' })
   const navigate = useNavigate({ from: '/incidents' })
-  const openActions = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status: 'open' }).data?.actions.length ?? 0
-  const views = (
+  const left = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status: 'open' }).data?.actions.length
+  return (
     <Segmented
       label="View"
-      value={search.view ?? 'incidents'}
+      value={view ?? 'incidents'}
       onChange={(v) => navigate({ search: (s) => ({ ...s, view: v === 'incidents' ? undefined : v }) })}
       options={[
         { value: 'incidents', label: 'Incidents' },
-        { value: 'actions', label: `Action items${openActions ? ` · ${openActions} open` : ''}` },
+        { value: 'actions', label: <>Action items {!!left && <span className="num font-normal">{left}</span>}</> },
         { value: 'noise', label: 'Noise' },
       ]}
     />
   )
-  return search.view === 'actions' ? <ActionItems views={views} /> : search.view === 'noise' ? <Noise views={views} /> : <IncidentList views={views} />
 }
 
-function IncidentList({ views }: { views: React.ReactNode }) {
+const RANK: Record<string, number> = { critical: 0, warning: 2 }
+/** What goes on comes first: the worst at the top, and there what nobody has taken. */
+const urgency = (i: Incident) => (i.ended ? 9 : (RANK[i.rule?.severity ?? ''] ?? 4) + (i.acked_by ? 1 : 0))
+const lasted = (i: Incident) => (i.ended ? Date.parse(i.ended) : Date.now()) - Date.parse(i.started)
+
+function IncidentList() {
   const range = useTimeRange('7d', '90d')
-  const navigate = useNavigate()
-  const { data, error, isLoading } = useApi<{ incidents: Incident[] }>('/v1/incidents', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
-  const rows = data?.incidents ?? []
-  const open = rows.filter((i) => !i.ended).length
-  const columns: Column<Incident>[] = [
-    { key: 'status', header: 'Status', cell: (i) => <Status i={i} />, width: '130px', sort: (i) => (i.ended ? 1 : 0) },
-    {
-      key: 'rule',
-      header: 'Incident',
-      cell: (i) => (
-        <span className="grid min-w-0 gap-0.5">
-          <span className="flex items-center gap-2 font-medium">
-            {i.rule ? i.rule.name : <span className="text-faint">{deletedName(i.rule_id)}</span>}
-            {i.rule && <span className={cn('rounded-[3px] px-1.5 text-[10.5px] font-medium', SEVERITY[i.rule.severity] ?? SEVERITY.info)}>{i.rule.severity}</span>}
-          </span>
-          <span className="truncate text-[12px] text-muted-foreground">{i.last}</span>
-        </span>
-      ),
-    },
-    { key: 'started', header: 'Began', cell: (i) => <span className="grid"><span className="num">{clock(i.started)}</span><span className="text-[11.5px] text-faint">{ago(i.started)}</span></span>, sort: (i) => i.started, width: '170px' },
-    { key: 'lasted', header: 'Lasted', cell: (i) => <span className="num">{duration(lasted(i))}{i.ended ? '' : ' so far'}</span>, sort: lasted, align: 'right', width: '130px' },
-  ]
+  const list = useApi<{ incidents: Incident[] }>('/v1/incidents', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
+  const all = list.data?.incidents ?? []
+  const open = all.filter((i) => !i.ended)
+  const free = open.filter((i) => !i.acked_by).length
+  const state: { tone: Tone; words: string } = open.length
+    ? { tone: open.some((i) => i.rule?.severity === 'critical' && !i.acked_by) ? 'red' : 'amber', words: `${open.length} going on, ${free === 0 ? 'all taken' : free === open.length ? 'nobody is on it' : `${free} not taken`}` }
+    : { tone: 'green', words: 'Nothing is going on' }
   return (
     <>
-      <PageBar title="Incidents">
+      <PageBar title="Incidents" state={list.data && <State tone={state.tone}>{state.words}</State>}>
         <TimeRangePicker fallback="7d" max="90d" />
       </PageBar>
-      <div className="grid gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
-          {views}
-          {open > 0 && <span className="rounded-full bg-error/12 px-2.5 py-0.5 font-medium text-error">{open} still firing</span>}
-          <span>Each time an alert rule starts firing, or an uptime check goes down, until it resolves, with everything that happened around it.</span>
-        </div>
-        <ErrorBox error={error} />
-        <Panel bodyClassName="p-0">
-          {isLoading ? (
-            <Loading rows={6} />
+      <div className="page gap-6 @container">
+        <Views />
+        <Once of={[list]} rows={8}>
+          {all.length ? (
+            <Days incidents={all} />
           ) : (
-            <DataTable
-              rows={rows}
-              columns={columns}
-              rowKey={(i) => i.id}
-              initialSort={{ key: 'status', desc: false }}
-              onRowClick={(i) => navigate({ to: '/incidents/$id', params: { id: i.id } })}
-              empty={
-                <Empty icon={<AlertTriangle className="size-5" />} title="No incidents in this period">
-                  An incident begins when an alert rule starts firing or an uptime check goes down. <Link to="/alerts" className="underline">Alert rules</Link> · <Link to="/uptime" className="underline">Uptime</Link>
-                </Empty>
-              }
-            />
-          )}
-        </Panel>
-      </div>
-    </>
-  )
-}
-
-type ReviewDoc = { summary: string; root_cause: string; went_well: string; went_badly: string; actions: { text: string; owner: string; done: boolean }[] }
-type ReviewView = { saved: boolean; updated_at: string | null; author: string | null; review: ReviewDoc; facts: { to_ack: number | null; to_resolve: number | null }; markdown: string }
-
-const SECTIONS: [keyof Omit<ReviewDoc, 'actions'>, string, string][] = [
-  ['summary', 'Summary', 'What happened, for someone who was not there'],
-  ['root_cause', 'Root cause', 'Why it happened'],
-  ['went_well', 'What went well', ''],
-  ['went_badly', 'What went badly', ''],
-]
-
-/** The review: drafted from the timeline, written up by the team, shared as Markdown. */
-function ReviewPanel({ id, editable }: { id: string; editable: boolean }) {
-  const path = `/v1/incidents/${encodeURIComponent(id)}/review`
-  const { data, error } = useApi<ReviewView>(path)
-  const queryClient = useQueryClient()
-  const [doc, setDoc] = useState<ReviewDoc | null>(null)
-  const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    if (data) setDoc(data.review)
-  }, [data])
-  if (!data || !doc) return <ErrorBox error={error} />
-  const dirty = JSON.stringify(doc) !== JSON.stringify(data.review)
-  const save = async () => {
-    setSaving(true)
-    try {
-      await api<ReviewView>(path, {}, { method: 'PUT', body: { ...doc, actions: doc.actions.filter((a) => a.text.trim()) } })
-      await queryClient.invalidateQueries({ queryKey: [path] })
-      toast.success('Review saved')
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSaving(false)
-    }
-  }
-  const copy = async () => {
-    await navigator.clipboard.writeText(data.markdown)
-    toast.success(dirty ? 'Copied the last saved version: save to include your changes' : 'Copied as Markdown')
-  }
-  const setAction = (k: number, patch: Partial<ReviewDoc['actions'][number]>) => setDoc({ ...doc, actions: doc.actions.map((a, i) => (i === k ? { ...a, ...patch } : a)) })
-  return (
-    <Panel
-      title="Review"
-      actions={
-        <span className="flex items-center gap-3 text-[11.5px] text-muted-foreground">
-          {data.saved ? `Saved by ${data.author} ${ago(data.updated_at!)}` : 'A draft from the timeline: not saved yet'}
-          <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={copy}>
-            <Copy className="size-3.5" /> Copy as Markdown
-          </Button>
-        </span>
-      }
-      bodyClassName="grid gap-4 p-4"
-    >
-      {SECTIONS.map(([key, label, hint]) => (
-        <label key={key} className="grid gap-1.5">
-          <span className="text-[12.5px] font-medium">
-            {label}
-            {hint && <span className="ml-2 font-normal text-faint">{hint}</span>}
-          </span>
-          <Textarea value={doc[key]} disabled={!editable} onChange={(e) => setDoc({ ...doc, [key]: e.target.value })} className={cn('text-[12.5px]', key === 'summary' ? 'min-h-32' : 'min-h-16')} />
-        </label>
-      ))}
-      <div className="grid gap-2">
-        <span className="text-[12.5px] font-medium">Action items</span>
-        {doc.actions.map((a, k) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: action items have no id; their order is their identity while editing.
-          <div key={k} className="flex flex-wrap items-center gap-2">
-            <Checkbox checked={a.done} disabled={!editable} onCheckedChange={(v) => setAction(k, { done: v === true })} aria-label="Done" />
-            <Input value={a.text} disabled={!editable} onChange={(e) => setAction(k, { text: e.target.value })} placeholder="What to do" aria-label="Action" className={cn('h-8 min-w-0 flex-1 text-[12.5px]', a.done && 'text-muted-foreground line-through')} />
-            <Input value={a.owner} disabled={!editable} onChange={(e) => setAction(k, { owner: e.target.value })} placeholder="Owner" aria-label="Owner" className="h-8 w-44 text-[12.5px]" />
-            {editable && (
-              <Button variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-error" onClick={() => setDoc({ ...doc, actions: doc.actions.filter((_, i) => i !== k) })} aria-label="Remove this action">
-                <Trash2 className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        ))}
-        {editable && (
-          <div>
-            <Button variant="outline" size="sm" className="h-8 text-[12.5px]" onClick={() => setDoc({ ...doc, actions: [...doc.actions, { text: '', owner: '', done: false }] })}>
-              <Plus className="size-3.5" /> Add an action item
-            </Button>
-          </div>
-        )}
-      </div>
-      {editable && (
-        <div className="flex items-center gap-3">
-          <Button size="sm" className="h-8 text-[12.5px]" disabled={(!dirty && data.saved) || saving} onClick={save}>
-            {saving ? 'Saving…' : data.saved ? 'Save changes' : 'Save the review'}
-          </Button>
-          {dirty && <span className="text-[12px] text-muted-foreground">Unsaved changes</span>}
-        </div>
-      )}
-    </Panel>
-  )
-}
-
-const KIND: Record<Item['kind'], { label: string; tone: string }> = {
-  fired: { label: 'Fired', tone: 'bg-error' },
-  grew: { label: 'Spread', tone: 'bg-error' },
-  resolved: { label: 'Resolved', tone: 'bg-ok' },
-  nodata: { label: 'No data', tone: 'bg-faint' },
-  action: { label: 'Action', tone: 'bg-primary' },
-  deploy: { label: 'Deploy', tone: 'bg-foreground/60' },
-  exception: { label: 'New exception', tone: 'bg-warn' },
-  note: { label: 'Note', tone: 'bg-muted-foreground' },
-}
-
-export function IncidentPage() {
-  const { id } = useParams({ from: '/incidents/$id' })
-  const { data, error, isLoading } = useApi<{ incident: Incident; timeline: Item[] }>(`/v1/incidents/${encodeURIComponent(id)}`, {}, { refetchInterval: 30_000 })
-  const canWrite = useCan('alerts:write')
-  const queryClient = useQueryClient()
-  const [note, setNote] = useState('')
-  const [saving, setSaving] = useState(false)
-  if (isLoading) return <Loading rows={8} />
-  if (!data) return <ErrorBox error={error} />
-  const { incident: i, timeline } = data
-  const end = i.ended ? Date.parse(i.ended) : Date.now()
-  // The chart: from an hour before to a quarter hour after.
-  const chartRange = { from: Date.parse(i.started) - 60 * 60_000, to: Math.min(Date.now(), end + 15 * 60_000) }
-  const addNote = async () => {
-    setSaving(true)
-    try {
-      await api(`/v1/incidents/${encodeURIComponent(id)}/notes`, {}, { method: 'POST', body: { text: note } })
-      setNote('')
-      await queryClient.invalidateQueries({ queryKey: [`/v1/incidents/${encodeURIComponent(id)}`] })
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <>
-      <PageBar
-        back={
-          <Link to="/incidents" aria-label="All incidents" className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
-            <ArrowLeft className="size-4" />
-          </Link>
-        }
-        title={i.rule?.name ?? deletedName(i.rule_id)}
-      >
-        {i.rule?.kind === 'uptime' ? (
-          <Link to="/uptime/$id" params={{ id: i.rule.id }} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
-            The uptime check
-          </Link>
-        ) : (
-          i.rule && (
-            <Link to="/alerts/$id" params={{ id: i.rule.id }} search={{}} className="inline-flex h-7 items-center rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
-              The alert rule
-            </Link>
-          )
-        )}
-      </PageBar>
-      <div className="grid gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px]">
-          <Status i={i} />
-          {i.rule && <span className={cn('rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium', SEVERITY[i.rule.severity] ?? SEVERITY.info)}>{i.rule.severity}</span>}
-          <span className="text-muted-foreground">
-            Began <span className="num text-foreground">{clock(i.started)}</span> ({ago(i.started)})
-          </span>
-          <span className="text-muted-foreground">
-            {i.ended ? 'Lasted' : 'Firing for'} <span className="num text-foreground">{duration(lasted(i))}</span>
-          </span>
-        </div>
-        <ErrorBox error={error} />
-        {i.rule?.query && (
-          <Panel title="What the rule watches" bodyClassName="p-3">
-            <MetricView query={asJudged(i.rule.query, i.rule.condition)} range={chartRange} height={200} />
-          </Panel>
-        )}
-        <Panel title="Timeline" bodyClassName="p-0">
-          <ol className="divide-y">
-            {timeline.map((t, k) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two entries can share a time and text; their order is fixed.
-              <li key={k} className="grid grid-cols-[150px_120px_minmax(0,1fr)] items-start gap-3 px-4 py-2.5 text-[12.5px]">
-                <span className="num text-muted-foreground">{clock(t.at)}</span>
-                <span className="flex items-center gap-1.5 text-[11.5px] font-medium">
-                  <i className={cn('size-1.5 shrink-0 rounded-full', KIND[t.kind].tone)} />
-                  {KIND[t.kind].label}
-                </span>
-                <span className={cn('min-w-0 break-words', t.bad && 'text-foreground', t.kind === 'note' && 'whitespace-pre-wrap')}>
-                  {t.actor && <span className="font-medium">{t.actor} </span>}
-                  {t.link?.fingerprint ? (
-                    <Link to="/exceptions/$fingerprint" params={{ fingerprint: t.link.fingerprint }} search={{}} className="hover:underline">
-                      {t.text}
-                    </Link>
-                  ) : t.link?.service ? (
-                    <Link to="/deployments" search={{ service: t.link.service }} className="hover:underline">
-                      {t.text}
-                    </Link>
-                  ) : (
-                    t.text
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {canWrite && (
-            <div className="grid gap-2 border-t p-4">
-              <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note: what you found, what you tried, what fixed it" aria-label="Note" className="min-h-20 text-[12.5px]" maxLength={4000} />
-              <div>
-                <Button size="sm" className="h-8 text-[12.5px]" disabled={!note.trim() || saving} onClick={addNote}>
-                  {saving ? 'Adding…' : 'Add note'}
-                </Button>
+            <Empty icon={<Siren />} title="No incidents in this time">
+              <p>One begins when an alert fires or an uptime check goes down, and it keeps what happened around it.</p>
+              <div className="mt-4 flex justify-center gap-2">
+                <Button asChild variant="outline" size="sm"><Link to="/alerts">Alerts</Link></Button>
+                <Button asChild variant="outline" size="sm"><Link to="/uptime">Uptime</Link></Button>
               </div>
-            </div>
+            </Empty>
           )}
-        </Panel>
-        <WatchPanel path={`/v1/incidents/${encodeURIComponent(id)}/replays`} />
-        <ReviewPanel id={id} editable={canWrite} />
+        </Once>
       </div>
     </>
+  )
+}
+
+/** What goes on, then day by day what is over; or all of them by how long they lasted. */
+function Days({ incidents }: { incidents: Incident[] }) {
+  const navigate = useNavigate()
+  const person = usePeople()
+  const [sort, setSort] = useState<{ key: 'began' | 'lasted'; desc: boolean }>({ key: 'began', desc: true })
+  const by = (a: Incident, b: Incident) => (sort.key === 'began' ? Date.parse(a.started) - Date.parse(b.started) : lasted(a) - lasted(b)) * (sort.desc ? -1 : 1)
+  const groups = new Map<string, Incident[]>()
+  for (const i of [...incidents].sort((a, b) => (sort.key === 'began' ? urgency(a) - urgency(b) : 0) || by(a, b))) {
+    const name = sort.key === 'lasted' ? '' : i.ended ? dayName(i.started) : 'Going on'
+    groups.set(name, [...(groups.get(name) ?? []), i])
+  }
+  const header = (key: typeof sort.key, name: string, className?: string) => (
+    <th className={cn('text-right', className)} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+      <button type="button" onClick={() => setSort((s) => ({ key, desc: s.key === key ? !s.desc : true }))} className={cn('inline-flex items-center gap-1 hover:text-foreground', sort.key === key && 'font-medium text-foreground')}>
+        {name}
+        {sort.key === key && (sort.desc ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />)}
+      </button>
+    </th>
+  )
+  return (
+    <div className="-mx-3">
+      <table className="cells">
+        <thead>
+          <tr>
+            <th>Incident</th>
+            <th className="@max-3xl:hidden">Severity</th>
+            <th className="@max-3xl:hidden">State</th>
+            {header('began', 'Began', '@max-3xl:hidden')}
+            {header('lasted', 'Lasted')}
+          </tr>
+        </thead>
+        <tbody>
+          {[...groups].map(([name, rows]) => (
+            <Fragment key={name}>
+              {name && <tr><th colSpan={5} scope="rowgroup" className="h-14 pb-2 align-bottom text-base font-semibold text-foreground">{name}</th></tr>}
+              {rows.map((i) => {
+                const { tone, words } = standingOf(i, Date.now(), person)
+                const to = () => navigate({ to: '/incidents/$id', params: { id: i.id } })
+                const taken = i.acked_by && `${person(i.acked_by).first} is on it`
+                const stands = i.ended ? words.split(' ')[0] === 'Solved' ? 'Solved' : 'No data any more' : taken ? capital(taken) : 'Nobody is on it'
+                return (
+                  <tr key={i.id} tabIndex={0} onClick={to} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && to()}>
+                    <td className="w-full max-w-0">
+                      <span className="flex gap-3 py-2">
+                        <Lamp tone={tone} says={words} className="mt-[5.5px]" />
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold">{nameOf(i.rule, i.rule_id)}</span>
+                          <span className="block truncate font-normal text-muted-foreground" title={i.last}>
+                            <span className="@3xl:hidden">{hour(i.started)}, {taken || stands.toLowerCase()}</span>
+                            <span className="@max-3xl:hidden">{briefOf(i)}</span>
+                          </span>
+                        </span>
+                      </span>
+                    </td>
+                    <td className="@max-3xl:hidden">{i.rule?.severity}</td>
+                    <td className={cn('whitespace-nowrap @max-3xl:hidden', !i.ended && !i.acked_by && 'text-foreground')}>{stands}</td>
+                    <td className="num text-right whitespace-nowrap @max-3xl:hidden" title={clock(i.started)}>{sort.key === 'lasted' || (!i.ended && dayName(i.started) !== 'Today') ? `${when(i.started)}` : hour(i.started)}</td>
+                    <td className="num text-right whitespace-nowrap">{i.ended ? (lasted(i) < 60_000 ? roughly : duration)(lasted(i)) : `${roughly(lasted(i))} so far`}</td>
+                  </tr>
+                )
+              })}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
 type ActionItem = { text: string; owner: string; done: boolean; index: number; incident: string; started: string; rule: { name: string; severity: string } | null }
 
-/** Action items from every review, open ones first: what the team said it would do, and whether it has. */
-function ActionItems({ views }: { views: React.ReactNode }) {
-  const search = useSearch({ from: '/incidents' })
+/** What the team said it would do in its reviews, as a list to tick off. */
+function ActionItems() {
+  const { status = 'open' } = useSearch({ from: '/incidents' })
   const navigate = useNavigate({ from: '/incidents' })
-  const status = search.status ?? 'open'
-  const { data, error, isLoading } = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status })
+  const list = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status })
+  const left = useApi<{ actions: ActionItem[] }>('/v1/incidents/actions', { status: 'open' }).data?.actions.length
   const canWrite = useCan('alerts:write')
   const queryClient = useQueryClient()
   const toggle = async (a: ActionItem, done: boolean) => {
@@ -356,58 +171,51 @@ function ActionItems({ views }: { views: React.ReactNode }) {
       toast.error((e as Error).message)
     }
   }
-  const columns: Column<ActionItem>[] = [
-    { key: 'done', header: '', cell: (a) => <Checkbox checked={a.done} disabled={!canWrite} onCheckedChange={(v) => toggle(a, v === true)} aria-label={a.done ? 'Open it again' : 'Mark done'} />, width: '44px' },
-    { key: 'text', header: 'Action', cell: (a) => <span className={cn('block py-1.5 whitespace-normal', a.done && 'text-muted-foreground line-through')}>{a.text}</span> },
-    { key: 'owner', header: 'Owner', cell: (a) => (a.owner ? a.owner : <span className="text-faint">Nobody yet</span>), sort: (a) => a.owner, width: '200px' },
-    {
-      key: 'incident',
-      header: 'From',
-      cell: (a) => (
-        <Link to="/incidents/$id" params={{ id: a.incident }} className="grid hover:underline">
-          <span>{a.rule?.name ?? deletedName(a.incident)}</span>
-          <span className="text-[11.5px] text-faint">{clock(a.started)}</span>
-        </Link>
-      ),
-      sort: (a) => a.started,
-      width: '260px',
-    },
-  ]
   return (
     <>
-      <PageBar title="Incidents" />
-      <div className="grid gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
-          {views}
+      <PageBar title="Incidents" state={left !== undefined && (left ? `${left} left to do` : <State tone="green">Nothing left to do</State>)} />
+      <div className="page gap-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <Views />
           <Segmented
-            label="Status"
+            label="Which action items"
             value={status}
             onChange={(v) => navigate({ search: (s) => ({ ...s, status: v === 'open' ? undefined : v }) })}
             options={[
-              { value: 'open', label: 'Open' },
+              { value: 'open', label: 'To do' },
               { value: 'done', label: 'Done' },
               { value: 'all', label: 'All' },
             ]}
           />
-          <span>From the reviews of every incident.</span>
         </div>
-        <ErrorBox error={error} />
-        <Panel bodyClassName="p-0">
-          {isLoading ? (
-            <Loading rows={5} />
-          ) : (
-            <DataTable
-              rows={data?.actions ?? []}
-              columns={columns}
-              rowKey={(a) => `${a.incident}/${a.index}`}
-              empty={
-                <Empty icon={<AlertTriangle className="size-5" />} title={status === 'open' ? 'Nothing left to do' : 'No action items'}>
-                  Action items come from incident reviews: open an incident and write its review.
-                </Empty>
-              }
-            />
-          )}
-        </Panel>
+        <Once of={[list]}>
+          <DataTable
+            rows={list.data?.actions ?? []}
+            rowKey={(a) => `${a.incident}/${a.index}`}
+            empty={
+              <Empty icon={<CheckCheck />} title={status === 'open' ? 'Nothing left to do' : status === 'done' ? 'Nothing done yet' : 'No action items yet'}>
+                They are written in the review at the end of each incident, and come together here.
+              </Empty>
+            }
+            columns={[
+              {
+                key: 'text',
+                header: 'What to do',
+                cell: (a) => (
+                  <span className="flex gap-3 py-2.5 whitespace-normal">
+                    <Checkbox id={`${a.incident}/${a.index}`} checked={a.done} disabled={!canWrite} onCheckedChange={(v) => toggle(a, v === true)} className="mt-px" />
+                    <span className="min-w-0">
+                      <label htmlFor={`${a.incident}/${a.index}`} className={cn('block', a.done && 'font-normal text-muted-foreground line-through')}>{a.text}</label>
+                      <span className="font-normal text-muted-foreground">after <Link to="/incidents/$id" params={{ id: a.incident }} className="hover:text-foreground hover:underline">{nameOf(a.rule, a.incident)}</Link></span>
+                    </span>
+                  </span>
+                ),
+              },
+              { key: 'owner', header: 'Who', width: '16%', cell: (a) => a.owner || 'Nobody yet', sort: (a) => a.owner },
+              { key: 'when', header: 'Began', align: 'right', cell: (a) => <span title={clock(a.started)}>{when(a.started)}</span>, sort: (a) => a.started },
+            ]}
+          />
+        </Once>
       </div>
     </>
   )
@@ -425,60 +233,32 @@ type NoiseRow = {
   suggestion: string
   change: { window_minutes?: number; reduce?: 'avg'; threshold?: number; severity?: 'info'; enabled?: false } | null
 }
-const VERDICT: Record<NoiseRow['verdict'], { label: string; tone: string }> = {
-  always: { label: 'Always firing', tone: 'bg-error/15 text-error' },
-  flapping: { label: 'Flapping', tone: 'bg-warn/15 text-warn' },
-  ignored: { label: 'Ignored', tone: 'bg-warn/15 text-warn' },
-  noisy: { label: 'Fires often', tone: 'bg-secondary text-foreground' },
-  changed: { label: 'Changed since', tone: 'bg-secondary text-muted-foreground' },
-  fine: { label: 'Fine', tone: 'bg-ok/15 text-ok' },
+const VERDICT: Record<NoiseRow['verdict'], { words: string; tone: Tone }> = {
+  always: { words: 'Fires all the time', tone: 'amber' },
+  flapping: { words: 'Comes and goes', tone: 'amber' },
+  ignored: { words: 'Nobody minds it', tone: 'amber' },
+  noisy: { words: 'Fires often', tone: 'amber' },
+  changed: { words: 'Changed since', tone: 'grey' },
+  fine: { words: 'Nothing to change', tone: 'green' },
 }
 
-/** Which rules are noise: firing all the time, flapping, or firing without anyone acting; and what to change. */
-function Noise({ views }: { views: React.ReactNode }) {
+/** Which alerts are noise: they fire all the time, come and go, or fire and nobody does anything; and what to change. */
+function Noise() {
   const search = useSearch({ from: '/incidents' })
   const navigate = useNavigate({ from: '/incidents' })
   const days = [7, 30, 90].includes(search.days ?? 0) ? search.days! : 30
-  const { data, error, isLoading } = useApi<{ rules: NoiseRow[] }>('/v1/incidents/noise', { days })
-  const rows = data?.rules ?? []
-  const loud = rows.filter((r) => r.verdict !== 'fine' && r.verdict !== 'changed').length
+  const report = useApi<{ rules: NoiseRow[] }>('/v1/incidents/noise', { days })
+  const rows = report.data?.rules ?? []
+  const loud = rows.filter((r) => VERDICT[r.verdict].tone === 'amber').length
   const canWrite = useCan('alerts:write')
   const [applying, setApplying] = useState<NoiseRow | null>(null)
-  const pct = (v: number) => `${Math.round(v * 100)}%`
-  const columns: Column<NoiseRow>[] = [
-    {
-      key: 'rule',
-      header: 'Rule',
-      cell: (r) => (
-        <span className="grid min-w-0 gap-1 py-2 whitespace-normal">
-          <span className="flex flex-wrap items-center gap-2">
-            <Link to="/alerts/$id" params={{ id: r.rule.id }} search={{}} className="font-medium hover:underline">{r.rule.name}</Link>
-            <span className={cn('rounded-[3px] px-1.5 text-[10.5px] font-medium', VERDICT[r.verdict].tone)}>{VERDICT[r.verdict].label}</span>
-            {!r.rule.enabled && <span className="text-[11px] text-faint">off</span>}
-          </span>
-          <span className="text-[12px] text-muted-foreground">{r.suggestion}</span>
-          {canWrite && r.change && (
-            <span>
-              <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={() => setApplying(r)}>
-                Apply this
-              </Button>
-            </span>
-          )}
-        </span>
-      ),
-    },
-    { key: 'incidents', header: 'Incidents', cell: (r) => <span className="num">{r.incidents}</span>, sort: (r) => r.incidents, align: 'right', width: '90px' },
-    { key: 'short', header: 'Under 10m', cell: (r) => <span className="num">{r.incidents ? r.short : '–'}</span>, sort: (r) => r.short, align: 'right', width: '90px' },
-    { key: 'median', header: 'Median', cell: (r) => <span className="num">{r.median_minutes === null ? '–' : duration(r.median_minutes * 60_000)}</span>, sort: (r) => r.median_minutes ?? -1, align: 'right', width: '90px' },
-    { key: 'acted', header: 'Acted on', cell: (r) => <span className="num">{r.incidents ? pct(r.acted_share) : '–'}</span>, sort: (r) => r.acted_share, align: 'right', width: '90px' },
-    { key: 'firing', header: 'Time firing', cell: (r) => <span className="num">{pct(r.firing_share)}</span>, sort: (r) => r.firing_share, align: 'right', width: '100px' },
-  ]
+  const fired = (r: NoiseRow, value: string) => (r.incidents ? value : '–')
   return (
     <>
-      <PageBar title="Incidents" />
-      <div className="grid gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
-          {views}
+      <PageBar title="Incidents" state={rows.length > 0 && <State tone={loud ? 'amber' : 'green'}>{loud ? `${loud} of ${rows.length} alerts could be quieter` : 'No alert is noise'}</State>} />
+      <div className="page gap-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <Views />
           <Segmented
             label="Period"
             value={String(days)}
@@ -489,16 +269,36 @@ function Noise({ views }: { views: React.ReactNode }) {
               { value: '90', label: '90 days' },
             ]}
           />
-          <span>{loud ? `${loud} of ${rows.length} rules could be quieter.` : 'Every rule here is earning its keep.'} Acted on: acknowledged, noted or reviewed.</span>
         </div>
-        <ErrorBox error={error} />
-        <Panel bodyClassName="p-0">
-          {isLoading ? (
-            <Loading rows={6} />
-          ) : (
-            <DataTable rows={rows} columns={columns} rowKey={(r) => r.rule_id} empty={<Empty icon={<AlertTriangle className="size-5" />} title="No alert rules yet" />} />
-          )}
-        </Panel>
+        <Once of={[report]} rows={8}>
+          <DataTable
+            rows={rows}
+            rowKey={(r) => r.rule_id}
+            empty={<Empty icon={<BellRing />} title="No alerts yet">Once some have fired, this says which of them nobody needed to hear.</Empty>}
+            columns={[
+              {
+                key: 'rule',
+                header: 'Alert',
+                cell: (r) => (
+                  <span className="flex min-w-52 gap-3 py-2 whitespace-normal">
+                    <Lamp tone={r.incidents ? VERDICT[r.verdict].tone : 'grey'} className="mt-[5.5px]" />
+                    <span className="grid min-w-0 justify-items-start gap-0.5">
+                      <Link to="/alerts/$id" params={{ id: r.rule.id }} search={{}} className="font-semibold hover:underline">{r.rule.name}</Link>
+                      {r.verdict !== 'fine' && <span className="max-w-[72ch] font-normal text-pretty text-muted-foreground">{r.suggestion}</span>}
+                      {canWrite && r.change && <Button variant="outline" size="sm" className="mt-1.5 mb-1" onClick={() => setApplying(r)}>Apply this</Button>}
+                    </span>
+                  </span>
+                ),
+              },
+              { key: 'verdict', header: 'Verdict', cell: (r) => (r.rule.enabled ? (r.incidents ? VERDICT[r.verdict].words : 'Did not fire') : 'Switched off') },
+              { key: 'incidents', header: 'Fired', align: 'right', cell: (r) => (r.incidents ? compact(r.incidents) : '–'), sort: (r) => r.incidents },
+              { key: 'short', header: 'Under 10 min', align: 'right', cell: (r) => fired(r, compact(r.short)), sort: (r) => r.short },
+              { key: 'median', header: 'Usually lasts', align: 'right', cell: (r) => (r.median_minutes === null ? '–' : duration(r.median_minutes * 60_000)), sort: (r) => r.median_minutes ?? -1 },
+              { key: 'acted', header: <span title="Of its incidents, those somebody took, wrote about or reviewed">Acted on</span>, align: 'right', cell: (r) => fired(r, percent(r.acted_share)), sort: (r) => r.acted_share },
+              { key: 'firing', header: 'Time firing', align: 'right', cell: (r) => fired(r, percent(r.firing_share)), sort: (r) => r.firing_share },
+            ]}
+          />
+        </Once>
       </div>
       {applying && <ApplyChange row={applying} onClose={() => setApplying(null)} />}
     </>
@@ -507,54 +307,46 @@ function Noise({ views }: { views: React.ReactNode }) {
 
 type Backtest = { days: number; firings: number; short: number; firing_share: number }
 const BACKTEST_DAYS = 14
-const REDUCE: Record<string, string> = { avg: 'average', max: 'maximum', min: 'minimum', last: 'last value', sum: 'sum' }
-const times = (n: number) => (n === 1 ? 'once' : `${n} times`)
+const REDUCE: Record<string, string> = { avg: 'average', max: 'highest value', min: 'lowest value', last: 'latest value', sum: 'total' }
+const times = (n: number) => (n === 1 ? 'once' : n ? `${compact(n)} times` : 'never')
 
-/** The rule as saved, without what the server adds (its id, state, silence). */
-const specOf = ({ id: _, state: __, silenced_until: ___, ...spec }: AlertRule & { events?: unknown }) => {
-  const { events: _e, ...rest } = spec as typeof spec & { events?: unknown }
-  return rest as AlertSpec
-}
+/** The rule as saved, without what the server adds to it. */
+const specOf = ({ id: _, state: _s, silenced_until: _u, window: _w, events: _e, ...spec }: AlertRule & { events?: unknown }): AlertSpec => spec
 
-/** A noise suggestion, applied: what changes, how often the rule would have fired before and after, then save. */
+/** A suggestion, applied: what changes, and how often the alert would have fired before and after. */
 function ApplyChange({ row, onClose }: { row: NoiseRow; onClose: () => void }) {
   const rule = useApi<AlertRule>(`/v1/alerts/${row.rule_id}`)
   const queryClient = useQueryClient()
   const [saving, setSaving] = useState(false)
-  const [compare, setCompare] = useState<{ before: Backtest; after: Backtest } | 'error' | null>(null)
-  // The replay runs once, when the rule has loaded.
-  const replayed = useRef(false)
-  const current = rule.data ? specOf(rule.data) : null
-  const c = row.change!
-  const next: AlertSpec | null = current
-    ? {
-        ...current,
-        ...(c.severity ? { severity: c.severity } : {}),
-        ...(c.enabled === false ? { enabled: false } : {}),
-        condition: current.condition.type === 'threshold' && (c.window_minutes || c.reduce || c.threshold !== undefined) ? { ...current.condition, ...(c.window_minutes ? { window_minutes: c.window_minutes } : {}), ...(c.reduce ? { reduce: c.reduce } : {}), ...(c.threshold !== undefined ? { threshold: c.threshold } : {}) } : current.condition,
-      }
-    : null
-  const replays = !!current && current.condition.type === 'threshold' && (c.window_minutes || c.reduce || c.threshold !== undefined)
-  useEffect(() => {
-    if (!current || !next || !replays || replayed.current) return
-    replayed.current = true
-    Promise.all([api<Backtest>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: current, days: BACKTEST_DAYS } }), api<Backtest>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: next, days: BACKTEST_DAYS } })])
-      .then(([before, after]) => setCompare({ before, after }))
-      .catch(() => setCompare('error'))
-  }, [current, next, replays, compare])
-  const lines: string[] = []
-  if (current && next) {
-    const a = current.condition
-    const b = next.condition
-    if (a.type === 'threshold' && b.type === 'threshold') {
-      if (a.window_minutes !== b.window_minutes) lines.push(`Judged over ${a.window_minutes} minutes → ${b.window_minutes} minutes`)
-      if (a.reduce !== b.reduce) lines.push(`Taking the ${REDUCE[a.reduce] ?? a.reduce} → the ${REDUCE[b.reduce] ?? b.reduce}`)
-      if (a.threshold !== b.threshold) lines.push(`Threshold ${a.threshold} → ${b.threshold}`)
-    }
-    if (current.severity !== next.severity) lines.push(`Severity ${current.severity ?? 'warning'} → ${next.severity}`)
-    if (current.enabled && next.enabled === false) lines.push('Turned off: it is no longer checked')
+  const current = rule.data && specOf(rule.data)
+  const { severity, enabled, ...limits } = row.change!
+  const judged = current?.condition.type === 'threshold' && Object.keys(limits).length > 0
+  const next: AlertSpec | undefined = current && {
+    ...current,
+    ...(severity && { severity }),
+    ...(enabled === false && { enabled }),
+    condition: current.condition.type === 'threshold' ? { ...current.condition, ...limits } : current.condition,
   }
-  const share = (v: number) => `${Math.round(v * 1000) / 10}%`
+  const trial = useQuery({
+    queryKey: ['noise trial', row.rule_id, row.change],
+    enabled: judged,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    queryFn: () => Promise.all([current!, next!].map((spec) => api<Backtest>('/v1/alerts/backtest', {}, { method: 'POST', body: { rule: spec, days: BACKTEST_DAYS } }))),
+  })
+  const changes: [name: string, now: string, then: string][] = []
+  if (current && next) {
+    const [a, b] = [current.condition, next.condition]
+    if (a.type === 'threshold' && b.type === 'threshold') {
+      const print = queryFormat(current.query)
+      if (a.window_minutes !== b.window_minutes) changes.push(['Judged over', duration(a.window_minutes * 60_000), duration(b.window_minutes * 60_000)])
+      if (a.reduce !== b.reduce) changes.push(['By its', REDUCE[a.reduce] ?? a.reduce, REDUCE[b.reduce] ?? b.reduce])
+      if (a.threshold !== b.threshold) changes.push([`Fires ${a.op}`, print(a.threshold), print(b.threshold)])
+    }
+    if (current.severity !== next.severity) changes.push(['Severity', current.severity ?? 'warning', next.severity ?? 'warning'])
+    if (current.enabled && !next.enabled) changes.push(['Checked', 'yes', 'no, switched off'])
+  }
+  const [before, after] = trial.data ?? []
   const save = async () => {
     if (!next) return
     setSaving(true)
@@ -569,42 +361,34 @@ function ApplyChange({ row, onClose }: { row: NoiseRow; onClose: () => void }) {
       setSaving(false)
     }
   }
+  const pending = <span className="placeholder inline-block h-3 w-16 rounded-full align-middle" />
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Change {row.rule.name}</DialogTitle>
+          <DialogTitle>Change “{row.rule.name}”</DialogTitle>
           <DialogDescription>{row.suggestion}</DialogDescription>
         </DialogHeader>
-        {!current ? (
-          <Loading rows={3} />
-        ) : (
-          <div className="grid gap-3 text-[12.5px]">
-            <ul className="grid gap-1">
-              {lines.map((l) => (
-                <li key={l} className="num">{l}</li>
-              ))}
-            </ul>
-            {replays && (
-              <div className="rounded-md border bg-card px-3 py-2">
-                <span className="text-muted-foreground">Over the last {BACKTEST_DAYS} days, it would have fired:</span>
-                {compare === null ? (
-                  <span className="block py-1 text-faint">Replaying…</span>
-                ) : compare === 'error' ? (
-                  <span className="block py-1 text-faint">Could not replay it over its data.</span>
-                ) : (
-                  <span className="num block py-1">
-                    {times(compare.before.firings)}, {share(compare.before.firing_share)} of the time → <b>{times(compare.after.firings)}, {share(compare.after.firing_share)} of the time</b>
-                  </span>
+        <Once of={[rule]} rows={2}>
+          <div className="-mx-3">
+            <table className="cells num">
+              <thead><tr><th><span className="sr-only">What</span></th><th>Now</th><th>Then</th></tr></thead>
+              <tbody>
+                {changes.map(([name, now, then]) => <tr key={name}><td>{name}</td><td>{now}</td><td className="font-medium text-foreground">{then}</td></tr>)}
+                {judged && !trial.error && (
+                  <>
+                    <tr><td>Fired in {BACKTEST_DAYS} days</td><td>{before ? times(before.firings) : pending}</td><td className="font-medium text-foreground">{after ? times(after.firings) : pending}</td></tr>
+                    <tr><td>Time firing</td><td>{before ? percent(before.firing_share) : pending}</td><td className="font-medium text-foreground">{after ? percent(after.firing_share) : pending}</td></tr>
+                  </>
                 )}
-                <span className="text-[11.5px] text-faint">Replayed on its data at the rollups&apos; resolution: close to, not exactly, what the evaluator would have done.</span>
-              </div>
-            )}
+              </tbody>
+            </table>
           </div>
-        )}
+          {judged && <p className="-mt-2 text-sm text-pretty text-muted-foreground">{trial.error ? 'How often it would have fired could not be worked out from its data.' : `Both played through its data of the last ${BACKTEST_DAYS} days: close to what it would have done, not exactly.`}</p>}
+        </Once>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" disabled={!next || saving || !lines.length} onClick={save}>{saving ? 'Saving…' : 'Apply'}</Button>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button disabled={!changes.length || saving} onClick={save}>{saving ? 'Saving…' : 'Change alert'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

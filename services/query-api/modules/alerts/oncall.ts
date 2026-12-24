@@ -82,7 +82,8 @@ export function onCall(s: ScheduleSpec, at = Date.now()) {
 
 /** The services an alert is about: those its query names, and those its breaches came from. */
 export function servicesOf(rule: Rule, state: Pick<State, 'breaches'>) {
-  const out = new Set<string>(('service' in rule.query && rule.query.service) || [])
+  // Most queries name a list of services, a profiles one a single service.
+  const out = new Set<string>([('service' in rule.query && rule.query.service) || []].flat())
   for (const b of state.breaches) if (b.labels.service) out.add(b.labels.service)
   return out
 }

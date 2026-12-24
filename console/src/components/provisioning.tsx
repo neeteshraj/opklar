@@ -1,17 +1,18 @@
+// Settings, Provisioning: SCIM's state, the project roles that groups bring, and the groups the identity provider pushed.
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useState } from 'react'
-import { toast } from 'sonner'
+import { useId, useState } from 'react'
 import { Plus, Trash2 } from '@/components/icons'
-import { ErrorBox, Loading, Panel } from '@/components/kit'
-import { CodeBlock } from '@/components/setup'
+import { DataTable, Empty, Group, Once, Panel, State, Tag } from '@/components/kit'
+import { CHANGES, Column, Name, OWNER_ONLY, SaveBar, Section } from '@/components/settings-section'
+import { Endpoint } from '@/components/setup'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api, useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
-/** A built-in role or one the project made: its id. */
-type Role = string
-type Grant = { project: string; role: Role }
+/** A role is the id of a built-in one or of one the project made. */
+type Grant = { project: string; role: string }
 type View = {
   enabled: boolean
   can_edit: boolean
@@ -20,168 +21,104 @@ type View = {
   settings_mappings: Record<string, Grant[]>
   projects: { id: string; name: string; roles: { id: string; name: string }[] }[]
 }
-type Row = { group: string; project: string; role: Role }
+type Row = Grant & { group: string }
 
-const rowsOf = (m: Record<string, Grant[]>) => Object.entries(m).flatMap(([group, grants]) => grants.map((g) => ({ group, ...g })))
 const mappingsOf = (rows: Row[]) => {
   const out: Record<string, Grant[]> = {}
-  for (const r of rows) if (r.group.trim() && r.project) out[r.group.trim().toLowerCase()] = [...(out[r.group.trim().toLowerCase()] ?? []), { project: r.project, role: r.role }]
+  for (const { group, project, role } of rows) if (group.trim() && project) (out[group.trim().toLowerCase()] ??= []).push({ project, role })
   return out
 }
 
-/** Settings, Provisioning: SCIM's state, the groups the identity provider pushed, and the project roles they grant. */
 export function ProvisioningSettings() {
-  const { data, error, isLoading } = useApi<View>('/v1/server/provisioning')
+  const answer = useApi<View>('/v1/server/provisioning')
   const queryClient = useQueryClient()
-  const [rows, setRows] = useState<Row[] | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [draft, setDraft] = useState<Row[] | null>(null)
   const list = useId()
-  // Names are kept in lower case: shown as the provider pushed them, where it has.
-  const named = (rows: Row[]) => rows.map((r) => ({ ...r, group: data?.groups.find((g) => g.name.toLowerCase() === r.group)?.name ?? r.group }))
-  useEffect(() => {
-    if (data) setRows(named(rowsOf(data.mappings)))
-  }, [data])
-  if (isLoading || !data || !rows) return <Loading rows={5} />
-  const edit = data.can_edit
-  const projectName = (id: string) => data.projects.find((p) => p.id === id)?.name ?? id
-  const rolesOf = (id: string) => data.projects.find((p) => p.id === id)?.roles ?? []
-  const roleName = (project: string, role: string) => rolesOf(project).find((r) => r.id === role)?.name ?? role
-  const changed = JSON.stringify(mappingsOf(rows)) !== JSON.stringify(data.mappings)
-  const incomplete = rows.some((r) => !r.group.trim() || !r.project)
-  const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)))
+  const data = answer.data
+  const edit = data?.can_edit ?? false
+  // The server keeps the names of groups in lower case; here they read as the provider wrote them, where it has.
+  const rowsOf = (m: Record<string, Grant[]> = {}): Row[] => Object.entries(m).flatMap(([group, grants]) => grants.map((g) => ({ group: data?.groups.find((x) => x.name.toLowerCase() === group)?.name ?? group, ...g })))
+  const rows = draft ?? rowsOf(data?.mappings)
+  const fixed = rowsOf(data?.settings_mappings)
+  const projectOf = (id: string) => data?.projects.find((p) => p.id === id)
+  const rolesOf = (id: string) => projectOf(id)?.roles ?? []
+  const says = (g: Grant) => `${rolesOf(g.project).find((r) => r.id === g.role)?.name ?? g.role} in ${projectOf(g.project)?.name ?? g.project}`
+  const set = (i: number, patch: Partial<Row>) => setDraft(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)))
   const save = async () => {
-    setSaving(true)
-    try {
-      const next = await api<View>('/v1/server/provisioning/mappings', {}, { method: 'PUT', body: { mappings: mappingsOf(rows) } })
-      setRows(named(rowsOf(next.mappings)))
-      await queryClient.invalidateQueries({ queryKey: ['/v1/server/provisioning'] })
-      toast.success('Group roles saved and applied to everyone in those groups')
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSaving(false)
-    }
+    await api('/v1/server/provisioning/mappings', {}, { method: 'PUT', body: { mappings: mappingsOf(rows) } })
+    await queryClient.invalidateQueries({ queryKey: ['/v1/server/provisioning'] })
+    setDraft(null)
   }
-
   return (
-    <div className="grid gap-3">
-      <ErrorBox error={error} />
-      {!edit && <p className="rounded-md border bg-card px-3 py-2 text-[12.5px] text-muted-foreground">Provisioning reaches every project on this server, so only its owner (the first account) can change it.</p>}
-      <Panel title="SCIM" bodyClassName="grid gap-2 p-4 text-[12.5px]">
-        {data.enabled ? (
-          <p className="text-muted-foreground">
-            <span className="font-medium text-ok">On.</span> Your identity provider creates, deactivates and removes accounts, and pushes groups. Its SCIM base URL:
-          </p>
-        ) : (
-          <p className="text-muted-foreground">
-            <span className="font-medium text-foreground">Off.</span> Set <span className="num">SCIM_TOKEN</span> on the server to a long random string, then give your identity provider this base URL and that token:
-          </p>
-        )}
-        <CodeBlock code={`${location.origin}/v1/scim/v2`} />
-      </Panel>
+    <Section
+      id="provisioning"
+      state={data && <State tone={data.enabled ? 'green' : 'grey'}>{data.enabled ? 'On' : 'Off'}</State>}
+      lead={data && !edit ? `Accounts and groups from your identity provider. ${OWNER_ONLY}` : 'Accounts and groups from your identity provider, over SCIM, and the roles its groups bring.'}
+    >
+      <Column>
+        <Once of={[answer]} rows={5}>
+          {data && (
+            <>
+              <Panel title="For your identity provider" bodyClassName="grid gap-3">
+                <Endpoint label="SCIM base URL" value={`${location.origin}/v1/scim/v2`} />
+                <p className="text-pretty text-muted-foreground">
+                  {data.enabled ? 'It makes, switches off and removes accounts here by itself, and sends its groups.' : <>To turn it on, set <code className="font-mono text-sm text-foreground">SCIM_TOKEN</code> on the server to a long random text. Then give your provider that token with this address: it makes, switches off and removes accounts here by itself, and sends its groups.</>}
+                </p>
+              </Panel>
 
-      <Panel title="Groups from your identity provider" bodyClassName="p-0">
-        {data.groups.length ? (
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="border-b text-left text-[11.5px] text-muted-foreground">
-                <th className="px-4 py-2 font-normal">Group</th>
-                <th className="px-4 py-2 text-right font-normal">People</th>
-                <th className="px-4 py-2 font-normal">Grants</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.groups.map((g) => (
-                <tr key={g.id} className="border-b last:border-0">
-                  <td className="px-4 py-2 font-medium">{g.name}</td>
-                  <td className="num px-4 py-2 text-right">{g.members}</td>
-                  <td className="px-4 py-2">
-                    {g.grants.length ? (
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        {g.grants.map((x) => (
-                          <span key={x.project} className="rounded-[3px] bg-secondary px-1.5 py-0.5 text-[11.5px]">
-                            {projectName(x.project)} · {roleName(x.project, x.role)}
-                          </span>
-                        ))}
-                        <span className="text-[11px] text-faint">{g.from === 'console' ? 'set here' : 'from SCIM_GROUPS'}</span>
-                      </span>
-                    ) : (
-                      <span className="text-faint">Nothing: no role is mapped to this group</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="px-4 py-3 text-[12.5px] text-muted-foreground">No groups yet. Push groups from your identity provider, and they appear here with the people in them.</p>
-        )}
-      </Panel>
+              <Group
+                title="What each group may do"
+                note="People have the role for as long as they are in the group: the strongest, where several groups name one project. Whoever was added by hand keeps their place."
+                actions={edit && <Button variant="outline" size="sm" onClick={() => setDraft([...rows, { group: '', project: data.projects[0]?.id ?? '', role: 'viewer' }])}><Plus /> Add a group</Button>}
+              >
+                <datalist id={list}>{data.groups.map((g) => <option key={g.id} value={g.name} />)}</datalist>
+                {!edit && rows.map((r) => <p key={`${r.group} ${r.project}`} className="py-3.5 text-muted-foreground"><span className="font-medium text-foreground">{r.group}</span> is {says(r)}</p>)}
+                {edit && rows.map((r, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved; the index is their identity while editing.
+                  <div key={i} className="flex flex-wrap items-center gap-2 py-3">
+                    <Input autoFocus={!r.group} form={CHANGES} value={r.group} list={list} onChange={(e) => set(i, { group: e.target.value })} placeholder="Name of the group" aria-label="Group" className="w-48" />
+                    <span className="text-muted-foreground">is</span>
+                    <Select value={r.role} onValueChange={(role) => set(i, { role })}>
+                      <SelectTrigger className="w-32" aria-label={`Role of ${r.group || 'this group'}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>{rolesOf(r.project).map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <span className="text-muted-foreground">in</span>
+                    <Select value={r.project || undefined} onValueChange={(project) => set(i, { project, role: rolesOf(project).some((x) => x.id === r.role) ? r.role : 'viewer' })}>
+                      <SelectTrigger className="w-48" aria-label={`Project for ${r.group || 'this group'}`}><SelectValue placeholder="Choose a project" /></SelectTrigger>
+                      <SelectContent>{data.projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <Button variant="ghost" size="icon-sm" className="-mr-2 ml-auto text-muted-foreground" onClick={() => setDraft(rows.filter((_, k) => k !== i))} aria-label={`Remove ${r.group || 'this group'}`}><Trash2 /></Button>
+                  </div>
+                ))}
+                {fixed.map((r) => {
+                  const replaced = rows.some((x) => x.group.trim().toLowerCase() === r.group.toLowerCase())
+                  return (
+                    <p key={`${r.group} ${r.project}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3.5 text-muted-foreground">
+                      <span className={cn(replaced && 'line-through')}><span className="font-medium text-foreground">{r.group}</span> is {says(r)}</span>
+                      <Tag>{replaced ? 'replaced above' : 'from SCIM_GROUPS on the server'}</Tag>
+                    </p>
+                  )
+                })}
+                {!rows.length && !fixed.length && <p className="py-4 text-muted-foreground">No group brings a role yet, so people from your provider can sign in and see no project.</p>}
+              </Group>
+              <SaveBar changed={JSON.stringify(mappingsOf(rows)) !== JSON.stringify(data.mappings)} ready={rows.every((r) => r.group.trim() && r.project)} onUndo={() => setDraft(null)} onSave={save} />
 
-      <Panel title="Group roles" bodyClassName="grid gap-3 p-4">
-        <p className="max-w-3xl text-[12.5px] text-muted-foreground">
-          People in a group get its role in the project, the strongest when several of their groups name the same project, kept current as they join and leave. Group sync takes people out of a project only if it put them there; someone added by hand keeps their place. A row here replaces any <span className="num">SCIM_GROUPS</span> mapping for the same group.
-        </p>
-        <datalist id={list}>
-          {data.groups.map((g) => (
-            <option key={g.id} value={g.name} />
-          ))}
-        </datalist>
-        {rows.map((r, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id until saved; the index is their identity while editing.
-          <div key={i} className="flex flex-wrap items-center gap-2">
-            <Input value={r.group} list={list} disabled={!edit} onChange={(e) => set(i, { group: e.target.value })} placeholder="Group name" aria-label="Group" className="h-8 w-60 text-[12.5px]" />
-            <span className="text-[12px] text-faint">gets</span>
-            <Select value={r.role} disabled={!edit} onValueChange={(role) => set(i, { role })}>
-              <SelectTrigger size="sm" className="h-8 w-36 text-[12.5px]" aria-label="Role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {rolesOf(r.project).map((x) => (
-                  <SelectItem key={x.id} value={x.id} className="text-[12.5px]">{x.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-[12px] text-faint">in</span>
-            <Select value={r.project || undefined} disabled={!edit} onValueChange={(project) => set(i, { project, role: rolesOf(project).some((x) => x.id === r.role) ? r.role : 'viewer' })}>
-              <SelectTrigger size="sm" className="h-8 w-56 text-[12.5px]" aria-label="Project">
-                <SelectValue placeholder="Choose a project" />
-              </SelectTrigger>
-              <SelectContent>
-                {data.projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id} className="text-[12.5px]">{p.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {edit && (
-              <Button variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-error" onClick={() => setRows(rows.filter((_, k) => k !== i))} aria-label="Remove this mapping">
-                <Trash2 className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        ))}
-        {Object.keys(data.settings_mappings).length > 0 && (
-          <div className="grid gap-1 rounded-md border bg-card px-3 py-2 text-[12px] text-muted-foreground">
-            <span>From SCIM_GROUPS on the server:</span>
-            {named(rowsOf(data.settings_mappings)).map((r) => (
-              <span key={`${r.group}/${r.project}`} className={r.group.toLowerCase() in data.mappings ? 'line-through' : undefined}>
-                {r.group} gets {roleName(r.project, r.role)} in {projectName(r.project)}
-              </span>
-            ))}
-          </div>
-        )}
-        {edit && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-8 text-[12.5px]" onClick={() => setRows([...rows, { group: '', project: data.projects[0]?.id ?? '', role: 'viewer' }])}>
-              <Plus className="size-3.5" /> Add a group role
-            </Button>
-            <Button size="sm" className="h-8 text-[12.5px]" disabled={!changed || incomplete || saving} onClick={save}>
-              {saving ? 'Saving…' : 'Save and apply'}
-            </Button>
-            {changed && <span className="text-[12px] text-muted-foreground">Applies to everyone in those groups at once.</span>}
-          </div>
-        )}
-      </Panel>
-    </div>
+              <Panel title="Groups it has sent">
+                <DataTable
+                  rows={data.groups}
+                  rowKey={(g) => g.id}
+                  empty={<Empty slim title="None yet">Send groups from your identity provider, and they appear here with how many people are in them.</Empty>}
+                  columns={[
+                    { key: 'name', header: 'Group', sort: (g) => g.name, cell: (g) => <Name>{g.name}</Name> },
+                    { key: 'members', header: 'People', align: 'right', sort: (g) => g.members, cell: (g) => g.members },
+                    { key: 'grants', header: 'Role', cell: (g) => (g.grants.length ? g.grants.map(says).join(', ') : 'nothing here yet') },
+                  ]}
+                />
+              </Panel>
+            </>
+          )}
+        </Once>
+      </Column>
+    </Section>
   )
 }

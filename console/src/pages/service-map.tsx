@@ -1,259 +1,175 @@
-import dagre from '@dagrejs/dagre'
-import { useNavigate } from '@tanstack/react-router'
-import { Background, BaseEdge, Controls, EdgeLabelRenderer, type EdgeProps, getBezierPath, getSmoothStepPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel as FlowPanel, Position, ReactFlow } from '@xyflow/react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { BaseEdge, ControlButton, Controls, type Edge, EdgeLabelRenderer, type EdgeProps, type FitViewOptions, getBezierPath, getSmoothStepPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel as FlowPanel, Position, ReactFlow, type ReactFlowInstance, useViewportStore } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import { AppWindow, Box, Cloud, Database, type LucideIcon, ListOrdered, MemoryStick, Network, RotateCcw, Router, Server, Ship, X } from '@/components/icons'
-import { Empty, ErrorBox, Loading, Segmented, serviceColor } from '@/components/kit'
+import { type CSSProperties, type KeyboardEvent, useCallback, useMemo, useRef, useState } from 'react'
+import { AppWindow, Database, Globe, type Icon, ListOrdered, MemoryStick, Network, RotateCcw, Router, Server, X } from '@/components/icons'
+import { Empty, ErrorBox, Segmented, State } from '@/components/kit'
+import { PartSheet } from '@/components/service-map-sheet'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
 import { Button } from '@/components/ui/button'
-import { type MapNode, type NodeKind, type Protocol, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
-import { compact, duration, percent, rate } from '@/lib/format'
+import { type NodeKind, type Protocol, type ServiceMap, type ServiceSummary, useApi } from '@/lib/api'
+import { compact, duration, percent } from '@/lib/format'
+import { dotsFor, type Zone } from '@/lib/health'
 import { useProjectId } from '@/lib/session'
-import { iso } from '@/lib/time'
-import { dotsFor, type Zone, zoneOf } from '@/lib/health'
 import { useTheme } from '@/lib/theme'
+import { iso } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { type Call, type Focus, type Graph, groupOf, type Grouping, judged, layout, lit, NARROW, type Part, ROOM, type Room, standing } from './service-map-graph'
 
-type Inbound = { calls: number; errors: number; p95_ms: number }
-type CardData = { node: MapNode; summary?: ServiceSummary; inbound?: Inbound; seconds: number; dim?: boolean }
-type GroupData = { label: string; title: string }
-type EdgeData = { calls: number; error_rate: number; p95_ms: number; seconds: number; hovered?: boolean; structured: boolean; protocol: Protocol; label?: string; detail?: string; dim?: boolean }
-// What the legend has picked out: kinds of part, health zones and kinds of line. Empty means no filter.
-type Focus = { kinds: NodeKind[]; zones: Zone[]; protocols: Protocol[] }
-const NO_FOCUS: Focus = { kinds: [], zones: [], protocols: [] }
-
-/** How a part handles its requests: its own entry spans if it sends any, else the calls made to it. */
-function handling(s: ServiceSummary | undefined, inbound: Inbound | undefined, seconds: number) {
-  if (s) return { perSecond: s.rate_per_second, errorRate: s.error_rate, p95: s.p95_ms }
-  if (inbound) return { perSecond: inbound.calls / Math.max(1, seconds), errorRate: inbound.calls ? inbound.errors / inbound.calls : 0, p95: inbound.p95_ms }
-  return null
-}
 type Lines = 'curved' | 'structured'
-type Grouping = 'none' | 'namespace' | 'node'
+type Spots = Record<string, { x: number; y: number }>
+type PartNode = Node<{ part: Part; dim: boolean }, 'part'>
+type GroupNode = Node<{ name: string }, 'sheet'>
+type CallEdge = Edge<{ call: Call; via: { x: number; y: number }[]; lines: Lines; dim: boolean; close: boolean; told: boolean }, 'call'>
 
-// A bare number is pixels in React Flow 13; a percentage of the box keeps a margin at any size.
-const FIT = { padding: '6%', maxZoom: 1.25 } as const
-const NODE_W = 236
-const NODE_H = 78
-const GROUP_PAD = 18
-
-/** How each kind of node looks and reads: its icon, its colour, and what to call it. */
-const KINDS: Record<NodeKind, { icon: LucideIcon; color: string; label: string }> = {
-  service: { icon: Server, color: 'var(--s1)', label: 'Service' },
-  gateway: { icon: Router, color: 'var(--s4)', label: 'Gateway or proxy' },
-  frontend: { icon: AppWindow, color: 'var(--s5)', label: 'Front end' },
-  database: { icon: Database, color: 'var(--s3)', label: 'Database' },
-  cache: { icon: MemoryStick, color: 'var(--s2)', label: 'Cache' },
-  queue: { icon: ListOrdered, color: 'var(--s6)', label: 'Message broker' },
-  external: { icon: Cloud, color: 'var(--faint)', label: 'External API' },
+/** What each kind of part is called, and the icon that says so. */
+const KINDS: Record<NodeKind, { icon: Icon; label: string }> = {
+  service: { icon: Server, label: 'Service' },
+  gateway: { icon: Router, label: 'Gateway' },
+  frontend: { icon: AppWindow, label: 'Front end' },
+  database: { icon: Database, label: 'Database' },
+  cache: { icon: MemoryStick, label: 'Cache' },
+  queue: { icon: ListOrdered, label: 'Queue' },
+  external: { icon: Globe, label: 'External API' },
 }
-const SPANS_OF_THEIR_OWN: NodeKind[] = ['service', 'gateway', 'frontend']
+const CALLS: Record<Protocol, string> = { http: 'HTTP', grpc: 'gRPC', rpc: 'RPC', messaging: 'Messages', db: 'Queries', other: 'Other calls' }
+const ZONES: { zone: Zone; label: string; circle: string }[] = [
+  { zone: 'bad', label: 'Broken', circle: 'bg-red text-[#0c0e12]' },
+  { zone: 'warn', label: 'Watch it', circle: 'bg-amber text-[#0c0e12]' },
+  { zone: 'ok', label: 'Working', circle: 'bg-raised shadow-chosen ring-1 ring-bar' },
+]
+const circleOf = (zone: Zone) => ZONES.find((z) => z.zone === zone)!.circle
+const ALL: Focus = { kinds: [], zones: [], protocols: [] }
 
-/** The group a node belongs to, for the chosen grouping: its Kubernetes namespace or node. */
-function groupOf(n: MapNode, grouping: Grouping) {
-  if (grouping === 'namespace') return n.k8s?.namespaces[0]
-  if (grouping === 'node') return n.k8s?.nodes[0]
-  return undefined
-}
-
-/** Left-to-right layered layout: callers to the left of what they call; a group's members kept together. */
-function layout(map: ServiceMap, grouping: Grouping) {
-  const g = new dagre.graphlib.Graph({ compound: grouping !== 'none' })
-  g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 72, marginx: 24, marginy: 24 })
-  g.setDefaultEdgeLabel(() => ({}))
-  for (const n of map.nodes) g.setNode(n.id, { width: NODE_W, height: NODE_H })
-  if (grouping !== 'none') {
-    for (const n of map.nodes) {
-      const group = groupOf(n, grouping)
-      if (!group) continue
-      g.setNode(`group:${group}`, { paddingTop: 28, paddingLeft: GROUP_PAD, paddingRight: GROUP_PAD, paddingBottom: GROUP_PAD })
-      g.setParent(n.id, `group:${group}`)
-    }
-  }
-  for (const e of map.edges) g.setEdge(e.source, e.target)
-  dagre.layout(g)
-  return (id: string) => {
-    const p = g.node(id)
-    return { x: p.x - NODE_W / 2, y: p.y - NODE_H / 2 }
-  }
-}
-
-/** Saved per project in this browser: how the map was last looked at, and cards moved by hand. */
+/** Kept in this browser. Another key (another project, another grouping) has a value of its own. */
 function useStored<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    const saved = localStorage.getItem(key)
-    return saved ? (JSON.parse(saved) as T) : initial
-  })
-  const set = useCallback(
-    (next: T | ((v: T) => T)) =>
-      setValue((v) => {
-        const resolved = typeof next === 'function' ? (next as (v: T) => T)(v) : next
-        localStorage.setItem(key, JSON.stringify(resolved))
-        return resolved
-      }),
-    [key],
-  )
-  return [value, set] as const
+  const read = (): { key: string; value: T } => ({ key, value: JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial })
+  const [stored, setStored] = useState(read)
+  const now = stored.key === key ? stored : read()
+  if (now !== stored) setStored(now)
+  const set = (value: T) => {
+    localStorage.setItem(key, JSON.stringify(value))
+    setStored({ key, value })
+  }
+  return [now.value, set] as const
 }
+
+// The map is fitted into what the legend leaves of the canvas; and the sheet, which covers its right side, or the lower part of a narrow screen.
+const wide = () => matchMedia('(min-width: 64rem)').matches
+const fitted = (open: boolean): FitViewOptions => ({ maxZoom: 1.25, padding: { x: '24px', top: '16px', bottom: open && !wide() ? '64%' : '72px', ...(open && wide() && { right: '432px' }) } })
 
 export function ServiceMapPage() {
   const range = useTimeRange('1h', '24h')
   const navigate = useNavigate()
+  const { node: chosen } = useSearch({ strict: false }) as { node?: string }
   const { resolved } = useTheme()
   const project = useProjectId() ?? ''
-  const window = { from: iso(range.from), to: iso(range.to) }
-  const map = useApi<ServiceMap>('/v1/service-map', window, { refetchInterval: 30_000 })
-  const services = useApi<{ services: ServiceSummary[] }>('/v1/services', window)
+  const during = { from: iso(range.from), to: iso(range.to) }
+  const map = useApi<ServiceMap>('/v1/service-map', during, { refetchInterval: 30_000 })
+  const services = useApi<{ services: ServiceSummary[] }>('/v1/services', during, { refetchInterval: 30_000 })
   const seconds = (range.to - range.from) / 1000
-  const [focus, setFocus] = useState<Focus>(NO_FOCUS)
-  // Edge numbers show on hover: printed on every edge at once they collide and bury the map.
-  const [hovered, setHovered] = useState<string | null>(null)
   const [lines, setLines] = useStored<Lines>('oriel.map-lines', 'curved')
   const [grouping, setGrouping] = useStored<Grouping>(`oriel.map-group.${project}`, 'none')
-  // Cards moved by hand stay where they were put; the rest follow the layout. Per grouping: each lays out differently.
-  const [moved, setMoved] = useStored<Record<string, { x: number; y: number }>>(`oriel.map-layout.${project}.${grouping}`, {})
-  const [dragging, setDragging] = useState<Record<string, { x: number; y: number }>>({})
-  const onNodesChange = useCallback(
-    (changes: NodeChangeset<Node<CardData | GroupData>>) => {
-      const dragged = changes.toArray().filter((c) => c.type === 'position' && c.position)
-      if (!dragged.length) return
-      // While a card moves it follows the pointer; where it is let go is saved.
-      setDragging((d) => {
-        const next = { ...d }
-        for (const c of dragged) if (c.type === 'position' && c.position) next[c.id] = c.position
-        return next
-      })
-      const done = dragged.filter((c) => c.type === 'position' && !c.dragging)
-      if (done.length)
-        setMoved((m) => {
-          const next = { ...m }
-          for (const c of done) if (c.type === 'position' && c.position) next[c.id] = c.position
-          return next
-        })
-    },
-    [setMoved],
-  )
-  const k8s = map.data?.nodes.some((n) => n.k8s) ?? false
-  const effectiveGrouping: Grouping = k8s ? grouping : 'none'
+  // Parts moved by hand stay where they were put, the rest where the layout has them; each grouping has its own layout.
+  const [moved, setMoved] = useStored<Spots>(`oriel.map-places.${project}.${grouping}`, {})
+  const [focus, setFocus] = useState(ALL)
+  const [told, setTold] = useState<string | null>(null)
+  const flow = useRef<ReactFlowInstance<PartNode | GroupNode, CallEdge>>(null)
+  const canvas = useRef<HTMLDivElement>(null)
 
-  const { nodes, edges, kinds, protocols } = useMemo(() => {
-    if (!map.data) return { nodes: [], edges: [], kinds: [] as NodeKind[], protocols: [] as Protocol[] }
-    const at = layout(map.data, effectiveGrouping)
-    const summary = new Map(services.data?.services.map((s) => [s.service, s]))
-    // What sends no spans is described by the calls to it.
-    const inbound = new Map<string, Inbound>()
-    for (const e of map.data.edges) {
-      const i = inbound.get(e.target) ?? { calls: 0, errors: 0, p95_ms: 0 }
-      inbound.set(e.target, { calls: i.calls + e.calls, errors: i.errors + e.errors, p95_ms: Math.max(i.p95_ms, e.p95_ms) })
-    }
-    const position = (id: string) => dragging[id] ?? moved[id] ?? at(id)
-    // The legend's picks: a part stays lit if it is of a picked kind and in a picked zone; a line if it is of a
-    // picked kind and touches a lit part, so what calls the picked parts stays visible. Picking only kinds of
-    // line lights the parts at their ends.
-    const zoneOfNode = (n: MapNode) => {
-      const h = handling(summary.get(n.id), inbound.get(n.id), seconds)
-      return h ? zoneOf(n.kind, h).zone : 'ok'
-    }
-    const byNode = focus.kinds.length > 0 || focus.zones.length > 0
-    const lineOk = (e: { protocol: Protocol }) => focus.protocols.length === 0 || focus.protocols.includes(e.protocol)
-    const lit = new Set(
-      map.data.nodes
-        .filter((n) => (focus.kinds.length === 0 || focus.kinds.includes(n.kind)) && (focus.zones.length === 0 || focus.zones.includes(zoneOfNode(n))))
-        .map((n) => n.id),
-    )
-    if (!byNode && focus.protocols.length) {
-      lit.clear()
-      for (const e of map.data.edges) if (lineOk(e)) lit.add(e.source).add(e.target)
-    }
-    const focusing = byNode || focus.protocols.length > 0
-    const cards = map.data.nodes.map(
-      (n): Node<CardData> => ({
-        id: n.id,
-        type: 'card',
-        position: position(n.id),
-        // Known up front, so the first fit to the view uses the real size rather than a default.
-        width: NODE_W,
-        height: NODE_H,
-        data: { node: n, summary: summary.get(n.id), inbound: inbound.get(n.id), seconds, dim: focusing && !lit.has(n.id) },
-        zIndex: 1,
-      }),
-    )
-    // Groups are boxes drawn around where their members are now, so they follow cards moved by hand.
-    const groups: Node<GroupData>[] = []
-    if (effectiveGrouping !== 'none') {
-      const members = new Map<string, { x: number; y: number }[]>()
-      for (const n of map.data.nodes) {
-        const group = groupOf(n, effectiveGrouping)
-        if (group) members.set(group, [...(members.get(group) ?? []), position(n.id)])
-      }
-      for (const [label, points] of members) {
-        const x = Math.min(...points.map((p) => p.x)) - GROUP_PAD
-        const y = Math.min(...points.map((p) => p.y)) - GROUP_PAD - 22
-        groups.push({
-          id: `group:${label}`,
-          type: 'group-box',
-          position: { x, y },
-          width: Math.max(...points.map((p) => p.x)) + NODE_W + GROUP_PAD - x,
-          height: Math.max(...points.map((p) => p.y)) + NODE_H + GROUP_PAD - y,
-          data: { label, title: effectiveGrouping === 'namespace' ? 'namespace' : 'node' },
-          draggable: false,
-          selectable: false,
-          focusable: false,
-          zIndex: 0,
-          style: { pointerEvents: 'none' },
-        })
-      }
-    }
-    return {
-      nodes: [...groups, ...cards],
-      kinds: [...new Set(map.data.nodes.map((n) => n.kind))],
-      protocols: [...new Set(map.data.edges.map((e) => e.protocol))],
-      edges: map.data.edges.map((e) => {
-        // A pair can talk more than one way (HTTP and gRPC): a line each.
-        const id = `${e.source}->${e.target}:${e.protocol}`
-        return {
-          id,
-          source: e.source,
-          target: e.target,
-          type: 'metrics',
-          zIndex: 1,
-          data: { calls: e.calls, error_rate: e.error_rate, p95_ms: e.p95_ms, seconds, hovered: hovered === id, structured: lines === 'structured', protocol: e.protocol, label: e.label, detail: e.detail, dim: focusing && !(lineOk(e) && (lit.has(e.source) || lit.has(e.target))) } satisfies EdgeData,
-        }
-      }),
-    }
-  }, [map.data, services.data, seconds, hovered, moved, dragging, effectiveGrouping, lines, focus])
+  // Both answers, or none: until the targets of the services are in, a slow one would look well for a moment.
+  const answered = !!services.data || !!services.error
+  const graph = useMemo(() => (map.data && answered ? judged(map.data, services.data?.services ?? [], seconds) : null), [map.data, services.data, answered, seconds])
+  const k8s = graph?.parts.some((p) => p.node.k8s) ?? false
+  const grouped = k8s ? grouping : 'none'
+  const [room] = useState(() => (matchMedia('(max-width: 40rem)').matches ? NARROW : ROOM))
+  const places = useMemo(() => graph && layout(graph, grouped, room), [graph, grouped, room])
+  const part = graph?.parts.find((p) => p.node.id === chosen)
+  const failed = map.error ?? services.error
+  const stand = graph?.parts.length ? standing(graph.parts) : null
+  // Nothing is said to be well while an answer is missing.
+  const state = failed && (!stand || stand.tone === 'green') ? { tone: 'grey' as const, words: 'Not everything could be checked' } : stand
+
+  const nodes = useMemo(() => {
+    if (!graph || !places) return []
+    const on = lit(graph, focus, part?.node.id).parts
+    const parts = graph.parts.map((p): PartNode => ({
+      id: p.node.id,
+      type: 'part',
+      position: moved[p.node.id] ?? places.spots.get(p.node.id)!,
+      // Known up front, so the first fit to the view uses the real size rather than a default.
+      width: room.width,
+      height: room.height,
+      data: { part: p, dim: !on.has(p.node.id) },
+      selected: p === part,
+      zIndex: 1,
+      className: 'group/part',
+      ariaRole: 'button',
+      domAttributes: { 'aria-pressed': p === part },
+      ariaLabel: `${p.node.id}, ${KINDS[p.node.kind].label.toLowerCase()}${p.why && `, ${p.why}`}`,
+    }))
+    return [...sheets(parts, grouped, room), ...parts]
+  }, [graph, places, moved, grouped, room, focus, part])
+
+  const edges = useMemo(() => {
+    if (!graph || !places) return []
+    const on = lit(graph, focus, part?.node.id).calls
+    // The red ones last, so that they lie on top where lines share their way.
+    return [...graph.calls].sort((a, b) => +(a.zone === 'bad') - +(b.zone === 'bad')).map((c): CallEdge => ({
+      id: c.id,
+      source: c.source,
+      target: c.target,
+      type: 'call',
+      selectable: false,
+      zIndex: 1,
+      ariaLabel: `${c.source} to ${c.target}, ${figures(c)}`,
+      // A part moved by hand has left the way the layout found for its lines.
+      data: { call: c, via: moved[c.source] || moved[c.target] ? [] : places.via.get(c.id)!, lines, dim: !on.has(c.id), close: !!part && on.has(c.id), told: told === c.id },
+    }))
+  }, [graph, places, moved, focus, part, lines, told])
+
+  const choose = (id?: string) => {
+    navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, node: id }) as never, replace: true })
+    const at = flow.current
+    const box = canvas.current
+    if (!id || !graph || !at || !box) return
+    // The map moves only when the part, or something it talks to, would be out of sight or under the sheet.
+    const ids = [...lit(graph, ALL, id).parts]
+    const { x, y, zoom } = at.getViewport()
+    const b = at.getNodesBounds(ids)
+    const inSight = b.x * zoom + x > 0 && b.y * zoom + y > 0 && (b.x + b.width) * zoom + x < box.clientWidth - (wide() ? 424 : 0) && (b.y + b.height) * zoom + y < box.clientHeight * (wide() ? 1 : 0.36)
+    if (!inSight) at.fitView({ ...fitted(true), nodes: ids.map((i) => ({ id: i })), maxZoom: zoom, duration: 300 })
+  }
+  const onNodesChange = (changes: NodeChangeset<PartNode | GroupNode>) => {
+    const all = changes.toArray()
+    const spots = all.flatMap((c) => (c.type === 'position' && c.position ? [[c.id, c.position] as const] : []))
+    if (spots.length) setMoved({ ...moved, ...Object.fromEntries(spots) })
+    const picks = all.filter((c) => c.type === 'select')
+    if (picks.length) choose(picks.find((c) => c.selected)?.id)
+  }
+  // Escape closes the sheet from anywhere on the page's canvas; Enter on the part already open goes on into the sheet.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      if (chosen) canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(chosen)}"]`)?.focus()
+      choose()
+    } else if (e.key === 'Enter' && chosen && (e.target as HTMLElement).dataset.id === chosen) canvas.current?.querySelector<HTMLElement>('aside a, aside button')?.focus()
+  }
+  const tell = useCallback((e: { target: EventTarget }) => setTold((e.target as Element).closest<SVGElement>('.react-flow__edge')?.dataset.id ?? null), [])
 
   return (
-    <>
-      <PageBar title="Service map">
-        {Object.keys(moved).length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 rounded-md text-[12px]"
-            onClick={() => {
-              setMoved({})
-              setDragging({})
-            }}
-            title="Put every card back where the layout places it"
-          >
-            <RotateCcw className="size-3.5" /> Reset layout
-          </Button>
-        )}
+    <div className="flex h-full flex-col">
+      <PageBar title="Service map" state={state && <State tone={state.tone}>{state.words}</State>}>
         {k8s && (
           <Segmented
             label="Group by"
             value={grouping}
-            onChange={(g) => {
-              setGrouping(g)
-              setDragging({})
-            }}
+            onChange={setGrouping}
             options={[
               { value: 'none', label: 'No groups' },
               { value: 'namespace', label: 'Namespace' },
-              { value: 'node', label: 'Kubernetes node' },
+              { value: 'node', label: 'Node' },
             ]}
           />
         )}
@@ -263,224 +179,161 @@ export function ServiceMapPage() {
           onChange={setLines}
           options={[
             { value: 'curved', label: 'Curved' },
-            { value: 'structured', label: 'Structured' },
+            { value: 'structured', label: 'Straight' },
           ]}
         />
         <TimeRangePicker max="24h" />
       </PageBar>
-      <div className="p-4">
-        <ErrorBox error={map.error} />
-        {map.isLoading ? (
-          <Loading />
-        ) : nodes.length === 0 ? (
-          <Empty icon={<Network className="size-5" />} title="No calls between services in this time range">
-            The map is built from traces: a span whose parent is in another service is a call between them, and client spans name the databases, caches, brokers and APIs outside.
+      <div className="px-(--page-x) empty:hidden">
+        <ErrorBox error={failed} />
+      </div>
+      <div ref={canvas} onKeyDownCapture={onKeyDown} className="relative min-h-96 flex-1" style={{ '--name': `${room.width + room.gap * 0.8}px` } as CSSProperties}>
+        {!graph ? (
+          !map.error && <Drawing />
+        ) : !nodes.length ? (
+          <Empty icon={<Network />} title="No calls between services in this time range">
+            The map is drawn from traces: a span whose parent is in another service is a call between the two. Databases, caches, queues and other hosts are named by the spans of those who call them.
           </Empty>
         ) : (
-          <div className="h-[calc(100svh-48px-32px)] overflow-hidden rounded-md border bg-panel">
-            <ReactFlow
-              // A new grouping is a new layout: start it fitted to the view.
-              key={effectiveGrouping}
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={{ card: Card, 'group-box': GroupBox }}
-              edgeTypes={{ metrics: MetricsEdge }}
-              onNodesChange={onNodesChange}
-              nodesDraggable
-              forceColorMode={resolved}
-              fitView
-              fitViewOptions={FIT}
-              minZoom={0.25}
-              proOptions={{ hideAttribution: true }}
-              onEdgeMouseEnter={(_, e) => setHovered(e.id)}
-              onEdgeMouseLeave={() => setHovered(null)}
-              onNodeClick={(_, n) => {
-                if (n.type !== 'card') return
-                const node = (n.data as CardData).node
-                if (SPANS_OF_THEIR_OWN.includes(node.kind)) navigate({ to: '/services/$service', params: { service: node.id } })
-                else if (node.kind === 'external') navigate({ to: '/external/$target', params: { target: node.id }, search: {} })
-                else if (node.kind === 'database' || node.kind === 'cache') navigate({ to: '/datastores/$target', params: { target: node.id }, search: {} })
-              }}
-            >
-              <Background gap={20} size={1} color="var(--grid)" />
-              <Controls showInteractive={false} position="bottom-right" />
-              <FlowPanel position="bottom-left">
-                <Legend kinds={kinds} protocols={protocols} focus={focus} onFocus={setFocus} />
-              </FlowPanel>
-            </ReactFlow>
-          </div>
+          <ReactFlow
+            // A new grouping is a new layout: start it fitted to the view.
+            key={grouped}
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODES}
+            edgeTypes={EDGES}
+            onInit={(f) => {
+              flow.current = f
+            }}
+            onNodesChange={onNodesChange}
+            onEdgeClick={(_, e) => setTold(e.id)}
+            onEdgeMouseEnter={(_, e) => setTold(e.id)}
+            onEdgeMouseLeave={() => setTold(null)}
+            onFocus={tell}
+            onBlur={() => setTold(null)}
+            nodesConnectable={false}
+            selectNodesOnDrag={false}
+            deleteKeyCode={null}
+            selectionKeyCode={null}
+            multiSelectionKeyCode={null}
+            forceColorMode={resolved}
+            fitView
+            // Beside the sheet there is room for the whole map; above it, on a phone, for the part and what it talks to.
+            fitViewOptions={part && !wide() ? { ...fitted(true), nodes: [...lit(graph, ALL, part.node.id).parts].map((id) => ({ id })) } : fitted(!!part)}
+            minZoom={0.25}
+            proOptions={{ hideAttribution: true }}
+            ariaLabelConfig={{ 'node.a11yDescription.default': 'Enter opens its details, and Enter again goes into them. The arrow keys move it, Escape closes the details.', 'edge.a11yDescription.default': '' }}
+          >
+            <FlowPanel position="bottom-left" className={cn('!right-0 !m-0 flex items-center gap-4 px-(--page-x) pb-4', part && 'lg:pr-[27rem]')}>
+              {/* An open part has the light to itself: the legend's picks wait until it is closed. */}
+              {part ? <span className="mr-auto" /> : <Legend graph={graph} focus={focus} onFocus={setFocus} />}
+              {!part && Object.values(focus).some((v) => v.length) && <Button variant="outline" size="icon-sm" aria-label="Clear what is picked" onClick={() => setFocus(ALL)}><X /></Button>}
+              <Controls showInteractive={false} orientation="horizontal" fitViewOptions={fitted(!!part)} className="!static !m-0 shrink-0 overflow-hidden rounded-full bg-fill !shadow-none [&_button]:!size-8 [&_button]:!border-0 [&_button]:!bg-transparent [&_button]:!text-muted-foreground [&_button:hover]:!bg-fill-hover [&_button:hover]:!text-foreground [&_button:disabled]:opacity-45">
+                {Object.keys(moved).length > 0 && <ControlButton aria-label="Reset layout" title="Put every part back where the layout has it" onClick={() => setMoved({})}><RotateCcw /></ControlButton>}
+              </Controls>
+            </FlowPanel>
+          </ReactFlow>
+        )}
+        {part && graph && (
+          <PartSheet
+            part={part}
+            kind={KINDS[part.node.kind].label}
+            calls={graph.calls}
+            range={range}
+            onChoose={choose}
+            onClose={() => choose()}
+            className="max-lg:absolute max-lg:top-auto max-lg:max-h-[62%] lg:absolute lg:inset-y-0 lg:right-0 lg:h-auto lg:w-[25rem]"
+          />
         )}
       </div>
+    </div>
+  )
+}
+
+const figures = (c: Call) => `${c.label ?? CALLS[c.protocol]}${c.detail ? ` ${c.detail}` : ''}, ${compact(c.calls)} calls, p95 ${duration(c.p95_ms)}${c.error_rate > 0 ? `, ${percent(c.error_rate)} fail` : ''}`
+
+/** A soft sheet behind the parts of each group, drawn round where they are now, so it follows those moved by hand. */
+function sheets(parts: PartNode[], grouping: Grouping, room: Room): GroupNode[] {
+  const names = new Set(parts.map((p) => groupOf(p.data.part.node, grouping)))
+  return [...names].filter((name) => name !== undefined).map((name) => {
+    const all = parts.filter((p) => groupOf(p.data.part.node, grouping) === name)
+    const x = Math.min(...all.map((p) => p.position.x)) - 14
+    const y = Math.min(...all.map((p) => p.position.y)) - 48
+    return {
+      id: `group:${name}`,
+      type: 'sheet',
+      position: { x, y },
+      width: Math.max(...all.map((p) => p.position.x)) + room.width + 14 - x,
+      height: Math.max(...all.map((p) => p.position.y)) + room.height + 24 - y,
+      data: { name },
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      zIndex: 0,
+      style: { pointerEvents: 'none' },
+    }
+  })
+}
+
+/** The size of a name: larger on a map seen from afar, so that it can still be read there. */
+const useNameSize = () => useViewportStore((s) => Math.round(Math.min(20, Math.max(14, 11.5 / s.transform[2]))))
+
+const GroupSheet = ({ data }: NodeProps<GroupNode>) => <div className="size-full rounded-2xl bg-panel px-5 py-3 leading-[1.3] font-medium text-muted-foreground" style={{ fontSize: useNameSize() }}>{data.name}</div>
+
+function Circle({ data: { part: { node, zone, why }, dim }, selected }: NodeProps<PartNode>) {
+  const Icon = KINDS[node.kind].icon
+  const size = useNameSize()
+  const end = '!size-px !min-h-0 !min-w-0 !border-0 !bg-transparent'
+  return (
+    <div className={cn('flex flex-col items-center transition-opacity duration-200', dim && 'opacity-25')}>
+      <div className={cn('relative grid size-15 place-items-center rounded-full outline-offset-3 outline-ring group-focus-visible/part:outline-2', circleOf(zone), selected && 'outline-2')}>
+        <Icon className="size-6" />
+        <Handle type="target" position={Position.Left} className={end} />
+        <Handle type="source" position={Position.Right} className={end} />
+      </div>
+      <span style={{ fontSize: size }} className="mt-1.5 max-w-(--name) truncate leading-[1.35] font-medium [text-shadow:0_0_3px_var(--background),0_0_3px_var(--background),0_0_3px_var(--background)]" title={node.id}>{node.id}</span>
+      {why && <span style={{ fontSize: size - 1 }} className={cn('num leading-[1.35] font-medium', zone === 'bad' ? 'text-error' : 'text-warn')}>{why}</span>}
+    </div>
+  )
+}
+
+/** A call: the busier, the thicker. Red on the way to what is broken; dashed when it goes through a queue. */
+function Line({ data, ...ends }: EdgeProps<CallEdge>) {
+  const zoom = useViewportStore((s) => (data?.told ? s.transform[2] : 1))
+  if (!data) return null
+  const { call, via, dim, told } = data
+  const stops = [{ x: ends.sourceX, y: ends.sourceY }, ...via, { x: ends.targetX, y: ends.targetY }]
+  const legs = stops.slice(1).map((to, i) => {
+    const leg = { sourceX: stops[i]!.x, sourceY: stops[i]!.y, sourcePosition: Position.Right, targetX: to.x, targetY: to.y, targetPosition: Position.Left }
+    return data.lines === 'structured' ? getSmoothStepPath({ ...leg, borderRadius: 10, offset: 18 }) : getBezierPath(leg)
+  })
+  const path = legs.map((l) => l[0]).join(' ')
+  const [, x, y] = legs[legs.length >> 1]!
+  const width = 1.25 + 0.5 * Math.log10(1 + call.perSecond * 60)
+  const color = call.zone === 'bad' ? 'var(--red)' : told ? 'var(--foreground)' : 'var(--bar)'
+  return (
+    <>
+      <BaseEdge path={path} interactionWidth={16} style={{ stroke: color, strokeWidth: told ? width + 0.75 : width, strokeDasharray: call.protocol === 'messaging' ? '5 4' : undefined, opacity: dim ? 0.2 : 1, transition: 'opacity 200ms' }} />
+      {(told || data.close) && <FlowDots path={path} perSecond={call.perSecond} color={call.zone === 'bad' ? 'var(--error)' : 'var(--muted-foreground)'} />}
+      {told && (
+        <EdgeLabelRenderer>
+          <div className="num pointer-events-none absolute z-10 rounded-md bg-foreground px-2.5 py-1.5 text-xs whitespace-nowrap text-background" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${1 / zoom})` }}>
+            <div className="font-semibold">{call.source} to {call.target}</div>
+            {figures(call)}
+          </div>
+        </EdgeLabelRenderer>
+      )}
     </>
   )
 }
 
-/** How each protocol's line is drawn: event-driven lines are dashed; gRPC and other RPC carry a label. */
-const LINE: Record<Protocol, { label: string; dash?: string; pill: boolean }> = {
-  http: { label: 'HTTP', pill: false },
-  grpc: { label: 'gRPC', pill: true },
-  rpc: { label: 'RPC', pill: true },
-  messaging: { label: 'Event-driven (broker)', dash: '5 4', pill: true },
-  db: { label: 'Database or cache', dash: '1.5 3', pill: false },
-  other: { label: 'Other', pill: false },
-}
-
-/**
- * The key to the map, and its filter: click any kind of part, health zone or kind of line to light only
- * those, the rest dimmed. Picks within a group add up; click again to drop one.
- */
-function Legend({ kinds, protocols, focus, onFocus }: { kinds: NodeKind[]; protocols: Protocol[]; focus: Focus; onFocus: (f: Focus | ((f: Focus) => Focus)) => void }) {
-  const toggle = <K extends keyof Focus>(group: K, value: Focus[K][number]) => {
-    // From the latest picks, so quick clicks add up rather than replace each other.
-    onFocus((f) => {
-      const list = f[group] as Focus[K][number][]
-      return { ...f, [group]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] }
-    })
-  }
-  const active = focus.kinds.length + focus.zones.length + focus.protocols.length > 0
-  const item = (on: boolean, group: string) =>
-    cn('inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-secondary hover:text-foreground', on && 'bg-accent text-foreground ring-1 ring-primary/40', active && !on && group && 'opacity-60')
-  return (
-    <div role="toolbar" aria-label="Highlight on the map" className="flex max-w-[860px] flex-wrap items-center gap-x-1 gap-y-1 rounded-md border bg-background/90 px-1.5 py-1 text-[11px] text-muted-foreground backdrop-blur">
-      {protocols.map((p) => {
-        const on = focus.protocols.includes(p)
-        return (
-          <button key={p} type="button" aria-pressed={on} onClick={() => toggle('protocols', p)} className={item(on, 'protocols')}>
-            <svg width="18" height="6" aria-hidden="true">
-              <line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.5" strokeDasharray={LINE[p].dash} />
-            </svg>
-            {LINE[p].label}
-          </button>
-        )
-      })}
-      {protocols.length > 0 && <span className="px-0.5 text-foreground/20">|</span>}
-      {(['ok', 'warn', 'bad'] as const).map((z) => {
-        const on = focus.zones.includes(z)
-        return (
-          <button key={z} type="button" aria-pressed={on} onClick={() => toggle('zones', z)} className={item(on, 'zones')}>
-            <span className="h-[3px] w-3 rounded-full" style={{ background: ZONE_COLOR[z] }} />
-            {ZONE_LABEL[z]}
-          </button>
-        )
-      })}
-      <span className="px-0.5 text-foreground/20">|</span>
-      {kinds.map((k) => {
-        const { icon: Icon, color, label } = KINDS[k]
-        const on = focus.kinds.includes(k)
-        return (
-          <button key={k} type="button" aria-pressed={on} onClick={() => toggle('kinds', k)} className={item(on, 'kinds')}>
-            <Icon className="size-3" style={{ color }} />
-            {label}
-          </button>
-        )
-      })}
-      {active && (
-        <button type="button" onClick={() => onFocus(NO_FOCUS)} className="ml-1 inline-flex h-6 items-center gap-1 rounded-md border px-2 text-foreground hover:bg-secondary">
-          <X className="size-3" /> Clear
-        </button>
-      )}
-    </div>
-  )
-}
-
-function GroupBox({ data }: NodeProps<Node<GroupData>>) {
-  return (
-    <div className="size-full rounded-lg border border-dashed border-foreground/15 bg-foreground/[0.025]">
-      <div className="flex items-center gap-1.5 px-2.5 pt-1.5 text-[11px] text-muted-foreground">
-        <Ship className="size-3 text-faint" />
-        <span className="text-faint">{data.title}</span>
-        <span className="num text-foreground/80">{data.label}</span>
-      </div>
-    </div>
-  )
-}
-
-function Card({ data }: NodeProps<Node<CardData>>) {
-  const { node: n, summary: s, inbound } = data
-  const { icon: Icon, color, label } = KINDS[n.kind]
-  // Services by their own entry spans; what sends none by the calls made to it.
-  const stats = handling(s, inbound, data.seconds)
-  const health = stats ? zoneOf(n.kind, stats) : null
-  const bad = health?.zone === 'bad'
-  const warn = health?.zone === 'warn'
-  const clickable = n.kind !== 'queue'
-  const where: ReactNode[] = []
-  if (n.k8s?.namespaces.length) where.push(<span key="ns">ns {n.k8s.namespaces.join(', ')}</span>)
-  if (n.k8s?.pods)
-    where.push(
-      <span key="pods" className="inline-flex items-center gap-0.5">
-        <Box className="size-2.5" />
-        {n.k8s.pods}
-      </span>,
-    )
-  return (
-    <div
-      className={cn(
-        'relative flex h-[78px] w-[236px] items-center gap-3 overflow-hidden rounded-md border bg-card px-3 shadow-none transition-[opacity,filter] duration-300',
-        data.dim && 'opacity-20 saturate-0',
-        clickable && 'cursor-pointer hover:border-primary/60',
-        bad ? 'border-error/60' : warn ? 'border-warn/50' : n.kind === 'external' ? 'border-dashed' : '',
-      )}
-      title={`${label}${n.tech ? `: ${n.tech}` : ''}${health ? `\n${ZONE_LABEL[health.zone]}${health.reasons.length ? `: ${health.reasons.join('; ')}` : ''}` : ''}${n.k8s?.nodes.length ? `\nKubernetes node${n.k8s.nodes.length > 1 ? 's' : ''}: ${n.k8s.nodes.join(', ')}` : ''}${n.k8s?.cluster ? `\nCluster: ${n.k8s.cluster}` : ''}`}
-    >
-      <Handle type="target" position={Position.Left} className="!size-1.5 !border-0 !bg-faint" />
-      <span className="relative grid size-8 shrink-0 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${color} 14%, transparent)` }}>
-        <Icon className="size-4" style={{ color }} />
-        {SPANS_OF_THEIR_OWN.includes(n.kind) && <span className="absolute -bottom-0.5 -left-0.5 size-2 rounded-full border-2 border-card" style={{ background: serviceColor(n.id) }} />}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[12.5px] font-medium">{n.id}</div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 truncate text-[11px] text-faint">
-          <span className="truncate">{n.tech ?? label}</span>
-          {where.length > 0 && <span className="text-foreground/20">·</span>}
-          {where.map((w, i) => (
-            <span key={i} className="inline-flex shrink-0 items-center gap-1.5">
-              {i > 0 && <span className="text-foreground/20">·</span>}
-              {w}
-            </span>
-          ))}
-        </div>
-        {stats ? (
-          <div className="num mt-1 flex gap-2.5 text-[11px] text-muted-foreground">
-            <span>{rate(stats.perSecond)}</span>
-            <span className={stats.errorRate >= 0.05 ? 'text-error' : stats.errorRate >= 0.01 ? 'text-warn' : ''}>{percent(stats.errorRate)}</span>
-            <span className={health?.reasons.some((r) => r.startsWith('p95')) ? (bad ? 'text-error' : 'text-warn') : ''}>p95 {duration(stats.p95)}</span>
-          </div>
-        ) : (
-          <div className="mt-1 text-[11px] text-faint">no requests in</div>
-        )}
-      </div>
-      <Handle type="source" position={Position.Right} className="!size-1.5 !border-0 !bg-faint" />
-      {health && <ZoneGauge zone={health.zone} />}
-    </div>
-  )
-}
-
-const ZONE_LABEL = { ok: 'Healthy', warn: 'Strained', bad: 'Failing' } as const
-const ZONE_COLOR = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--error)' } as const
-
-/** Green, yellow and red along the card's foot, the zone it is in lit. */
-function ZoneGauge({ zone }: { zone: Zone }) {
-  return (
-    <div className="absolute inset-x-0 bottom-0 grid h-[3px] grid-cols-3 gap-px" aria-label={ZONE_LABEL[zone]} role="img">
-      {(['ok', 'warn', 'bad'] as const).map((z) => (
-        <span key={z} style={{ background: ZONE_COLOR[z], opacity: z === zone ? 1 : 0.14 }} />
-      ))}
-    </div>
-  )
-}
-
-/**
- * Dots travelling the edge from caller to callee: which way requests go, and how many. Busier calls carry
- * more dots, moving faster (see dotsFor). Hidden for people who ask for reduced motion.
- */
+/** Dots that travel a line from caller to called: which way requests go, and how many (see dotsFor). */
 function FlowDots({ path, perSecond, color }: { path: string; perSecond: number; color: string }) {
-  if (perSecond <= 0) return null
   const { dots, seconds } = dotsFor(perSecond)
   return (
-    <g className="flow-dots" aria-hidden="true">
+    <g className="flow-dots in-data-[motion=reduce]:hidden" aria-hidden="true">
       {Array.from({ length: dots }, (_, i) => (
-        <circle key={i} r={2.25} fill={color} opacity={0.9}>
+        <circle key={i} r={2.25} fill={color}>
           <animateMotion dur={`${seconds}s`} repeatCount="indefinite" path={path} begin={`${-(i * seconds) / dots}s`} />
         </circle>
       ))}
@@ -488,44 +341,41 @@ function FlowDots({ path, perSecond, color }: { path: string; perSecond: number;
   )
 }
 
-function MetricsEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps & { data?: EdgeData }) {
-  // Curved, or structured: straight runs and right angles, easier to follow on a busy map.
-  const [path, labelX, labelY] = data?.structured
-    ? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10, offset: 18 })
-    : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
-  const tone = !data ? 'var(--faint)' : data.error_rate >= 0.05 ? 'var(--error)' : data.error_rate >= 0.01 ? 'var(--warn)' : 'var(--faint)'
-  const line = LINE[data?.protocol ?? 'other']
+const NODES = { part: Circle, sheet: GroupSheet }
+const EDGES = { call: Line }
+
+/** What the circles and lines say, and a filter: a press on any of it lights only those. Picks add up; press again to drop one. */
+function Legend({ graph, focus, onFocus }: { graph: Graph; focus: Focus; onFocus: (f: (f: Focus) => Focus) => void }) {
+  const item = <K extends keyof Focus>(group: K, value: Focus[K][number], label: string, sample: React.ReactNode) => {
+    const on = (focus[group] as string[]).includes(value)
+    return (
+      <Button
+        key={value}
+        variant={on ? 'default' : 'ghost'}
+        size="xs"
+        aria-pressed={on}
+        className={cn('px-1.5 font-normal', !on && 'text-muted-foreground')}
+        onClick={() => onFocus((f) => ({ ...f, [group]: on ? (f[group] as string[]).filter((v) => v !== value) : [...f[group], value] }))}
+      >
+        {sample} {label}
+      </Button>
+    )
+  }
+  const kinds = (Object.keys(KINDS) as NodeKind[]).filter((k) => graph.parts.some((p) => p.node.kind === k))
+  const protocols = (Object.keys(CALLS) as Protocol[]).filter((p) => graph.calls.some((c) => c.protocol === p))
   return (
-    <>
-      <BaseEdge path={path} interactionWidth={16} style={{ stroke: data?.hovered ? 'var(--primary)' : tone, strokeWidth: data?.hovered ? 2 : 1.25, opacity: data?.dim ? 0.1 : 0.85, strokeDasharray: line.dash, transition: 'opacity 300ms' }} />
-      {/* gRPC, other RPC and brokers say so on the line itself; HTTP and databases need no label. */}
-      {data && line.pill && !data.hovered && !data.dim && (
-        <EdgeLabelRenderer>
-          <div
-            className={cn('num pointer-events-none absolute rounded-full border bg-background px-1.5 text-[10px] leading-[16px]', data.protocol === 'messaging' && 'border-dashed')}
-            style={{
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-              color: data.protocol === 'messaging' ? 'var(--s6)' : 'var(--s4)',
-              borderColor: `color-mix(in oklab, ${data.protocol === 'messaging' ? 'var(--s6)' : 'var(--s4)'} 45%, transparent)`,
-            }}
-          >
-            {data.label ?? LINE[data.protocol].label}
-          </div>
-        </EdgeLabelRenderer>
-      )}
-      <FlowDots path={path} perSecond={data && !data.dim ? data.calls / Math.max(1, data.seconds) : 0} color={data?.hovered ? 'var(--primary)' : data && data.error_rate >= 0.01 ? tone : 'var(--s1)'} />
-      {data?.hovered && (
-        <EdgeLabelRenderer>
-          <div
-            className="num pointer-events-none absolute rounded-[3px] border bg-background px-1.5 py-0.5 text-[10.5px] text-muted-foreground"
-            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-          >
-            {data.label && <span className="text-foreground">{data.label}{data.detail ? ` ${data.detail}` : ''} · </span>}
-            {compact(data.calls)} · p95 {duration(data.p95_ms)}
-            {data.error_rate > 0 && <span className={data.error_rate >= 0.05 ? 'text-error' : 'text-warn'}> · {percent(data.error_rate)}</span>}
-          </div>
-        </EdgeLabelRenderer>
-      )}
-    </>
+    <div role="toolbar" aria-label="Highlight on the map" className="scrollbar-thin mr-auto -ml-1.5 flex min-w-0 items-center gap-4 overflow-x-auto">
+      <span className="flex">{ZONES.filter((z) => graph.parts.some((p) => p.zone === z.zone)).map((z) => item('zones', z.zone, z.label, <i className={cn('size-2.5 rounded-full', z.circle)} />))}</span>
+      <span className="flex">{kinds.map((k) => { const { icon: Glyph, label } = KINDS[k]; return item('kinds', k, label, <Glyph className="size-3.5" />) })}</span>
+      <span className="flex">{protocols.map((p) => item('protocols', p, CALLS[p], <svg className="size-4" aria-hidden="true"><line x2="16" y1="8" y2="8" stroke="currentColor" strokeWidth="1.5" strokeDasharray={p === 'messaging' ? '4 3' : undefined} /></svg>))}</span>
+    </div>
   )
 }
+
+/** The map's place while its answers are on the way. */
+const Drawing = () => (
+  <svg viewBox="0 0 640 300" className="placeholder absolute inset-0 m-auto w-full max-w-4xl bg-transparent! px-(--page-x)" aria-busy aria-label="Loading the map">
+    <path d="M60 150H580M190 150C255 150 255 50 320 50H450M190 150C255 150 255 250 320 250" fill="none" stroke="var(--fill)" strokeWidth="2" />
+    {[[60, 150], [190, 150], [320, 50], [320, 150], [320, 250], [450, 50], [450, 150], [580, 150]].map(([cx, cy]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="24" fill="var(--fill)" />)}
+  </svg>
+)

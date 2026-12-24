@@ -3,7 +3,7 @@
 import type { ProbeResult } from '../../lib/probe.ts'
 import type { CheckSpec, CheckState } from './schema.ts'
 
-export type Change = 'down' | 'up' | 'cert' | 'cert_ok' | null
+export type Change = 'down' | 'up' | 'cert' | 'cert_ok' | 'silent' | 'seen' | null
 
 /** Where a check is probed from: this server, unless agents elsewhere are added. */
 export const SERVER = 'server'
@@ -12,6 +12,16 @@ export const SERVER = 'server'
 export function needed(quorum: CheckSpec['quorum'], active: number) {
   return quorum === 'any' ? 1 : quorum === 'all' ? active : Math.floor(active / 2) + 1
 }
+
+/** How long a place may say nothing before it no longer counts: three rounds and a minute. */
+const patience = (interval_seconds = 60) => 3 * interval_seconds * 1000 + 60_000
+
+/**
+ * Whether a check that was up is one nobody looks at any more: none of its places has reported for so long, though one
+ * could have since `listening`. That it was up says nothing about now.
+ */
+export const unseen = (s: CheckState | null, interval_seconds: number, listening: number, now: number) =>
+  s?.status === 'up' && !s.silent && now - Math.max(listening, Date.parse(s.last_at ?? s.since)) > patience(interval_seconds)
 
 /**
  * Moves a check's state with one probe from one location. Each location keeps its own run of failures; the check
@@ -35,14 +45,17 @@ export function advance(
   s.locations = locations
   s.last_at = at
 
-  const stale = 3 * (spec.interval_seconds ?? 60) * 1000 + 60_000
-  const active = Object.entries(locations).filter(([, l]) => now - Date.parse(l.last_at) <= stale)
+  const active = Object.entries(locations).filter(([, l]) => now - Date.parse(l.last_at) <= patience(spec.interval_seconds))
   const failing = active.filter(([, l]) => l.fails >= spec.failures)
   const down = failing.length >= needed(spec.quorum ?? 'majority', active.length)
   s.fails = Math.max(0, ...active.map(([, l]) => l.fails))
   s.last_error = failing[0]?.[1].last_error ?? (r.ok ? undefined : r.error)
 
   const changes: Change[] = []
+  if (s.silent) {
+    s.silent = false
+    changes.push('seen')
+  }
   if (down && s.status !== 'down') {
     s.status = 'down'
     s.since = at

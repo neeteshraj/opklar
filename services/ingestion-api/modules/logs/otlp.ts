@@ -69,17 +69,13 @@ function contentId(event: object, nanos: bigint): string {
  */
 export function toEvents(request: ExportLogsRequest) {
   const events: object[] = []
-  const skipped: string[] = []
   for (const rl of request.resourceLogs ?? []) {
     const resource = attributes(rl.resource?.attributes)
     for (const sl of rl.scopeLogs ?? []) {
       for (const record of sl.logRecords ?? []) {
         const a = attributes(record.attributes)
         const name = text(record.eventName) ?? text(a['event.name'])
-        if (!name) {
-          skipped.push('log record has no event name (eventName or the event.name attribute)')
-          continue
-        }
+        if (!name) continue
         const nanos = nanosOf(record.timeUnixNano) || nanosOf(record.observedTimeUnixNano)
         const body = value(record.body)
         const properties: Record<string, unknown> = {
@@ -99,23 +95,16 @@ export function toEvents(request: ExportLogsRequest) {
       }
     }
   }
-  return { events, skipped }
+  return events
 }
 
-/** Ingests in batches of up to MAX_BATCH and answers as OTLP does: rejected records are a partial success. */
-export async function exportLogs(request: ExportLogsRequest, ingest: (body: unknown) => Promise<IngestResult>) {
-  const { events, skipped } = toEvents(request)
-  const errors = [...skipped]
-  let rejected = skipped.length
+/** Ingests the records that are events in batches of up to MAX_BATCH; answers why some were refused. */
+export async function exportEvents(request: ExportLogsRequest, ingest: (body: unknown) => Promise<IngestResult>) {
+  const events = toEvents(request)
+  const refused: string[] = []
   for (let i = 0; i < events.length; i += MAX_BATCH) {
-    const result = await ingest({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events: events.slice(i, i + MAX_BATCH) })
-    rejected += result.rejected.length
-    for (const r of result.rejected) errors.push(...r.errors)
+    const { rejected } = await ingest({ batch_id: crypto.randomUUID(), sent_at: new Date().toISOString(), events: events.slice(i, i + MAX_BATCH) })
+    refused.push(...rejected.map((r) => r.errors.join('; ')))
   }
-  return rejected === 0
-    ? { result: {}, skipped: skipped.length }
-    : {
-        result: { partialSuccess: { rejectedLogRecords: String(rejected), errorMessage: [...new Set(errors)].slice(0, 5).join('; ') } },
-        skipped: skipped.length,
-      }
+  return refused
 }

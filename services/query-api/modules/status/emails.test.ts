@@ -20,5 +20,5 @@ test('an incident update: subject, status, message, links, and escaping', () => 
 test('maintenance shows its window', () => {
   const m = update('Acme', { kind: 'maintenance', title: 'DB upgrade', message: 'Short.', starts_at: '2026-12-22T02:00:00.000Z', ends_at: '2026-12-22T03:00:00.000Z', components: [] }, { page: 'p', unsubscribe: 'u' })
   assert.equal(m.subject, '[Acme] Planned maintenance: DB upgrade')
-  assert.ok(m.text.includes('2026-12-22 02:00 UTC to 2026-12-22 03:00 UTC'))
+  assert.ok(m.text.includes('22 Dec 2026, 02:00 to 03:00 UTC'))
 })

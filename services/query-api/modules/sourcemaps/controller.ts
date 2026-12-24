@@ -33,7 +33,7 @@ export class SourceMapController extends BaseController<SourceMapService> {
   }
 
   /** Maps a stack trace back to source. Reading only: anyone in the project may. */
-  @Post('/resolve', { scope: false })
+  @Post('/resolve', { reads: true })
   resolve(req: FastifyRequest) {
     const body = this.parse(resolveBody, req.body)
     return this.service.resolve(req.project, body.release, body.stacktrace)

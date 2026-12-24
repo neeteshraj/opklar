@@ -1,5 +1,6 @@
 import { BaseService } from '../../lib/core.ts'
-import type { Window } from '../../lib/http.ts'
+import type { Step, Window } from '../../lib/http.ts'
+import { stepsOf } from '../../lib/series.ts'
 import type { VitalsQuery } from '../dashboards/schema.ts'
 import { Service } from '../../../shared/di.ts'
 import { VitalsRepository } from './repository.ts'
@@ -11,15 +12,14 @@ export const ratingOf = (metric: string, v: number | null) => (v === null || !TH
 
 const num = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v))
 
-const STEPS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400]
 const MAX_SERIES = 20
 
 @Service(VitalsRepository)
 export class VitalsService extends BaseService<VitalsRepository> {
   /** A panel or alert rule's series, in the shape every source answers with. */
-  async series(project: string, q: VitalsQuery, w: Window, step?: number) {
-    const s = step ?? STEPS.find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
-    const rows = await this.repo.seriesOf(project, q, w, s)
+  async series(project: string, q: VitalsQuery, w: Window, step?: Step) {
+    const { step: s, origin } = stepsOf(w, step)
+    const rows = await this.repo.seriesOf(project, q, w, s, origin)
     const series = new Map<string, { labels: Record<string, string>; points: [number, number | null][]; total: number }>()
     for (const r of rows) {
       const one = series.get(r.label) ?? { labels: q.group_by ? { [q.group_by]: r.label } : {}, points: [], total: 0 }
@@ -30,7 +30,8 @@ export class VitalsService extends BaseService<VitalsRepository> {
     const sorted = [...series.values()].sort((a, b) => b.total - a.total)
     return {
       source: 'vitals',
-      unit: q.stat === 'poor_share' || q.metric === 'CLS' ? '1' : 'ms',
+      // How much a page jumps about is a score, neither a time nor a share.
+      unit: q.stat === 'poor_share' ? '1' : q.metric === 'CLS' ? '' : 'ms',
       agg: q.stat,
       interval_seconds: s,
       truncated: sorted.length > MAX_SERIES,

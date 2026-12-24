@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { BaseController } from '../../lib/core.ts'
-import { fail } from '../../lib/http.ts'
+import { fail, isDryRun } from '../../lib/http.ts'
 import { Controller, Get, Post } from '../../../shared/di.ts'
 import { ConfigurationService } from './service.ts'
 
@@ -16,10 +16,10 @@ export class ConfigurationController extends BaseController<ConfigurationService
     return this.service.export(req.project)
   }
 
-  @Post('/import', { scope: 'alerts:write', bodyLimit: 8 * 1024 * 1024 })
-  async import(req: FastifyRequest<{ Querystring: { dry_run?: string } }>) {
+  @Post('/import', { scope: 'alerts:write', reads: 'dry_run', bodyLimit: 8 * 1024 * 1024 })
+  async import(req: FastifyRequest) {
     await this.mayChangeAll(req)
-    return this.service.import(req.project, req.body, req.query.dry_run === 'true')
+    return this.service.import(req.project, req.body, isDryRun(req))
   }
 
   /** Dashboards and SLOs have permissions of their own: the whole setup needs all three. */

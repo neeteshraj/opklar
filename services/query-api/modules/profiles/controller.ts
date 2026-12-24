@@ -1,12 +1,12 @@
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { BaseController } from '../../lib/core.ts'
-import { DAY, fail, HOUR, windowSchema } from '../../lib/http.ts'
+import { DAY, fail, HOUR, stepParam, windowSchema } from '../../lib/http.ts'
 import { Controller, Get } from '../../../shared/di.ts'
 import { profilesQuerySchema } from '../dashboards/schema.ts'
 import { ProfileService } from './service.ts'
 
-const seriesQuery = profilesQuerySchema.omit({ source: true }).extend({ step: z.coerce.number().int().min(60).max(86_400).optional() })
+const seriesQuery = profilesQuerySchema.omit({ source: true }).extend({ step: stepParam })
 
 const window = windowSchema(HOUR, 15 * DAY, 'at most 15 days at a time: profiles are kept 15 days')
 const flameQuery = z.object({

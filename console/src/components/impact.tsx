@@ -1,94 +1,118 @@
 import { Link } from '@tanstack/react-router'
-import { UserRound } from '@/components/icons'
-import { DataTable, Empty, ErrorBox, Loading, Panel } from '@/components/kit'
+import { type ReactNode, useState } from 'react'
+import { Avatar } from '@/components/avatar'
+import { Play } from '@/components/icons'
+import { DataTable, Empty, Meter, Once, Panel, Stat } from '@/components/kit'
+import { Button } from '@/components/ui/button'
 import { useApi } from '@/lib/api'
-import { clock, compact } from '@/lib/format'
+import { clock, compact, moment } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
+type Person = { person: string; failures: number; first_at: string; last_at: string; ops: string[]; doing: string | null }
 type Impact = {
   people: number
   failures: number
-  affected: { person: string; failures: number; first_at: string; last_at: string; ops: string[]; doing: string | null }[]
+  affected: Person[]
   failing: { what: string; people: number; failures: number }[]
   doing: { event_name: string; people: number }[]
 }
 
+/** The server names an operation "payment · POST /charge". */
+const plain = (what: string) => what.replace(' · ', ', ')
+const FIRST = 8
+
 /**
  * Who an incident touched: the people whose requests failed in the window (of these services), or who hit an
- * exception group; what they were doing just before; and what failed for them. Each person opens their timeline.
+ * exception group; what failed for them; and what they were doing just before. Each person opens their timeline.
  */
 export function ImpactPanel({ from, to, services = [], fingerprint, title = 'Who was affected', note }: { from: string; to: string; services?: string[]; fingerprint?: string; title?: string; note?: string }) {
-  const { data, error, isLoading } = useApi<Impact>('/v1/people/impact', { from, to, service: services.length ? services : undefined, fingerprint })
-  const span = { from, to }
+  const impact = useApi<Impact>('/v1/people/impact', { from, to, service: services.length ? services : undefined, fingerprint })
+  const [all, setAll] = useState(false)
+  // The same thing failed for all of them: a line under their number says it, and no column.
+  const same = impact.data?.failing.length === 1 ? plain(impact.data.failing[0]!.what) : ''
   return (
-    <Panel
-      title={<span className="flex items-center gap-2">{title}{data && data.people > 0 && <span className="num font-normal text-error">{compact(data.people)} {data.people === 1 ? 'person' : 'people'}</span>}</span>}
-      actions={note && <span className="text-[11.5px] text-faint">{note}</span>}
-      bodyClassName="grid gap-3 p-3"
-    >
-      <ErrorBox error={error} />
-      {isLoading || !data ? (
-        <Loading rows={4} />
-      ) : data.people === 0 ? (
-        <Empty icon={<UserRound className="size-5" />} title="No failing request names its user">
-          Set <span className="num">enduser.id</span> (or <span className="num">user.id</span>) on server spans to see who an incident touched.
-        </Empty>
-      ) : (
-        <>
-          <p className="text-[12.5px] text-muted-foreground">
-            <span className="text-foreground">{compact(data.people)} {data.people === 1 ? 'person' : 'people'}</span> hit {compact(data.failures)} {data.failures === 1 ? 'failure' : 'failures'}
-            {data.doing[0] && data.doing[0].people * 2 > data.people && <>, most in the middle of <span className="num text-foreground">{data.doing[0].event_name}</span></>}.
-          </p>
-          <div className="grid gap-3 lg:grid-cols-2">
-            <div className="grid content-start gap-1.5 rounded-md border bg-background p-3">
-              <span className="text-[12px] font-medium">What they were doing</span>
-              {data.doing.length ? (
-                data.doing.map((d) => (
-                  <div key={d.event_name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[12px]">
-                    <span className="relative h-5 overflow-hidden rounded-[3px] bg-secondary">
-                      <span className="absolute inset-y-0 left-0 bg-primary/25" style={{ width: `${(d.people / data.people) * 100}%` }} />
-                      <span className="num relative px-2 leading-5">{d.event_name}</span>
-                    </span>
-                    <span className="num text-muted-foreground">{compact(d.people)}</span>
-                  </div>
-                ))
-              ) : (
-                <span className="text-[12px] text-muted-foreground">They sent no product events around it.</span>
-              )}
+    <Panel title={title} actions={note && <span className="text-sm text-muted-foreground">{note}</span>}>
+      <Once of={[impact]} rows={4}>
+        {impact.data?.people ? (
+          <div className="@container grid grid-cols-[minmax(0,1fr)] gap-6">
+            <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-x-11 gap-y-6', same ? '@3xl:grid-cols-[11rem_minmax(0,1fr)]' : '@3xl:grid-cols-[8rem_repeat(2,minmax(0,1fr))]')}>
+              <Stat
+                label={impact.data.people === 1 ? 'Person' : 'People'}
+                value={compact(impact.data.people)}
+                hint={<span className="block text-pretty whitespace-normal">{compact(impact.data.failures)} {impact.data.failures === 1 ? 'failure' : 'failures'}{same && `${impact.data.failures === 1 ? '' : ', all'} in ${same}`}</span>}
+              />
+              {!same && <Bars title="What failed for them" of={impact.data.people} rows={impact.data.failing.map((f) => [plain(f.what), f.people])} />}
+              <Bars title="What they were doing" wide={!!same} of={impact.data.people} rows={impact.data.doing.map((d) => [d.event_name, d.people])}>They sent no product events around it.</Bars>
             </div>
-            <div className="grid content-start gap-1.5 rounded-md border bg-background p-3">
-              <span className="text-[12px] font-medium">What failed for them</span>
-              {data.failing.map((f) => (
-                <div key={f.what} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[12px]">
-                  <span className="num truncate" title={f.what}>{f.what}</span>
-                  <span className="num text-error">{compact(f.people)} {f.people === 1 ? 'person' : 'people'}</span>
-                </div>
-              ))}
-            </div>
+            <Affected impact={impact.data} span={{ from, to }} first={all ? undefined : FIRST} />
+            {!all && impact.data.affected.length > FIRST ? (
+              <Button variant="ghost" size="sm" className="-mt-3 -ml-3.5 justify-self-start text-muted-foreground" onClick={() => setAll(true)}>{impact.data.affected.length - FIRST} more</Button>
+            ) : (
+              impact.data.people > impact.data.affected.length && <p className="text-sm text-muted-foreground">The {impact.data.affected.length} who hit the most failures are listed.</p>
+            )}
           </div>
-          <DataTable
-            rows={data.affected}
-            rowKey={(a) => a.person}
-            initialSort={{ key: 'failures', desc: true }}
-            columns={[
-              {
-                key: 'person',
-                header: 'Person',
-                cell: (a) => (
-                  <Link to="/people/$id" params={{ id: a.person }} search={span} className="num flex items-center gap-2 hover:text-primary hover:underline">
-                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground uppercase">{a.person[0]}</span>
-                    <span className="max-w-[28ch] truncate">{a.person}</span>
-                  </Link>
-                ),
-                sort: (a) => a.person,
-              },
-              { key: 'doing', header: 'Doing', cell: (a) => <span className="num text-muted-foreground">{a.doing ?? '–'}</span>, sort: (a) => a.doing ?? '' },
-              { key: 'failures', header: 'Failures', align: 'right', cell: (a) => <span className="num text-error">{a.failures}</span>, sort: (a) => a.failures },
-              { key: 'first', header: 'First hit', align: 'right', cell: (a) => <span className="text-muted-foreground">{clock(a.first_at)}</span>, sort: (a) => a.first_at },
-            ]}
-          />
-          {data.people > data.affected.length && <p className="text-[11.5px] text-faint">The {data.affected.length} most affected are listed.</p>}
-        </>
-      )}
+        ) : (
+          <Empty slim title="Nobody we know of">
+            Either nothing failed for anyone, or your servers do not say for whom: give their spans <code className="font-mono text-xs">enduser.id</code> or <code className="font-mono text-xs">user.id</code>.
+          </Empty>
+        )}
+      </Once>
     </Panel>
+  )
+}
+
+/** How many of the people each of these holds for, as bars of ink; two beside each other where there is room (`wide`). */
+function Bars({ title, rows, of, wide, children }: { title: string; rows: [name: string, people: number][]; of: number; wide?: boolean; children?: ReactNode }) {
+  return (
+    <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-x-11 gap-y-3', wide && '@3xl:grid-cols-2')}>
+      <h3 className="col-span-full text-sm text-muted-foreground">{title}</h3>
+      {rows.length
+        ? rows.map(([name, people]) => (
+            <div key={name} className="grid gap-1.5">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="truncate font-medium" title={name}>{name}</span>
+                <span className="num">{compact(people)}</span>
+              </div>
+              <Meter value={people / of} />
+            </div>
+          ))
+        : <p className="col-span-full text-muted-foreground">{children}</p>}
+    </div>
+  )
+}
+
+function Affected({ impact: { affected, failing }, span, first = Infinity }: { impact: Impact; span: { from: string; to: string }; first?: number }) {
+  // Sorted only once all of them stand here: of a part, the first hit would not be the first.
+  const sort = (by: (a: Person) => string | number) => (affected.length > first ? undefined : by)
+  return (
+    <DataTable
+      rows={affected.slice(0, first)}
+      rowKey={(a) => a.person}
+      columns={[
+        {
+          key: 'person',
+          header: 'Person',
+          cell: (a) => (
+            <Link to="/people/$id" params={{ id: a.person }} search={span} className="flex w-fit items-center gap-3 hover:underline">
+              <Avatar user={{ id: a.person, name: a.person }} className="size-6 bg-fill text-xs text-foreground" />
+              <span className="max-w-[32ch] truncate" title={a.person}>{a.person}</span>
+            </Link>
+          ),
+          sort: sort((a) => a.person),
+        },
+        // Where the same thing failed for all of them it is said above.
+        ...(failing.length > 1 ? [{ key: 'ops', header: 'What failed', cell: (a: Person) => <span className="block max-w-[44ch] truncate" title={a.ops.map(plain).join('\n')}>{a.ops.map(plain).join('; ')}</span> }] : []),
+        ...(affected.some((a) => a.doing) ? [{ key: 'doing', header: 'Was doing', cell: (a: Person) => a.doing, sort: sort((a) => a.doing ?? '') }] : []),
+        { key: 'failures', header: 'Failures', align: 'right', cell: (a) => compact(a.failures), sort: sort((a) => a.failures) },
+        { key: 'first', header: 'First hit', align: 'right', cell: (a) => <time dateTime={a.first_at} title={clock(a.first_at)}>{moment(a.first_at)}</time>, sort: sort((a) => a.first_at) },
+        {
+          key: 'replays',
+          header: '',
+          align: 'right',
+          width: '7rem',
+          cell: (a) => <Button asChild variant="ghost" size="xs" className="-mr-2.5"><Link to="/replays" search={{ person: a.person, ...span }} aria-label={`Replays of ${a.person}`}><Play /> Replays</Link></Button>,
+        },
+      ]}
+    />
   )
 }

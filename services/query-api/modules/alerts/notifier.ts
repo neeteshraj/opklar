@@ -3,6 +3,7 @@
 import { createTransport, type Transporter } from 'nodemailer'
 import { log } from '../../../shared/runtime.ts'
 import { Service, Token } from '../../../shared/di.ts'
+import { esc, letter, QUIET, when } from '../../lib/letter.ts'
 import { outgoing } from './destinations.ts'
 import type { Channel, Rule, State } from './schema.ts'
 
@@ -16,19 +17,21 @@ export type NotifierConfig = {
 export const NOTIFIER_CONFIG = new Token<NotifierConfig>('notifier settings')
 export type Delivery = { type: Channel['type']; ok: boolean; status?: number; error?: string }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
-/** A plain-text email, and the same as simple HTML that mail clients render without remote content. */
+/** A plain-text email, and the same as HTML. */
 export function emailBody(headline: string, state: Pick<State, 'state' | 'message' | 'breaches' | 'evaluated_at'>, link?: string, replay?: string) {
   const rows = state.breaches.slice(0, 20).map((b) => [Object.entries(b.labels).map(([k, v]) => `${k}=${v}`).join(', ') || 'all', String(b.value)])
-  const text = [headline, '', state.message, ...(rows.length ? ['', ...rows.map(([l, v]) => `  ${l}: ${v}`)] : []), '', `Checked at ${state.evaluated_at}`, ...(link ? [link] : []), ...(replay ? [`Watch a replay: ${replay}`] : [])].join('\n')
-  const color = state.state === 'firing' ? '#d03a52' : '#1f9d63'
-  const html = `<div style="font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#1c1d21;max-width:560px">
-<p style="margin:0 0 4px;font-weight:600;color:${color}">${esc(headline)}</p>
-<p style="margin:0 0 12px">${esc(state.message)}</p>
-${rows.length ? `<table style="border-collapse:collapse;font:13px ui-monospace,Menlo,monospace">${rows.map(([l, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#5b5f6b">${esc(l!)}</td><td style="padding:2px 0">${esc(v!)}</td></tr>`).join('')}</table>` : ''}
-<p style="margin:12px 0 0;color:#8a8f99;font-size:12px">Checked at ${esc(state.evaluated_at)}${link ? ` · <a href="${esc(link)}" style="color:#4e74f8">Open in Opklar</a>` : ''}${replay ? ` · <a href="${esc(replay)}" style="color:#4e74f8">Watch a replay</a>` : ''}</p>
-</div>`
+  const text = [headline, '', state.message, ...(rows.length ? ['', ...rows.map(([l, v]) => `  ${l}: ${v}`)] : []), '', `Checked ${when(state.evaluated_at)}`, ...(link ? [link] : []), ...(replay ? [`Watch a replay: ${replay}`] : [])].join('\n')
+  const html = letter({
+    title: headline,
+    light: state.state === 'firing' ? 'red' : 'green',
+    body: [
+      esc(state.message),
+      ...(rows.length ? [`<table style="border-collapse:collapse">${rows.map(([l, v]) => `<tr><td style="padding:3px 24px 3px 0;${QUIET}">${esc(l!)}</td><td style="padding:3px 0;font-weight:600">${esc(v!)}</td></tr>`).join('')}</table>`] : []),
+      ...(replay ? [`<a href="${esc(replay)}" style="color:#0c0e12">Watch a replay</a> of somebody it happened to.`] : []),
+    ],
+    button: link ? { label: 'Open in Opklar', to: link } : undefined,
+    foot: `Checked ${when(state.evaluated_at)}.`,
+  })
   return { text, html }
 }
 

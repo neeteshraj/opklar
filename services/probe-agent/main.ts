@@ -1,6 +1,6 @@
 // A probe agent: runs a project's uptime checks from wherever it is started, and reports to Opklar.
 //   ORIEL_URL           the address of Opklar's console and API, e.g. https://oriel.example.com
-//   ORIEL_PROBE_TOKEN   the token Settings showed when the location was added (Monitor, Uptime, Locations)
+//   ORIEL_PROBE_TOKEN   the token shown when the place was added (Uptime, Where it is checked from)
 //   BROWSER_URL         optional: a headless Chrome's DevTools address (http://chrome:9222), to run browser checks
 // It needs to reach Opklar and the addresses it checks, nothing else: no database, no queue.
 import { log } from '../shared/logger.ts'

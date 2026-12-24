@@ -3,7 +3,7 @@ import { BaseController } from '../../lib/core.ts'
 import { Controller, Delete, Get, Post, Put } from '../../../shared/di.ts'
 import { hideChannels } from '../alerts/controller.ts'
 import { z } from 'zod'
-import { DAY, repeated, windowSchema } from '../../lib/http.ts'
+import { DAY, repeated, stepParam, windowSchema } from '../../lib/http.ts'
 import { uptimeQuerySchema } from '../dashboards/schema.ts'
 import { checkSchema } from './schema.ts'
 import { UptimeService } from './service.ts'
@@ -26,7 +26,7 @@ const inputBody = z.discriminatedUnion('type', [
 ])
 
 const vitalsWindow = windowSchema(7 * DAY, 90 * DAY, 'at most 90 days: uptime results are kept 90 days')
-const seriesQuery = uptimeQuerySchema.omit({ source: true, check: true }).extend({ check: repeated(z.string().max(64)).optional(), step: z.coerce.number().int().min(60).max(86_400).optional() })
+const seriesQuery = uptimeQuerySchema.omit({ source: true, check: true }).extend({ check: repeated(z.string().max(64)).optional(), step: stepParam })
 
 @Controller('/v1/uptime', UptimeService)
 export class UptimeController extends BaseController<UptimeService> {

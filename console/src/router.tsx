@@ -15,7 +15,7 @@ const list = z.array(z.string()).optional().catch(undefined)
 const root = createRootRoute({ component: Shell })
 // / opens the person's chosen start page, or the overview.
 const index = createRoute({ getParentRoute: () => root, path: '/', component: page(() => import('@/components/home'), 'Home') })
-const overview = createRoute({ getParentRoute: () => root, path: '/overview', component: page(() => import('@/pages/overview'), 'OverviewPage'), validateSearch: timeSearch })
+const overview = createRoute({ getParentRoute: () => root, path: '/overview', component: page(() => import('@/pages/overview'), 'OverviewPage'), validateSearch: timeSearch.extend({ matter: str }) })
 const services = createRoute({ getParentRoute: () => root, path: '/services', component: page(() => import('@/pages/services'), 'ServicesPage'), validateSearch: timeSearch.extend({ q: str }) })
 export const serviceRoute = createRoute({
   getParentRoute: () => root,
@@ -165,7 +165,7 @@ const deadLetters = createRoute({ getParentRoute: () => root, path: '/dead-lette
 
 const routeTree = root.addChildren([index, overview, services, serviceRoute, tracesRoute, traceRoute, logsRoute, metricsRoute, dashboards, dashboard, alertsRoute, alert, incidents, incident, oncall, uptime, uptimeCheck, slos, slo, exceptionsRoute, exception, serviceMap, external, externalApi, datastore, infrastructure, infraNode, infraHost, infraPod, eventsRoute, funnelsRoute, retentionRoute, people, person, replays, replay, profiles, webVitals, deployments, liveRoute, pipelines, deadLetters, usage, preferences, welcome, signIn, llm, settings])
 
-export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, defaultNotFoundComponent: NotFound })
+export const router = createRouter({ routeTree, basepath: '/console', defaultPreload: 'intent', scrollRestoration: true, scrollToTopSelectors: ['#main'], defaultNotFoundComponent: NotFound })
 
 declare module '@tanstack/react-router' {
   interface Register {

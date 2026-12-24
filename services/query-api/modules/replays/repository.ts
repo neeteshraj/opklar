@@ -1,5 +1,5 @@
 // Session replays: the chunks the worker stored, grouped into sessions.
-import { attributeFilters, type Db } from '../../lib/clickhouse.ts'
+import { attributeFilters, type Db, stepOf } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import type { Window } from '../../lib/http.ts'
 import { isShare, type ReplaysQuery } from '../dashboards/schema.ts'
@@ -122,18 +122,18 @@ export class ReplayRepository extends BaseRepository {
   }
 
   /** Rage and dead clicks per bucket, or the sessions that had one, each at its first click in the window. */
-  series(project: string, q: ReplaysQuery, w: Window, step: number) {
+  series(project: string, q: ReplaysQuery, w: Window, step: number, origin: number) {
     const { label, rows, params } = moments(project, q, w)
     const at = q.measure === 'sessions' ? 'min(f_at)' : 'f_at'
     return this.rows<{ bucket: number; label: string; n: number }>(
-      `SELECT toUnixTimestamp(toStartOfInterval(click_at, toIntervalSecond({step:UInt32}))) AS bucket, series_label AS label, count() AS n
+      `SELECT ${stepOf('toUnixTimestamp64Milli(click_at)')} AS bucket, series_label AS label, count() AS n
        FROM (
          SELECT ${at} AS click_at, ${label} AS series_label
          ${rows}
          ${q.measure === 'sessions' ? 'GROUP BY session_id, series_label' : ''}
        )
        GROUP BY bucket, label ORDER BY bucket`,
-      { ...params, step },
+      { ...params, step, origin },
     )
   }
 
@@ -144,12 +144,12 @@ export class ReplayRepository extends BaseRepository {
   shares(project: string, q: ReplaysQuery, w: Window, step: number, origin: number) {
     const who = q.measure === 'error_free_people' ? PERSON : 'session_id'
     return this.rows<{ bucket: number; label: string; n: number; share: number }>(
-      `SELECT toUInt32(intDiv({origin:Int64} + intDiv(toUnixTimestamp64Milli(started_at) - {origin:Int64}, {step:Int64}) * {step:Int64}, 1000)) AS bucket,
+      `SELECT ${stepOf('toUnixTimestamp64Milli(started_at)')} AS bucket,
               ${q.group_by ?? `''`} AS label, uniqExact(${who}) AS n, 1 - uniqExactIf(${who}, errors > 0) / n AS share
        FROM replay_chunks FINAL
        WHERE project_id = {project:String} AND started_at >= fromUnixTimestamp64Milli({from:Int64}) AND started_at < fromUnixTimestamp64Milli({to:Int64}) AND ${APP}
        GROUP BY bucket, label HAVING n >= {min:UInt32} ORDER BY bucket`,
-      { project, from: w.from, to: w.to, origin, step: step * 1000, services: q.service ?? [], release: q.release ?? '', min: q.min_visits ?? 1 },
+      { project, from: w.from, to: w.to, origin, step, services: q.service ?? [], release: q.release ?? '', min: q.min_visits ?? 1 },
     )
   }
 

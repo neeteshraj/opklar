@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Play, UserRound, Zap } from '@/components/icons'
 import { useApi } from '@/lib/api'
 import { DataTable, Panel } from '@/components/kit'
+import { Button } from '@/components/ui/button'
 import { ago, clock } from '@/lib/format'
 import { pathOf } from '@/lib/replay'
 
@@ -11,9 +12,9 @@ export function ReplayLink({ traceId }: { traceId: string }) {
   const { data } = useApi<{ replay: { session_id: string; at: string } | null }>(`/v1/replays/by-trace/${traceId}`)
   if (!data?.replay) return null
   return (
-    <Link to="/replays/$id" params={{ id: data.replay.session_id }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground" title={`Recorded ${ago(data.replay.at)}`}>
-      <Play className="size-3.5" /> Session replay
-    </Link>
+    <Button asChild variant="outline" size="sm">
+      <Link to="/replays/$id" params={{ id: data.replay.session_id }} title={`Recorded ${ago(data.replay.at)}`}><Play /> Session replay</Link>
+    </Button>
   )
 }
 
@@ -24,23 +25,23 @@ export function WatchPanel({ path, params = {} }: { path: string; params?: Recor
   const { data } = useApi<{ sessions: Hit[]; why: string; counted: 'clicks' | 'requests' | 'times' }>(path, params)
   if (!data?.sessions.length) return null
   return (
-    <Panel title="Watch it happen" actions={<span className="text-[11.5px] text-faint">replays {data.why}</span>} bodyClassName="p-1">
+    <Panel title="Watch it happen" actions={<span className="text-sm text-muted-foreground">Replays {data.why}</span>}>
       <DataTable
         rows={data.sessions}
         rowKey={(s) => s.session_id}
         columns={[
-          { key: 'at', header: 'When', cell: (s) => <span className="num text-muted-foreground">{clock(s.at)}</span>, width: '190px' },
-          { key: 'who', header: 'Who', cell: (s) => (s.user_id ? <span className="num">{s.user_id}</span> : <span className="text-faint">not signed in</span>) },
-          { key: 'page', header: 'Page', cell: (s) => <span className="num truncate text-muted-foreground">{pathOf(s.url)}</span> },
-          { key: 'n', header: { clicks: 'Clicks', requests: 'Requests', times: 'Times' }[data.counted], align: 'right', cell: (s) => <span className="num">{s.n}</span>, sort: (s) => s.n, width: '100px' },
+          { key: 'at', header: 'When', cell: (s) => <span className="num">{clock(s.at)}</span>, width: '190px' },
+          { key: 'who', header: 'Who', cell: (s) => s.user_id || 'not signed in' },
+          { key: 'page', header: 'Page', cell: (s) => <span className="truncate">{pathOf(s.url)}</span> },
+          { key: 'n', header: { clicks: 'Clicks', requests: 'Requests', times: 'Times' }[data.counted], align: 'right', cell: (s) => s.n, sort: (s) => s.n, width: '100px' },
           {
             key: 'watch',
             header: '',
             width: '90px',
             cell: (s) => (
-              <Link to="/replays/$id" params={{ id: s.session_id }} search={{ at: s.at }} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] text-muted-foreground hover:text-foreground">
-                <Play className="size-3" /> Watch
-              </Link>
+              <Button asChild variant="outline" size="sm" className="-my-1.5">
+                <Link to="/replays/$id" params={{ id: s.session_id }} search={{ at: s.at }}><Play className="size-3" /> Watch</Link>
+              </Button>
             ),
           },
         ]}
@@ -52,9 +53,7 @@ export function WatchPanel({ path, params = {} }: { path: string; params?: Recor
 /** On a person's page: their recordings. */
 export function PersonReplaysLink({ person }: { person: string }) {
   return (
-    <Link to="/replays" search={{ person }} className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground">
-      <UserRound className="size-3.5" /> Replays
-    </Link>
+    <Button asChild variant="outline" size="sm"><Link to="/replays" search={{ person }}><UserRound /> Replays</Link></Button>
   )
 }
 
@@ -65,14 +64,14 @@ export function ProfileLinks({ traceId }: { traceId: string }) {
   const byService = new Map<string, NonNullable<typeof data>['profiles'][number]>()
   for (const p of data?.profiles ?? []) if (!byService.has(p.service) || p.type === 'cpu') byService.set(p.service, p)
   return [...byService.values()].map((p) => (
-    <Link
-      key={p.service}
-      to="/profiles"
-      // The profile's own time, padded: uploads cover ten seconds or so around the spans.
-      search={{ service: p.service, type: p.type, spans: p.spans.join(','), trace: traceId, from: new Date(Date.parse(p.from) - 60_000).toISOString(), to: new Date(Date.parse(p.to) + 60_000).toISOString() }}
-      className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
-    >
-      <Zap className="size-3.5" /> Profile{byService.size > 1 ? ` of ${p.service}` : ''}
-    </Link>
+    <Button key={p.service} asChild variant="outline" size="sm">
+      <Link
+        to="/profiles"
+        // The profile's own time, padded: uploads cover ten seconds or so around the spans.
+        search={{ service: p.service, type: p.type, spans: p.spans.join(','), trace: traceId, from: new Date(Date.parse(p.from) - 60_000).toISOString(), to: new Date(Date.parse(p.to) + 60_000).toISOString() }}
+      >
+        <Zap /> Profile{byService.size > 1 ? ` of ${p.service}` : ''}
+      </Link>
+    </Button>
   ))
 }

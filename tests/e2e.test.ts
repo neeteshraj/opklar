@@ -289,22 +289,25 @@ test('log patterns: lines differing only in ids, numbers and quoted values group
   const bodies = [
     'user 4f9a2b1c7d logged in after 120ms',
     'user 8e7d6c5b4a logged in after 9ms',
+    // Ids of the same kind that happen to have no letters, or no digits.
+    'user 1712071734 logged in after 9ms',
+    'user bcebebfbda logged in after 9ms',
     'job 0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3 sent "weekly digest" to ana@example.com',
     'job 9d8c7b6a-5f4e-4d3c-2b1a-0f9e8d7c6b5a sent "invoice" to li@example.org',
     'disk full',
   ]
-  const logRecords = bodies.map((b, i) => ({ timeUnixNano: String(now + BigInt(i)), severityNumber: i === 4 ? 17 : 9, body: { stringValue: b } }))
+  const logRecords = bodies.map((b, i) => ({ timeUnixNano: String(now + BigInt(i)), severityNumber: b === 'disk full' ? 17 : 9, body: { stringValue: b } }))
   const body = JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: svc } }] }, scopeLogs: [{ logRecords }] }] })
   assert.equal((await fetch(`${INGEST_URL}/v1/logs`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
-  await eventually(async () => assert.equal((await read(`/v1/logs/patterns?service=${svc}`)).body.sampled, 5))
+  await eventually(async () => assert.equal((await read(`/v1/logs/patterns?service=${svc}`)).body.sampled, 7))
   const { patterns } = (await read(`/v1/logs/patterns?service=${svc}`)).body
   assert.deepEqual(patterns.map((p: any) => [p.pattern, p.count, p.level]).sort(), [
     ['disk full', 1, 'error'],
     ['job <uuid> sent "<str>" to <email>', 2, 'info'],
-    ['user <hex> logged in after <n>ms', 2, 'info'],
+    ['user <hex> logged in after <n>ms', 4, 'info'],
   ])
   assert.equal(patterns.at(-1).pattern, 'disk full') // commonest first
-  assert.equal(patterns[0].share, 0.4)
+  assert.equal(patterns[0].share, 4 / 7)
 })
 
 test('SLOs: availability and latency measured on a service\'s requests, with budget and validation', async () => {
@@ -581,6 +584,59 @@ test('traces over OTLP (HTTP/protobuf, HTTP/JSON, gRPC): spans, services, one tr
   assert.equal((await read('/v1/service-map?from=2020-01-01T00:00:00Z')).status, 400)
 })
 
+test('a version says when it was first seen at all, and a deploy is one that is new, or back after another took its place', async () => {
+  const svc = `releases_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const hour = 3_600_000
+  const now = Date.now()
+  const span = (version: string, ago: number) => ({
+    resource: { attributes: [kv('service.name', svc), kv('service.version', version)] },
+    scopeSpans: [{ spans: [{
+      traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), name: 'GET /items', kind: 2,
+      startTimeUnixNano: String(BigInt(now - ago) * 1_000_000n), endTimeUnixNano: String(BigInt(now - ago + 20) * 1_000_000n), status: { code: 1 },
+    }] }],
+  })
+  const calls = (version: string, n: number, from: number, to: number) => Array.from({ length: n }, (_, i) => span(version, Math.round(from - ((from - to) * i) / n)))
+  // 1.0 for hours, then 1.1 with a canary beside it, then back to 1.0.
+  const body = JSON.stringify({ resourceSpans: [...calls('1.0', 40, 5 * hour, 2 * hour), ...calls('1.1', 60, 2 * hour, 6 * 60_000), ...calls('1.2', 3, hour, hour / 2), ...calls('1.0', 5, 5 * 60_000, 0)] })
+  assert.equal((await fetch(`${INGEST_URL}/v1/traces`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
+  const since = (hours: number) => `from=${new Date(now - hours * hour).toISOString()}`
+  const versions = async (hours: number) => (await read(`/v1/services/${svc}/versions?${since(hours)}`)).body.versions as any[]
+  await eventually(async () => assert.equal((await versions(6)).reduce((n, v) => n + v.calls, 0), 108))
+  assert.deepEqual((await versions(1)).filter((v) => v.version === '1.0').map((v) => [v.calls, Math.round((now - Date.parse(v.first_seen)) / hour)]), [[5, 5]])
+  const deploys = async (hours: number) => (await read(`/v1/deployments?service=${svc}&${since(hours)}`)).body.deployments.map((d: any) => [d.version, d.back ?? false, d.commit_sha ?? ''])
+  assert.deepEqual(await deploys(6), [['1.0', true, ''], ['1.2', false, ''], ['1.1', false, ''], ['1.0', false, '']])
+  assert.deepEqual(await deploys(3), [['1.0', true, ''], ['1.2', false, ''], ['1.1', false, '']]) // 1.0 was there before
+  assert.deepEqual(await deploys(0.4), [['1.0', true, '']]) // rolled back: 1.1 was there before
+  // CI's report of the rollback joins the return it tells of, not the version's first days.
+  const report = await fetch(`${QUERY_URL}/v1/deployments`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-query-key' }, body: JSON.stringify({ service: svc, version: '1.0', commit_sha: 'abc123', at: new Date(now - 6 * 60_000).toISOString() }),
+  })
+  assert.equal(report.status, 201)
+  assert.deepEqual(await deploys(6), [['1.0', true, 'abc123'], ['1.2', false, ''], ['1.1', false, ''], ['1.0', false, '']])
+})
+
+test('the APIs a service calls: by address, a language model by its provider, without brokers', async () => {
+  const svc = `caller_${run}`
+  const kv = (key: string, v: string) => ({ key, value: { stringValue: v } })
+  const now = BigInt(Date.now() - 30_000) * 1_000_000n
+  const [bank, model, broker, topic] = [`bank-${run}.example`, `model_${run}`, `broker_${run}`, `receipts_${run}`]
+  const spans = [
+    { kind: 3, attributes: [kv('server.address', bank)] },
+    { kind: 3, attributes: [kv('gen_ai.provider.name', model)] },
+    ...[3, 4].map((kind) => ({ kind, attributes: [kv('messaging.system', 'kafka'), kv('messaging.destination.name', topic), kv('server.address', broker)] })),
+  ].map((s, i) => ({ ...s, name: `call ${i}`, traceId: crypto.randomUUID().replaceAll('-', ''), spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16), startTimeUnixNano: String(now), endTimeUnixNano: String(now + 1_000_000n) }))
+  const body = JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv('service.name', svc)] }, scopeSpans: [{ spans }] }] })
+  assert.equal((await fetch(`${INGEST_URL}/v1/traces`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })).status, 200)
+  const targets = (list: any[]) => list.map((h) => [h.target, h.calls]).sort()
+  // The service's own page has all it calls, the broker too.
+  await eventually(async () => assert.deepEqual(targets((await read(`/v1/services/${svc}/dependencies`)).body.external), [[bank, 1], [broker, 2], [model, 1]]))
+  assert.deepEqual(targets((await read('/v1/external')).body.hosts.filter((h: any) => h.callers.includes(svc))), [[bank, 1], [model, 1]])
+  assert.deepEqual((await read(`/v1/external/${model}`)).body.callers.map((c: any) => [c.service, c.calls]), [[svc, 1]])
+  const edges = (await read('/v1/service-map')).body.edges.filter((e: any) => e.source === svc)
+  assert.deepEqual([...new Set(edges.map((e: any) => e.target))].sort(), [bank, model, topic].sort())
+})
+
 test('metrics over OTLP: catalog, attributes, gauges, counters across a restart, histogram quantiles, SDK exporters', async () => {
   const svc = `metrics_${run}`
   // Five points a minute apart, on minute boundaries, ending two minutes ago.
@@ -605,16 +661,20 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
       ...[0, 1].map((i) => ({ timeUnixNano: at(i), count: String(10 * i), sum: 15 * i, explicitBounds: [1, 2], bucketCounts: ['0', String(10 * i), '0'], attributes: [kv('host', 'new')] })),
     ] } },
   ]
-  const body = JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics }] }] })
-  const send = () => fetch(`${INGEST_URL}/v1/metrics`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' } })
-  assert.equal((await send()).status, 200)
-  assert.equal((await send()).status, 200) // a retry: copies collapse
+  const send = (metrics: object[]) =>
+    fetch(`${INGEST_URL}/v1/metrics`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-ingest-key' }, body: JSON.stringify({ resourceMetrics: [{ resource: { attributes: [kv('service.name', svc)] }, scopeMetrics: [{ metrics }] }] }) })
+  assert.deepEqual(await (await send(metrics)).json(), {})
+  assert.equal((await send(metrics)).status, 200) // a retry: copies collapse
+  // What can never be stored is refused there and then, and the sender is told.
+  const { partialSuccess } = (await (await send([{ name: gauge, gauge: { dataPoints: [{ timeUnixNano: at(1), asDouble: 'NaN', attributes: [kv('host', 'c')] }] } }])).json()) as any
+  assert.equal(partialSuccess.rejectedDataPoints, '1')
+  assert.match(partialSuccess.errorMessage, new RegExp(`metric "${gauge}": value: `))
   const from = new Date(t0).toISOString()
   const query = async (metric: string, params: string) => (await read(`/v1/metrics/${metric}/query?from=${from}&step=60&service=${svc}&${params}`)).body
   await eventually(async () => {
     const names = (await read('/v1/metrics')).body.metrics.map((m: any) => `${m.metric}:${m.kind}`)
     for (const m of [`${gauge}:gauge`, `${counter}:counter`, `${histogram}:histogram`]) assert.ok(names.includes(m), m)
-    assert.equal((await query(counter, 'agg=increase')).series[0]?.points.length, 5)
+    assert.equal((await query(counter, 'agg=increase')).series[0]?.points.length, 4)
   })
 
   // Each series is stored on its own: the counter being there does not mean both hosts are.
@@ -630,11 +690,14 @@ test('metrics over OTLP: catalog, attributes, gauges, counters across a restart,
   assert.deepEqual((await query(gauge, 'agg=sum')).series[0].points.map((p: any) => p[1]), [400, 402])
   assert.deepEqual((await query(gauge, 'agg=max&where=host:a')).series[0].points.map((p: any) => p[1]), [100, 101])
 
-  // Increases between points: 60, 60, then 30 after the restart (not -90), then 60.
-  assert.deepEqual((await query(counter, 'agg=increase')).series[0].points.map((p: any) => p[1]), [0, 60, 60, 30, 60])
-  assert.deepEqual((await query(counter, 'agg=rate')).series[0].points.map((p: any) => p[1]), [0, 1, 1, 0.5, 1])
+  // Increases, in the minutes between the points: 60, 60, then 30 after the restart (not -90), then 60.
+  assert.deepEqual((await query(counter, 'agg=increase')).series[0].points.map((p: any) => p[1]), [60, 60, 30, 60])
+  assert.deepEqual((await query(counter, 'agg=rate')).series[0].points.map((p: any) => p[1]), [1, 1, 0.5, 1])
+  // Three buckets between two points: the rate in each of them, not three times as much in one and nothing in two.
+  const finer = (await read(`/v1/metrics/${counter}/query?from=${from}&step=20&service=${svc}&agg=rate`)).body
+  assert.deepEqual(finer.series[0].points.map((p: any) => p[1]), [1, 1, 1, 1, 1, 1, 0.5, 0.5, 0.5, 1, 1, 1])
 
-  const h = async (agg: string) => (await query(histogram, `agg=${agg}`)).series[0].points.find((p: any) => p[0] === t0 / 1000 + 60)?.[1]
+  const h = async (agg: string) => (await query(histogram, `agg=${agg}`)).series[0].points.find((p: any) => p[0] === t0 / 1000)?.[1]
   assert.equal(await h('avg'), 45 / 110)
   assert.ok(Math.abs((await h('p50')) - 0.3) < 1e-9)
   assert.ok(Math.abs((await h('p95')) - 0.75) < 1e-9)
@@ -810,6 +873,9 @@ test('alerts: a threshold rule fires and resolves with webhook and email notific
   await sendPoints([[Date.now(), 60]])
   await eventually(async () => assert.equal((await call('GET', `/v1/alerts/${id}`)).body.state.state, 'firing'), 40_000)
   assert.equal(mine().length, sent)
+  // Acknowledged by a script: it has no name, and says so.
+  assert.equal((await call('PUT', `/v1/alerts/${id}/ack`)).status, 200)
+  assert.equal((await call('GET', `/v1/alerts/${id}`)).body.state.acked_by, 'an API key')
   assert.equal((await call('DELETE', `/v1/alerts/${id}/silence`)).status, 204)
   assert.equal((await call('GET', `/v1/alerts/${id}`)).body.silenced_until, null)
   await eventually(async () => assert.deepEqual(mine().slice(sent).map((r) => r.state), ['firing']), 40_000)
@@ -968,6 +1034,14 @@ test('trace and log series for dashboard panels: rate, errors, latency, counts, 
   assert.equal(total((await series('/v1/logs/series', 'q=payment%203&step=3600')).series[0]), 1) // only api's "payment 3 done"
   const logRate = await series('/v1/logs/series', 'measure=rate&step=60')
   assert.deepEqual([logRate.unit, Math.round(total(logRate.series[0]) * 60)], ['{log}/s', 7])
+  // What is counted has every bucket, 0 where nothing happened; a percentile only those with requests.
+  const minutes = (body: any) => body.series[0].points.map(([t]: [number]) => t - body.series[0].points[0][0])
+  assert.ok(minutes(logRate).length >= 4)
+  assert.deepEqual(minutes(logRate), minutes(logRate).map((_: number, i: number) => i * 60))
+  assert.deepEqual(minutes(await series('/v1/traces/series', 'measure=errors&step=60')).slice(0, 4), [0, 60, 120, 180])
+  assert.equal((await series('/v1/traces/series', 'measure=p95&step=60')).series[0].points.length, 1)
+  const none = (await read(`/v1/exceptions/series?from=${from}&service=nobody_${run}&step=60`)).body.series
+  assert.deepEqual([none.length, total(none[0]), none[0].points.length >= 4], [1, 0, true])
 
   // Dashboards keep trace and log panels; a bad one is refused.
   const panels = [
@@ -1027,8 +1101,9 @@ test('alerts on traces and logs: latency, error rate and log counts fire; a fill
     assert.deepEqual([errorRate.state, errorRate.value], ['firing', 0.25])
     assert.match(errorRate.message, /error rate of alerting_\w+ above 20%/)
   })
-  // Requests/s below a floor: the minute still filling would read near zero; it is not judged, so no false alarm.
-  assert.equal((await preview({ source: 'traces', measure: 'rate', service: [svc] }, threshold('below', 0.001, 'min'))).state, 'ok')
+  // Requests/s below a floor: one minute of the ten had any, so the least there was is 0.
+  const least = await preview({ source: 'traces', measure: 'rate', service: [svc] }, threshold('below', 0.001, 'min'))
+  assert.deepEqual([least.state, least.value], ['firing', 0])
 
   const errorLogs = { source: 'logs', measure: 'count', level: ['error'], service: [svc] }
   await eventually(async () => assert.equal((await preview(errorLogs, threshold('above', 2, 'sum'))).state, 'firing'))
@@ -1037,7 +1112,12 @@ test('alerts on traces and logs: latency, error rate and log counts fire; a fill
   assert.match(logs.message, new RegExp(`error logs of ${svc} above 2 \\(sum over 10m\\): all 3`))
   assert.equal((await preview(errorLogs, threshold('above', 3, 'sum'))).state, 'ok')
   assert.equal((await preview({ ...errorLogs, q: 'charge failed 2' }, threshold('above', 0, 'sum'))).value, 1)
-  assert.equal((await preview({ source: 'logs', measure: 'count', service: [`nobody_${run}`] }, threshold('above', 0, 'sum'))).state, 'nodata')
+  // A count of nothing is 0: not above 0, and below 1. Nothing to split into groups is no data.
+  const nobody = { source: 'logs', measure: 'count', service: [`nobody_${run}`] }
+  assert.equal((await preview(nobody, threshold('above', 0, 'sum', 1))).state, 'ok')
+  const silent = await preview(nobody, threshold('below', 1, 'sum', 1))
+  assert.deepEqual([silent.state, silent.value], ['firing', 0])
+  assert.equal((await preview({ ...nobody, group_by: 'level' }, threshold('below', 1, 'sum'))).state, 'nodata')
 
   // Saved, the evaluator fires it like any other rule.
   const created = await call('POST', '/v1/alerts', { name: `Payment errors ${run}`, query: errorLogs, condition: threshold('above', 2, 'sum') })
@@ -1187,7 +1267,9 @@ test('hosts and Kubernetes events: machine figures from hostmetrics, events from
     assert.deepEqual([h.os, h.cpus, h.cpu, h.load.m1, h.memory.used / 2 ** 30, h.memory.total / 2 ** 30, h.filesystem.utilization], ['linux', 2, 0.25, 1.5, 3, 4, 0.9])
     assert.equal(Math.round(h.network.receive), 100)
   })
-  assert.equal((await read(`/v1/infra/hosts/${host}?range=15m`)).body.name, host)
+  const one = (await read(`/v1/infra/hosts/${host}?range=15m`)).body
+  // Each of the chart's steps holds one reading at most: the rate comes from the one before it.
+  assert.deepEqual([one.name, one.io.map((p: any) => [p.direction, Math.round(p.rate)])], [host, [['receive', 100]]])
   assert.equal((await read('/v1/infra/hosts/nowhere?range=15m')).status, 404)
 
   // One event recurring: Kubernetes updates it (same uid, higher count); it is listed once, at its latest.
@@ -1206,8 +1288,10 @@ test('hosts and Kubernetes events: machine figures from hostmetrics, events from
   })
   assert.equal(logs.status, 200)
   await eventually(async () => {
-    const { events } = (await read(`/v1/infra/kubernetes/events?range=15m&kind=Pod&name=${pod}&namespace=shop`)).body
-    assert.deepEqual(events.map((e: any) => [e.reason, e.count, e.warning, e.kind, e.object, e.namespace]), [['BackOff', 5, true, 'Pod', pod, 'shop']])
+    for (const only of ['', '&warnings=true']) {
+      const { events } = (await read(`/v1/infra/kubernetes/events?range=15m&kind=Pod&name=${pod}&namespace=shop${only}`)).body
+      assert.deepEqual(events.map((e: any) => [e.reason, e.count, e.warning, e.kind, e.object, e.namespace]), [['BackOff', 5, true, 'Pod', pod, 'shop']])
+    }
   })
 })
 
@@ -1363,9 +1447,9 @@ test('an exception shows replays of the people it happened to, joined by trace',
 test("a person's timeline has what their replays noted: rage and dead clicks and page errors, and nobody else's", async () => {
   const at = Date.now() - 60_000
   const device = `device_${run}`
-  const record = async (n: number, user: string, noted: { clicks?: string[]; errors?: string[] }) => {
+  const record = async (n: number, user: string, noted: { clicks?: string[]; errors?: string[] }, on = device) => {
     const body = {
-      session_id: `timeline_${run}_${n}`, chunk: 0, started_at: at + n * 1000, ended_at: at + n * 1000 + 500, url: 'https://shop.test/pay?card=1', user_id: user, anonymous_id: device, clicks: 1, requests: [],
+      session_id: `timeline_${run}_${n}`, chunk: 0, started_at: at + n * 1000, ended_at: at + n * 1000 + 500, url: 'https://shop.test/pay?card=1', user_id: user, anonymous_id: on, clicks: 1, requests: [],
       frustrations: (noted.clicks ?? []).map((kind) => ({ at: at + n * 1000 + 100, kind, target: 'button#pay', text: kind === 'rage' ? 'Pay' : '', url: 'https://shop.test/pay?card=1' })),
       errors: (noted.errors ?? []).map((message) => ({ at: at + n * 1000 + 200, message })),
       events: [{ type: 4, timestamp: at, data: { href: 'https://shop.test/', width: 800, height: 600 } }],
@@ -1389,6 +1473,15 @@ test("a person's timeline has what their replays noted: rage and dead clicks and
     ])
   })
   assert.equal((await read(`/v1/people/bo_${run}?range=1h`)).body.counts.page_errors, 1)
+
+  // A visit without a name or an event, but recorded: it is listed, and opens.
+  await record(3, '', {}, `quiet_${run}`)
+  await eventually(async () => {
+    const { people } = (await read(`/v1/people?range=1h&q=quiet_${run}`)).body
+    assert.deepEqual(people.map((p: any) => [p.person, p.events, p.replays, p.devices]), [[`quiet_${run}`, 0, 1, 1]])
+  })
+  assert.deepEqual((await read(`/v1/people/quiet_${run}?range=1h`)).body.items, [])
+  assert.equal((await read(`/v1/people/nobody_${run}?range=1h`)).status, 404)
 })
 
 test("who an incident touched, and what they were doing: the app's events, not the browser script's own", async () => {
@@ -1405,11 +1498,13 @@ test("who an incident touched, and what they were doing: the app's events, not t
   })
   assert.equal(spans.status, 200)
   const did = (name: string, person: string, ago: number) => event(name, { user_id: person, anonymous_id: `device_${person}`, timestamp: new Date(at - ago).toISOString() })
-  assert.equal((await post(batch([did('checkout_started', ann, 3000), did('$web_vital', ann, 1000), did('$web_vital', bo, 1000)]))).status, 202)
+  const visitor = event('$web_vital', { anonymous_id: `visitor_${service}`, timestamp: new Date(at).toISOString() })
+  assert.equal((await post(batch([visitor, did('checkout_started', ann, 3000), did('$web_vital', ann, 1000), did('$web_vital', bo, 1000)]))).status, 202)
   await eventually(async () => {
     const touched = (await read(`/v1/people/impact?range=1h&service=${service}`)).body
     assert.deepEqual([touched.people, touched.doing], [2, [{ event_name: 'checkout_started', people: 1 }]])
     assert.deepEqual(touched.affected.map((a: any) => [a.person, a.doing]).sort(), [[ann, 'checkout_started'], [bo, null]])
+    // Bo is listed for his name. The visitor without one, whose browser only measured the page, did nothing.
     const { people } = (await read(`/v1/people?range=1h&q=${service}`)).body
     assert.deepEqual(people.map((p: any) => [p.person, p.events, p.last_event]).sort(), [[ann, 1, 'checkout_started'], [bo, 0, '']])
   })
@@ -1465,6 +1560,9 @@ test('errors thrown in the page are exceptions, one group across builds by their
   assert.deepEqual(await shares('measure=error_free&group_by=release'), [[`1a_${run}`, [0]], [`2b_${run}`, [0.5]]])
   assert.deepEqual(await shares('measure=error_free_people'), [['all', [0.333]]])
   assert.deepEqual(await shares(`measure=error_free&release=2b_${run}`), [['all', [0.5]]])
+  // Each step is dated by when it began, so that a chart finds a place for it.
+  const { series } = (await read(`/v1/replays/series?range=1h&step=60&service=${service}&measure=error_free`)).body
+  assert.ok(series[0].points.every(([t]: number[]) => t! * 1000 > at - 60_000 && t! * 1000 <= at + 5000), JSON.stringify(series))
   // Too few visits to say.
   assert.deepEqual(await shares('measure=error_free&group_by=release&min_visits=2'), [[`2b_${run}`, [0.5]]])
   // A share is of whole visits, not of clicks.

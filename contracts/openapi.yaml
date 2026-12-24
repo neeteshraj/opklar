@@ -57,7 +57,8 @@ paths:
       summary: OTLP/HTTP logs export
       description: |
         The standard OpenTelemetry endpoint, in protobuf or JSON (OTLP 1.x; the protobuf schema is in contracts/otlp).
-        Log records with an event name become events; see the README for the mapping. OTLP/gRPC is on the gRPC port.
+        Every record is stored as a log. One with an event name becomes an event as well; see the README for the
+        mapping. OTLP/gRPC is on the gRPC port.
       requestBody:
         required: true
         content:
@@ -65,7 +66,9 @@ paths:
           application/json: { schema: { type: object, description: "ExportLogsServiceRequest in OTLP/JSON" } }
       responses:
         "200":
-          description: Accepted. Records that are not events, or are invalid, are counted in partialSuccess.
+          description: |
+            Accepted. Records that can never be stored are counted in partialSuccess, with the first reason; the rest
+            are kept. A count of 0 with a message is a warning: a record was stored as a log, but refused as an event.
           content:
             application/x-protobuf: { schema: { type: string, format: binary } }
             application/json:
@@ -302,7 +305,7 @@ paths:
     get:
       operationId: listDeadLetters
       tags: [events]
-      summary: This project's events that could never be stored, newest first (30 days)
+      summary: What this project sent that was accepted but could not be stored, newest first (30 days)
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
       responses:

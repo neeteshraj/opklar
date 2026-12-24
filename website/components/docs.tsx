@@ -249,12 +249,16 @@ service:
     logs: { receivers: [otlp], exporters: [otlphttp] }
     metrics: { receivers: [otlp], exporters: [otlphttp] }
 `}</Code>
+        <H2 id="refused">What cannot be stored</H2>
+        <p>
+          A reading that is not a number, or a span whose trace id has the wrong length, is refused as it arrives, and the rest of its request is kept. The answer says how many were refused and why the first one was (OTLP’s partial success), which the Collector and most SDKs write to their own log.
+        </p>
         <H2 id="people">Naming the person</H2>
         <p>
           Set <code>enduser.id</code> (or <code>user.id</code>) on spans and logs, and {NAME} joins them to that person’s product events, replays and errors: their timeline under Product, People, and the people an incident affected.
         </p>
         <Note>
-          LLM calls described with the OpenTelemetry GenAI conventions appear under Observe, LLM, with tokens, latency and failures, and with cost when the instrumentation reports it.
+          LLM calls described with the OpenTelemetry GenAI conventions appear under Observe, LLM calls, with tokens, latency and failures, and with cost when the instrumentation reports it.
         </Note>
       </>
     ),
@@ -573,12 +577,15 @@ remote_write:
             <strong>Traces</strong> open as a waterfall or a flame graph: zoom into any span, search by name, service or id, see each span’s logs beside it, and the critical path the request waited on.
           </li>
           <li>
-            <strong>Service map</strong>, <strong>datastores</strong> and <strong>external calls</strong> come from the spans themselves: databases, caches, queues and third-party APIs, each with its rate, errors and latency.
+            <strong>Service map</strong>, <strong>datastores</strong> and <strong>external calls</strong> come from the spans themselves: databases, caches, queues and third-party APIs, each with its rate, errors and latency. Calls to a language model go by its provider’s name.
           </li>
           <li>
             <strong>Kubernetes and hosts</strong> show nodes, pods and machines from the Collector’s metrics, linked to the services on them.
           </li>
         </ul>
+        <p>
+          OpenTelemetry has renamed attributes over the years: <code>http.status_code</code> is now <code>http.response.status_code</code>. A filter on either name finds spans and logs that carry the other, so services of different ages can report side by side.
+        </p>
         <p>
           A trace that began in a recorded browser session links to its <Link href="/docs/session-replay">replay</Link>.
         </p>
@@ -674,7 +681,10 @@ done
             <strong>Deploy made it worse</strong>, for trace queries: a deploy of the chosen services judged worse half an hour after it went out. See <Link href="/docs/deployments">Deployments</Link>.
           </li>
         </ul>
-        <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. <strong>Export</strong> and <strong>Import</strong> on the Alerts page move every rule as JSON, as uptime checks do: matched by name, all or none, and a rule that has not changed is left as it is (firing or not). For planned work, <strong>Plan a silence</strong> on the Alerts page sets a window ahead of time (up to 7 days, starting within 90), once or repeating every day or every week (in UTC, until an optional last day), for rules about chosen services, or every rule: they keep evaluating, nobody is told while it lasts, and what still fires at its end is sent then. A preview shows what it would say right now; for a threshold rule, <strong>Replay on the last 14 days</strong> shows how often it would have fired as written, and when, before you save it.</p>
+        <p>
+          Counting nothing gives 0: a rule for fewer requests, logs or events than a number you set also fires when they stop altogether. A percentile or a gauge with nothing to read has no data, and fires nothing.
+        </p>
+        <p>Each rule has a severity (critical, warning, info), can be silenced for a while, and is checked every minute. <strong>Export to a file</strong> and <strong>Import from a file</strong>, in the menu at the top of the Alerts page, move every rule as JSON, as uptime checks do: matched by name, all or none, and a rule that has not changed is left as it is (firing or not). For planned work, <strong>Plan a silence</strong> on the Alerts page sets a window ahead of time (up to 7 days, starting within 90), once or repeating every day or every week (in UTC, until an optional last day), for rules about chosen services, or every rule: they keep evaluating, nobody is told while it lasts, and what still fires at its end is sent then. A preview shows what it would say right now; for a threshold rule, <strong>Replay on the last 14 days</strong> shows how often it would have fired as written, and when, before you save it.</p>
         <H2 id="error-free">Visits free of errors</H2>
         <p>
           A rule or a dashboard panel can watch the share of visits, or of people, that met no error in the page: of every app or one, of every release or one, together, by app or by release. Choose <strong>Replays</strong> as the source, then <strong>Visits free of errors</strong> or <strong>People free of errors</strong>. A rule starts at under 99% over an hour.
@@ -736,7 +746,7 @@ done
         </p>
         <H2 id="as-json">As JSON</H2>
         <p>
-          <strong>Export</strong> on the Uptime page downloads every check’s settings as JSON, to review a change or keep checks in a repository; <strong>Import</strong> reads such a file back, into this project or another. A check with the same name is updated, others are created, and nothing is saved if any check is wrong (each problem is named). Probe locations must exist where you import; secrets are never in the file, and an import names any the checks use that the project lacks (until they are added, a check sends <code>{'{{secret.name}}'}</code> as it is written). Both need permission to change checks, since checks carry their channels.
+          <strong>Export to a file</strong>, in the menu at the top of the Uptime page, downloads every check’s settings as JSON, to review a change or keep checks in a repository; <strong>Import from a file</strong> reads such a file back, into this project or another. A check with the same name is updated, others are created, and nothing is saved if any check is wrong (each problem is named). Probe locations must exist where you import; secrets are never in the file, and an import names any the checks use that the project lacks (until they are added, a check sends <code>{'{{secret.name}}'}</code> as it is written). Both need permission to change checks, since checks carry their channels.
         </p>
         <H2 id="tcp-dns">TCP ports and DNS</H2>
         <p>
@@ -776,7 +786,7 @@ fi
         </p>
         <H2 id="locations">From more than one place</H2>
         <p>
-          Add a location under Probe locations and run its agent there; it needs to reach {NAME} and the addresses it checks, nothing else:
+          On the Uptime page, under <strong>Where it is checked from</strong>, choose <strong>Add a place</strong> and run its agent there. It needs to reach {NAME} and the addresses it checks, nothing else:
         </p>
         <Code lang="sh">{`
 docker run -d --restart unless-stopped --name oriel-probe \\
@@ -786,7 +796,7 @@ docker run -d --restart unless-stopped --name oriel-probe \\
 `}</Code>
         <p>A check is then down when any, most or all of its active locations are failing; a location that stops reporting drops out of the count.</p>
         <p>
-          To run browser checks from a location, give its agent a headless Chrome and set <code>BROWSER_URL</code>; its location then reads <strong>runs browser checks</strong>. Agents without one are not sent browser checks. Timings, web vitals and the screenshot of a failure come back as they would from the server, and the check’s page says where the screenshot was taken.
+          To run browser checks from a location, give its agent a headless Chrome and set <code>BROWSER_URL</code>; its location then reads <strong>with a browser</strong>. Agents without one are not sent browser checks. Timings, web vitals and the screenshot of a failure come back as they would from the server, and the check’s page says where the screenshot was taken.
         </p>
         <Code lang="sh">{`
 docker network create oriel-probe
@@ -821,13 +831,16 @@ docker run -d --restart unless-stopped --name oriel-probe --network oriel-probe 
     body: (
       <>
         <p>
-          Systems, Deployments lists each deploy with its error rate and p95 latency before and after, judged <strong>worse</strong> (errors at least 1.5× and a point higher, or p95 at least 25% and 50 ms slower), <strong>better</strong>, <strong>no change</strong>, <strong>too little traffic</strong> to say, or <strong>watching</strong> during its first half hour.
+          Systems, Deployments lists each deploy with its error rate and p95 latency before and after, judged <strong>worse</strong> (errors at least 1.5× and a point higher, or p95 at least 25% and 50 ms slower), <strong>better</strong>, <strong>same</strong>, <strong>quiet</strong> when it had too little traffic to say, or <strong>watching</strong> during its first half hour.
         </p>
         <H2 id="detected">Found on their own</H2>
         <p>
-          A deploy is found when a service reports a new <code>service.version</code> in its traces: set it as a resource attribute, as every OpenTelemetry SDK allows.
+          A deploy is found when a service reports a <code>service.version</code> in its traces that it never had before: set it as a resource attribute, as every OpenTelemetry SDK allows.
         </p>
         <Code lang="env">{`OTEL_RESOURCE_ATTRIBUTES=service.version=2026.12.21-3f9c2a1`}</Code>
+        <p>
+          Going back is found too: an older version that takes over again, after another served at least 20 requests in its place, is listed as a rollback and judged like any deploy. A small canary, or two versions side by side, is not taken for one.
+        </p>
         <H2 id="ci">Told by CI</H2>
         <p>Report a deploy from your pipeline, with a query key, to add its commit, a link and the environment, and to place it at the moment it shipped:</p>
         <Code lang="sh">{`
@@ -843,7 +856,7 @@ curl -X POST ${CONSOLE}/v1/deployments \\
         </p>
         <H2 id="alerts">Alerts on bad deploys</H2>
         <p>
-          <strong>Alert on bad deploys</strong>, on the Deployments page, opens a rule that fires when a deploy is judged worse, naming the service, the version and what got worse. It reaches the same channels and on-call routes as any other alert, and resolves once the deploy is older than the rule’s window.
+          <strong>Alert on bad deployments</strong>, on the Deployments page, opens a rule that fires when a deploy is judged worse, naming the service, the version and what got worse. It reaches the same channels and on-call routes as any other alert, and resolves once the deploy is older than the rule’s window.
         </p>
       </>
     ),
@@ -975,7 +988,7 @@ service:
     body: (
       <>
         <p>
-          Observe, Web vitals shows each metric at the 75th percentile (what three in four visits got, or better), judged by Google’s thresholds, against the period before, with its split of good, needs-improvement and poor visits; a trend; and every page side by side. Filter by device and site.
+          Product, Web vitals shows each metric at the 75th percentile (what three in four visits got, or better), judged by Google’s thresholds, against the period before, with its split of good, needs-improvement and poor visits; a trend; and every page side by side. Filter by device and site.
         </p>
         <Settings
           heads={['Metric', 'Good up to / poor past', 'What it measures']}

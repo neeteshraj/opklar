@@ -4,7 +4,7 @@ import { z } from 'zod'
 export const PRESETS = {
   '5m': { label: 'Last 5 minutes', ms: 5 * 60_000 },
   '15m': { label: 'Last 15 minutes', ms: 15 * 60_000 },
-  '1h': { label: 'Last 1 hour', ms: 3_600_000 },
+  '1h': { label: 'Last hour', ms: 3_600_000 },
   '6h': { label: 'Last 6 hours', ms: 6 * 3_600_000 },
   '24h': { label: 'Last 24 hours', ms: 24 * 3_600_000 },
   '7d': { label: 'Last 7 days', ms: 7 * 86_400_000 },
@@ -42,3 +42,13 @@ export function resolveRange(s: TimeSearch, fallback: Preset = '1h', max: Preset
 }
 
 export const iso = (t: number) => new Date(t).toISOString()
+
+type Span = { from: number; to: number }
+/** The steps of a chart over a range, in seconds since the epoch: the server counts from whole multiples of `step`. */
+export function stepsOf(range: Span, step: number) {
+  const first = Math.floor(range.from / 1000 / step)
+  // While another range loads, the steps are still those of the last one: there may be very many of them.
+  return Array.from({ length: Math.min(5000, Math.ceil(range.to / 1000 / step) - first) }, (_, i) => (first + i) * step)
+}
+/** Whether a step is over and lies wholly in the range. One that is cut off or still filling reads low, a drop that is none. */
+export const isWhole = (t: number, step: number, range: Span, now = Date.now()) => t * 1000 >= range.from && (t + step) * 1000 <= Math.min(range.to, now)

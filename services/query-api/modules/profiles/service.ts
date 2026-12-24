@@ -1,9 +1,8 @@
 import { BaseService } from '../../lib/core.ts'
-import type { Window } from '../../lib/http.ts'
+import type { Step, Window } from '../../lib/http.ts'
+import { stepsOf } from '../../lib/series.ts'
 import { Service } from '../../../shared/di.ts'
 import type { ProfilesQuery } from '../dashboards/schema.ts'
-
-const STEPS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 86_400]
 import { diffFlame, flame } from './flame.ts'
 import { ProfileRepository } from './repository.ts'
 
@@ -34,9 +33,9 @@ export class ProfileService extends BaseService<ProfileRepository> {
   }
 
   /** A panel or alert query: one series over time, in the same shape as every source's. */
-  async series(project: string, q: ProfilesQuery, w: Window, step?: number) {
-    const s = step ?? STEPS.find((x) => (w.to - w.from) / 1000 / x <= 150) ?? 86_400
-    const rows = await this.repo.series(project, q, w, s)
+  async series(project: string, q: ProfilesQuery, w: Window, step?: Step) {
+    const { step: s, origin } = stepsOf(w, step)
+    const rows = await this.repo.series(project, q, w, s, origin)
     const raw = rows.find((r) => r.unit)?.unit ?? ''
     const share = !!q.function && q.measure !== 'value'
     return {

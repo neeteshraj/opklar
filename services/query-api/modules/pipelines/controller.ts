@@ -15,7 +15,7 @@ export class PipelineController extends BaseController<PipelineService> {
   }
 
   /** Tries a pipeline on recent logs without saving it. Reading only: anyone in the project may. */
-  @Post('/preview', { scope: false })
+  @Post('/preview', { reads: true })
   preview(req: FastifyRequest) {
     return this.service.preview(req.project, this.parse(pipelineSchema, req.body))
   }

@@ -60,8 +60,8 @@ export class Auditor {
 /** Requests that are part of using the console, not touching data: never recorded as reads. */
 const QUIET = /^\/v1\/(auth\/(me|config|avatars)|server\/(retention|security)|oncall$)|^\/healthz/
 
-/** Whether a finished request belongs in the trail; reads only when the server records them. */
-export function audited(method: string, url: string) {
+/** Whether a finished request belongs in the trail; reads only when the server records them. `asked`: a read, though not a GET. */
+export function audited(method: string, url: string, asked = false) {
   if (!url.startsWith('/v1/')) return false
   // Probe agents report every few seconds: machine traffic, not people acting.
   if (url.startsWith('/v1/probe/') || url.startsWith('/v1/heartbeat/')) return false
@@ -70,7 +70,7 @@ export function audited(method: string, url: string) {
   // A recording's frames and keystrokes, many a second: its start and end are recorded, and the check it makes.
   if (url === '/v1/uptime/recordings/:id/frame' || url === '/v1/uptime/recordings/:id/input') return false
   if (method === 'OPTIONS' || method === 'HEAD') return false
-  if (method !== 'GET') return true
+  if (method !== 'GET' && !asked) return true
   // Signing in through the identity provider ends on a GET, and is a sign-in like any other.
   if (url === '/v1/auth/sso/callback') return true
   return security().audit_reads && !QUIET.test(url)

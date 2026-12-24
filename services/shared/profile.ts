@@ -219,12 +219,16 @@ export function toProfileRows(project: string, u: Upload): ProfileRow[] {
   return parsed.flatMap((p) => rowsOf(project, service, p, from, until, rest))
 }
 
-/** One profile's heaviest MAX_STACKS stacks as rows. */
+/** One profile's heaviest MAX_STACKS stacks as rows, names cut to what is stored. */
 function rowsOf(project: string, service: string, p: Parsed, from: number, until: number, labels: Record<string, string>): ProfileRow[] {
+  const base = {
+    project_id: project, service: service.slice(0, 256), type: p.type.slice(0, 64), unit: p.unit.slice(0, 64), at: new Date(from).toISOString(), duration_ms: Math.max(0, until - from),
+    labels: Object.fromEntries(Object.entries(labels).map(([k, v]) => [k.slice(0, 128), v.slice(0, 256)])),
+  }
   return [...p.stacks.values()]
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
     .slice(0, MAX_STACKS)
-    .map((s) => ({ project_id: project, service, type: p.type, unit: p.unit, at: new Date(from).toISOString(), duration_ms: Math.max(0, until - from), stack: s.stack, value: s.value, span_id: s.span_id, labels }))
+    .map((s) => ({ ...base, stack: s.stack.map((f) => f.slice(0, 1024)), value: s.value, span_id: s.span_id }))
 }
 
 // ---------- OpenTelemetry profiles (OTLP, v1development) ----------
@@ -296,7 +300,7 @@ export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): Pr
       for (const p of sp.profiles ?? []) {
         const from = Math.floor(Number(nanosOf(p.timeUnixNano)) / 1e6) || Date.now()
         const until = from + Math.floor(Number(p.durationNano ?? 0) / 1e6)
-        const labels = Object.fromEntries((p.attributeIndices ?? []).map(attr).filter(([k, v]) => k && v && k !== 'service.name').map(([k, v]) => [k!.slice(0, 128), v!.slice(0, 256)]))
+        const labels = Object.fromEntries((p.attributeIndices ?? []).map(attr).filter(([k, v]) => k && v && k !== 'service.name'))
         const byService = new Map<string, Parsed>()
         for (const s of p.samples ?? []) {
           const own = Object.fromEntries((s.attributeIndices ?? []).map(attr))
@@ -310,7 +314,7 @@ export function otlpToProfileRows(project: string, req: OtlpProfilesRequest): Pr
           const link = s.linkIndex ? d.linkTable?.[s.linkIndex] : undefined
           add(parsed, stackOf(s.stackIndex ?? 0), link ? hexId(link.spanId, 8) : '', value)
         }
-        for (const [service, parsed] of byService) rows.push(...rowsOf(project, service.slice(0, 256), parsed, from, until, labels))
+        for (const [service, parsed] of byService) rows.push(...rowsOf(project, service, parsed, from, until, labels))
       }
     }
   }

@@ -11,9 +11,8 @@ export type Source = {
   id: string
   label: string
   category: Category
-  // Two letters on a coloured tile: recognisable without anyone's logo.
+  // A letter or two, where there is no logo to show.
   mark: string
-  tint: string
   signals: Signal[]
   blurb: string
   steps: (t: Target) => Step[]
@@ -40,7 +39,6 @@ export const SOURCES: Source[] = [
     label: 'Node.js',
     category: 'Languages',
     mark: 'JS',
-    tint: '#4c9a3f',
     signals: ['traces', 'logs', 'metrics'],
     blurb: 'Express, Fastify, NestJS, HTTP clients, databases and queues, without code changes.',
     steps: (t) => [
@@ -53,7 +51,6 @@ export const SOURCES: Source[] = [
     label: 'Python',
     category: 'Languages',
     mark: 'Py',
-    tint: '#3572a5',
     signals: ['traces', 'logs', 'metrics'],
     blurb: 'Django, Flask, FastAPI, requests, SQLAlchemy and more, through the opentelemetry-instrument wrapper.',
     steps: (t) => [
@@ -66,7 +63,6 @@ export const SOURCES: Source[] = [
     label: 'Go',
     category: 'Languages',
     mark: 'Go',
-    tint: '#00a7d0',
     signals: ['traces', 'metrics'],
     blurb: 'The OTLP/HTTP exporters read the same variables; wrap handlers and clients with otelhttp.',
     steps: (t) => [
@@ -80,7 +76,6 @@ export const SOURCES: Source[] = [
     label: 'Java',
     category: 'Languages',
     mark: 'Jv',
-    tint: '#b07219',
     signals: ['traces', 'logs', 'metrics'],
     blurb: 'The Java agent instruments Spring, servlets, JDBC, Kafka and more at start-up.',
     steps: (t) => [
@@ -93,7 +88,6 @@ export const SOURCES: Source[] = [
     label: '.NET',
     category: 'Languages',
     mark: 'C#',
-    tint: '#6b3fa0',
     signals: ['traces', 'logs', 'metrics'],
     blurb: 'Automatic instrumentation for ASP.NET Core, HttpClient, SQL clients and more.',
     steps: (t) => [
@@ -106,7 +100,6 @@ export const SOURCES: Source[] = [
     label: 'Ruby',
     category: 'Languages',
     mark: 'Rb',
-    tint: '#cc342d',
     signals: ['traces'],
     blurb: 'Rails, Sinatra, Net::HTTP, ActiveRecord and Redis, with the instrumentation-all gem.',
     steps: (t) => [
@@ -120,7 +113,6 @@ export const SOURCES: Source[] = [
     label: 'PHP',
     category: 'Languages',
     mark: 'Ph',
-    tint: '#4f5d95',
     signals: ['traces'],
     blurb: 'The OpenTelemetry extension and auto-instrumentation packages for Laravel, Symfony and PSR-18 clients.',
     steps: (t) => [
@@ -133,7 +125,6 @@ export const SOURCES: Source[] = [
     label: 'Rust',
     category: 'Languages',
     mark: 'Rs',
-    tint: '#a8572e',
     signals: ['traces'],
     blurb: 'opentelemetry-otlp over HTTP, with tracing-opentelemetry for spans from the tracing crate.',
     steps: (t) => [
@@ -147,7 +138,6 @@ export const SOURCES: Source[] = [
     label: 'Kubernetes',
     category: 'Platforms',
     mark: 'K8',
-    tint: '#326ce5',
     signals: ['metrics', 'logs', 'traces'],
     blurb: 'Nodes, pods, deployments and cluster events, plus a collector on every node that your apps can send to.',
     steps: (t) => [
@@ -165,7 +155,6 @@ export const SOURCES: Source[] = [
     label: 'Docker',
     category: 'Platforms',
     mark: 'Dk',
-    tint: '#2496ed',
     signals: ['traces', 'logs', 'metrics'],
     blurb: 'Pass the variables to any instrumented container, in docker run or Compose.',
     steps: (t) => [
@@ -178,7 +167,6 @@ export const SOURCES: Source[] = [
     label: 'Linux or macOS host',
     category: 'Platforms',
     mark: 'Hs',
-    tint: '#5c6370',
     signals: ['metrics'],
     blurb: 'CPU, memory, disks, network and load from the machine itself, with the OpenTelemetry Collector.',
     steps: (t) => [
@@ -194,7 +182,6 @@ export const SOURCES: Source[] = [
     label: 'Log files',
     category: 'Logs',
     mark: 'Lg',
-    tint: '#8a6d3b',
     signals: ['logs'],
     blurb: 'Tail files on disk with the OpenTelemetry Collector, line by line or as JSON.',
     steps: (t) => [
@@ -210,7 +197,6 @@ export const SOURCES: Source[] = [
     label: 'Fluent Bit',
     category: 'Logs',
     mark: 'FB',
-    tint: '#2d8f85',
     signals: ['logs'],
     blurb: 'Keep your Fluent Bit inputs and add an OpenTelemetry output.',
     steps: (t) => {
@@ -228,7 +214,6 @@ export const SOURCES: Source[] = [
     label: 'Product events',
     category: 'Product events',
     mark: 'Ev',
-    tint: '#d23a87',
     signals: ['events'],
     blurb: 'Sign-ups, purchases, feature use: JSON over HTTP from any backend, for funnels and retention.',
     steps: (t) => [
@@ -244,7 +229,6 @@ export const SOURCES: Source[] = [
     label: 'Send a test log',
     category: 'Try it',
     mark: '>_',
-    tint: '#6d5efc',
     signals: ['logs'],
     blurb: 'One command, one log line: the quickest way to see data arrive.',
     steps: (t) => [
@@ -259,7 +243,6 @@ export const SOURCES: Source[] = [
     label: 'Web vitals',
     category: 'Browser',
     mark: 'WV',
-    tint: '#23955a',
     signals: ['events'],
     blurb: 'How fast each page loads, answers and settles for real visitors: LCP, INP, CLS, FCP and TTFB.',
     steps: (t) => [
@@ -277,7 +260,6 @@ export const SOURCES: Source[] = [
     label: 'Session replay',
     category: 'Browser',
     mark: 'Rp',
-    tint: '#d0304b',
     signals: ['replay'],
     blurb: 'What people saw and did on your web app, played back, with each request linked to its backend trace.',
     steps: (t) => [
@@ -305,7 +287,6 @@ export const SOURCES: Source[] = [
     label: 'Browser apps',
     category: 'Browser',
     mark: 'Wb',
-    tint: '#e0701b',
     signals: ['traces'],
     blurb: 'Page loads, clicks, and every fetch and XHR from your web app, joined to the backend traces they start.',
     steps: (t) => [
@@ -349,7 +330,6 @@ registerInstrumentations({
     label: 'Filebeat',
     category: 'Logs',
     mark: 'Fb',
-    tint: '#00a9a5',
     signals: ['logs'],
     blurb: 'Keep your inputs and processors: Opklar answers Filebeat\u2019s Elasticsearch output.',
     steps: (t) => [
@@ -365,7 +345,6 @@ registerInstrumentations({
     label: 'Logstash',
     category: 'Logs',
     mark: 'Ls',
-    tint: '#d7a531',
     signals: ['logs'],
     blurb: 'Point Logstash\u2019s elasticsearch output at Opklar; filters and inputs stay as they are.',
     steps: (t) => [
@@ -380,7 +359,6 @@ registerInstrumentations({
     label: 'Vector',
     category: 'Logs',
     mark: 'Vc',
-    tint: '#7a5af8',
     signals: ['logs'],
     blurb: 'An elasticsearch sink pointed at Opklar, for any of Vector\u2019s sources.',
     steps: (t) => [
@@ -395,7 +373,6 @@ registerInstrumentations({
     label: 'Fluent Bit (es output)',
     category: 'Logs',
     mark: 'FE',
-    tint: '#2d8f85',
     signals: ['logs'],
     blurb: 'Already sending to Elasticsearch with the es output? Change the host and add the key.',
     steps: (t) => {
@@ -408,7 +385,6 @@ registerInstrumentations({
     label: 'Syslog',
     category: 'Logs',
     mark: 'Sy',
-    tint: '#6b7280',
     signals: ['logs'],
     blurb: 'Network devices, appliances and rsyslog: receive syslog with the OpenTelemetry Collector.',
     steps: (t) => [
@@ -424,7 +400,6 @@ registerInstrumentations({
     label: 'Prometheus',
     category: 'Metrics',
     mark: 'Pr',
-    tint: '#e6522c',
     signals: ['metrics'],
     blurb: 'Remote-write from Prometheus, Grafana Agent or Alloy: every series, with its labels.',
     steps: (t) => [
@@ -440,7 +415,6 @@ registerInstrumentations({
     label: 'Prometheus exporters',
     category: 'Metrics',
     mark: 'Ex',
-    tint: '#b3401f',
     signals: ['metrics'],
     blurb: 'No Prometheus server? Scrape node_exporter, database exporters or any /metrics endpoint with the Collector.',
     steps: (t) => [
@@ -456,7 +430,6 @@ registerInstrumentations({
     label: 'AWS',
     category: 'Cloud',
     mark: 'AW',
-    tint: '#ff9900',
     signals: ['logs', 'traces', 'metrics'],
     blurb: 'CloudWatch Logs from Lambda, ECS and the rest, and apps on AWS through the AWS Distro for OpenTelemetry.',
     steps: (t) => [
@@ -474,7 +447,6 @@ registerInstrumentations({
     label: 'Azure',
     category: 'Cloud',
     mark: 'Az',
-    tint: '#0078d4',
     signals: ['metrics'],
     blurb: 'Azure Monitor metrics for your resources: VMs, App Service, databases, storage and more.',
     steps: (t) => [
@@ -491,7 +463,6 @@ registerInstrumentations({
     label: 'Google Cloud',
     category: 'Cloud',
     mark: 'GC',
-    tint: '#4285f4',
     signals: ['metrics'],
     blurb: 'Cloud Monitoring metrics for Compute Engine, Cloud SQL, GKE, Cloud Run and the rest.',
     steps: (t) => [

@@ -79,6 +79,23 @@ export class AlertRepository extends BaseRepository {
     return rows.find((r) => JSON.parse(r.spec).hash === hash)?.project_id
   }
 
+  // ---------- signs of life ----------
+
+  /** Whether anything at all has arrived from the project since a time, or before it: spans, logs, metrics, events or a visit's recording. */
+  async heard(project: string, at: number, side: '>=' | '<' = '>=') {
+    const rows = await this.rows(
+      `SELECT 1 FROM (
+         SELECT 1 FROM span_sli_1m WHERE project_id = {project:String} AND minute ${side} toStartOfMinute(fromUnixTimestamp64Milli({at:Int64})) LIMIT 1
+         UNION ALL SELECT 1 FROM logs WHERE project_id = {project:String} AND timestamp ${side} fromUnixTimestamp64Milli({at:Int64}) LIMIT 1
+         UNION ALL SELECT 1 FROM metric_catalog WHERE project_id = {project:String} AND last_seen ${side} fromUnixTimestamp64Milli({at:Int64}) LIMIT 1
+         UNION ALL SELECT 1 FROM raw_events WHERE project_id = {project:String} AND timestamp ${side} fromUnixTimestamp64Milli({at:Int64}) LIMIT 1
+         UNION ALL SELECT 1 FROM replay_chunks WHERE project_id = {project:String} AND started_at ${side} fromUnixTimestamp64Milli({at:Int64}) LIMIT 1
+       ) LIMIT 1`,
+      { project, at },
+    )
+    return rows.length > 0
+  }
+
   // ---------- history ----------
 
   record(rule: Rule, s: State) {

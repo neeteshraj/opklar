@@ -1,16 +1,16 @@
-// Recording a browser journey: the page, as the server's browser shows it, refreshed a few times a second.
+// Recording a click path: the page, as the server's browser shows it, refreshed a few times a second.
 // Clicks on it and typing go to the real page, and each becomes an action, as a person did it.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { BrowserAction } from '@/components/api-steps'
+import { ActionList, type BrowserAction } from '@/components/api-steps'
+import { ErrorBox, Field } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { useProjectId } from '@/lib/session'
 
 const KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace'])
-const label: Record<string, string> = { click: 'Click', type: 'Type into', press: 'Press', expect_text: 'Expect text', goto: 'Go to', wait_for: 'Wait for', wait_ms: 'Pause' }
 
 export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone: (actions: BrowserAction[]) => void; onClose: () => void }) {
   const project = useProjectId()
@@ -18,13 +18,15 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
   const [size, setSize] = useState({ width: 1280, height: 800 })
   const [frame, setFrame] = useState<string | null>(null)
   const [pageUrl, setPageUrl] = useState(url)
-  const [address, setAddress] = useState(url)
+  // What is being typed over the page's own address, until one goes there.
+  const [address, setAddress] = useState<string>()
   const [actions, setActions] = useState<BrowserAction[]>([])
   const [expect, setExpect] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const img = useRef<HTMLImageElement>(null)
   const typed = useRef('')
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const wheel = useRef(0)
+  const page = useRef<HTMLDivElement>(null)
   const done = useRef(false)
 
   const send = useCallback(
@@ -43,15 +45,19 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
   // Start, and end the recording whatever way the dialog closes.
   useEffect(() => {
     let mine: string | null = null
+    let closed = false
+    const end = () => void api(`/v1/uptime/recordings/${mine}`, {}, { method: 'DELETE' }).catch(() => {})
     api<{ id: string; width: number; height: number }>('/v1/uptime/recordings', {}, { method: 'POST', body: { url } })
       .then((r) => {
         mine = r.id
+        if (closed) return end()
         setId(r.id)
         setSize({ width: r.width, height: r.height })
       })
       .catch((e: Error) => setError(e.message))
     return () => {
-      if (mine && !done.current) void api(`/v1/uptime/recordings/${mine}`, {}, { method: 'DELETE' }).catch(() => {})
+      closed = true
+      if (mine && !done.current) end()
     }
   }, [url])
 
@@ -97,8 +103,9 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
     await send({ type: 'text', text })
   }, [send])
 
-  const onKey = async (e: React.KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+  const onKey = async (e: KeyboardEvent) => {
+    // Tab and Escape go to the page; Shift and Tab together lead out of it.
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.shiftKey && e.key === 'Tab')) return
     if (KEYS.has(e.key)) {
       e.preventDefault()
       await flush()
@@ -111,10 +118,16 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
     }
   }
 
-  const onClick = async (e: React.MouseEvent<HTMLImageElement>) => {
+  const onClick = async (e: MouseEvent<HTMLImageElement>) => {
     const box = e.currentTarget.getBoundingClientRect()
     await flush()
     await send({ type: 'click', x: Math.round(((e.clientX - box.left) / box.width) * size.width), y: Math.round(((e.clientY - box.top) / box.height) * size.height) })
+  }
+
+  // A turn of the wheel is dozens of events: they go as one.
+  const onWheel = (dy: number) => {
+    if (!wheel.current) setTimeout(() => { void send({ type: 'scroll', dy: Math.round(wheel.current) }); wheel.current = 0 }, 120)
+    wheel.current += dy
   }
 
   const finish = async () => {
@@ -131,57 +144,52 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-6xl">
-        <DialogHeader>
-          <DialogTitle>Record a journey</DialogTitle>
-          <DialogDescription>Click and type on the page as a visitor would; each step is written down. Add what must show with Expect text, then use the recording.</DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        className="h-full grid-rows-[auto_auto_minmax(0,1fr)] gap-4 p-4 sm:max-w-[calc(100%-2rem)] lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_minmax(0,1fr)]"
+        onOpenAutoFocus={(e) => { e.preventDefault(); page.current?.focus() }}
+        // In the page, Escape is for the page.
+        onEscapeKeyDown={(e) => { if (page.current?.contains(e.target as Node)) e.preventDefault() }}
+      >
+        <form
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-10 pl-1 lg:col-span-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!address || !/^https?:\/\//.test(address)) return
+            void send({ type: 'goto', url: address })
+            setAddress(undefined)
+          }}
+        >
+          <DialogTitle>Record a click path</DialogTitle>
+          <span className="flex min-w-60 flex-1 gap-2">
+            <Input value={address ?? pageUrl} onChange={(e) => setAddress(e.target.value)} aria-label="Address of the page" className="h-8 max-w-3xl text-sm" />
+            <Button type="submit" variant="outline" size="sm" disabled={!address}>Go</Button>
+          </span>
+        </form>
         {error ? (
-          <p className="rounded-md border border-error/40 bg-error/5 px-3 py-2 text-[12.5px] text-error">{error}</p>
+          <div className="lg:col-span-2"><ErrorBox error={error} /></div>
         ) : (
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <div className="grid gap-2">
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (/^https?:\/\//.test(address)) void send({ type: 'goto', url: address })
-                }}
-              >
-                <Input value={address === url && pageUrl !== url ? pageUrl : address} onChange={(e) => setAddress(e.target.value)} aria-label="Address" className="num h-8 text-[12px]" />
-                <Button type="submit" variant="outline" size="sm" className="h-8 text-[12px]">Go</Button>
-              </form>
+          <>
+            {/* As large as its shape allows: a click lands on the same spot of the real page. */}
+            <div className="grid min-h-0 content-start justify-items-center lg:[container-type:size]">
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the page's picture takes the keyboard, to type into the page. */}
-              <div tabIndex={0} onKeyDown={onKey} onWheel={(e) => void send({ type: 'scroll', dy: Math.round(e.deltaY) })} className="relative overflow-hidden rounded-md border outline-none focus:ring-2 focus:ring-primary/50" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+              <div ref={page} role="application" tabIndex={0} aria-label="The page: click it, then type. Shift and Tab leave it." onKeyDown={onKey} onWheel={(e) => onWheel(e.deltaY)} className="w-full overflow-hidden rounded-xl bg-fill ring-1 ring-foreground/10 lg:w-(--fit)" style={{ aspectRatio: `${size.width} / ${size.height}`, '--fit': `min(100cqw, calc(100cqh * ${size.width / size.height}))` } as CSSProperties}>
                 {frame ? (
                   // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the wrapper, which holds focus.
-                  <img ref={img} src={frame} alt="The page in the recording browser" onClick={onClick} className="h-full w-full cursor-pointer select-none" draggable={false} />
+                  <img src={frame} alt="The page in the recording browser" onClick={onClick} className="size-full cursor-pointer select-none" draggable={false} />
                 ) : (
-                  <span className="grid h-full place-items-center text-[12px] text-muted-foreground">{id ? 'Opening the page…' : 'Starting the browser…'}</span>
+                  <span className="grid h-full place-items-center text-muted-foreground" aria-busy>{id ? 'Opening the page…' : 'Starting the browser…'}</span>
                 )}
               </div>
-              <span className="text-[11.5px] text-faint">Click the page first to type into it. Enter, Tab, Escape and Backspace work; scroll with the wheel.</span>
             </div>
-            <div className="grid content-start gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-faint">Recorded</span>
-              <ol className="grid max-h-[50vh] gap-1 overflow-y-auto text-[12px]">
-                {actions.length ? (
-                  actions.map((a, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a recording only grows; position is identity.
-                    <li key={i} className="flex gap-2">
-                      <span className="num w-4 text-faint">{i + 1}</span>
-                      <span className="min-w-0 break-words">
-                        <span className="font-medium">{label[a.action] ?? a.action}</span> <span className="num text-muted-foreground">{a.selector ?? ''}</span>
-                        {a.value && <span className="num block text-muted-foreground">{a.value}</span>}
-                      </span>
-                    </li>
-                  ))
-                ) : (
-                  <li className="text-muted-foreground">Nothing yet.</li>
-                )}
-              </ol>
+            <aside aria-label="Recorded steps" className="grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(6rem,1fr)_auto_auto] gap-4 rounded-xl bg-side p-4">
+              <div>
+                <h3 className="text-base font-semibold">Steps</h3>
+                <DialogDescription className="text-sm">Click and type on the page as a visitor would. Every step is written down here.</DialogDescription>
+              </div>
+              <div className="scrollbar-thin -mr-2 overflow-y-auto pr-2">
+                {actions.length ? <ActionList actions={actions} /> : <p className="text-muted-foreground">Nothing yet</p>}
+              </div>
               <form
-                className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault()
                   if (!expect.trim()) return
@@ -189,17 +197,20 @@ export function JourneyRecorder({ url, onDone, onClose }: { url: string; onDone:
                   setExpect('')
                 }}
               >
-                <Input value={expect} onChange={(e) => setExpect(e.target.value)} placeholder="Text that must show" aria-label="Expect text" className="h-8 text-[12px]" />
-                <Button type="submit" variant="outline" size="sm" className="h-8 text-[12px]">Expect</Button>
+                <Field label="Text that must show by now" hint={'A typed password is written down as {{secret.password}}, never as typed: save it in Settings, Secrets, as “password”.'}>
+                  <div className="flex gap-2">
+                    <Input value={expect} onChange={(e) => setExpect(e.target.value)} placeholder="Order confirmed" aria-label="Expect text" className="h-8 text-sm" />
+                    <Button type="submit" variant="outline" size="sm" className="bg-foreground/7" disabled={!id || !expect.trim()}>Expect</Button>
+                  </div>
+                </Field>
               </form>
-              <span className="text-[11.5px] text-faint">What is typed into a password field is recorded as {'{{secret.password}}'}, never as typed: save the password under Settings, Secrets, as password.</span>
-            </div>
-          </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={onClose} className="hover:bg-foreground/5">Cancel</Button>
+                <Button onClick={finish} disabled={!id || !actions.length}>Use these steps</Button>
+              </div>
+            </aside>
+          </>
         )}
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={finish} disabled={!id || !actions.length}>Use these actions</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

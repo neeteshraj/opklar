@@ -10,7 +10,7 @@ const PER_KIND = 300
 @Service(PeopleRepository)
 export class PeopleService extends BaseService<PeopleRepository> {
   async list(project: string, w: Window, q: string) {
-    return (await this.repo.list(project, w, q)).map((p) => ({ ...p, events: Number(p.events), devices: Number(p.devices) }))
+    return (await this.repo.list(project, w, q)).map((p) => ({ ...p, events: Number(p.events), replays: Number(p.replays), devices: Number(p.devices) }))
   }
 
   /**
@@ -26,7 +26,7 @@ export class PeopleService extends BaseService<PeopleRepository> {
       .flat()
       .map((i: Item) => ({ ...i, status: Number(i.status), duration_ms: Math.round(Number(i.duration_ms) * 100) / 100, failed: !!Number(i.failed) }))
       .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
-    if (!items.length && user === id && ids.length === 1) throw fail(404, 'nothing recorded for this person in the window')
+    if (!items.length && user === id && ids.length === 1 && !(await this.repo.recorded(project, ids, w))) throw fail(404, 'nothing recorded for this person in the window')
     const [events, requests, logs, exceptions, clicks, page_errors] = kinds.map((k) => k.length)
     return {
       id: user,

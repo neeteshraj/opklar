@@ -68,16 +68,18 @@ export const Controller = (prefix: string, ...deps: Dependency[]) => Injectable(
 
 /**
  * `scope`: the permission a signed-in person's role must grant to call the route (see the auth module's
- * SCOPES). `false`: a change anyone allowed in may make. Every change in a mount that requires scopes must
- * say one or the other, so a new route cannot forget it.
+ * SCOPES). `false`: a change anyone allowed in may make. `reads`: no change at all, only a question too long for
+ * a GET, which the audit trail takes for a read ('dry_run': only when called with ?dry_run=true). Every route in
+ * a mount that requires scopes must say which it is unless it is a GET, so a new route cannot forget it.
  */
 /** `bodyLimit`: the largest body the route takes, in bytes, when it must take more than the server's default. */
-type RouteOptions = { status?: number; scope?: string | false; bodyLimit?: number }
+type RouteOptions = { status?: number; scope?: string | false; reads?: true | 'dry_run'; bodyLimit?: number }
 type Route = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; handler: string | symbol } & RouteOptions
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     scope?: string | false
+    reads?: true | 'dry_run'
   }
 }
 const ROUTES = Symbol('routes')
@@ -110,11 +112,12 @@ export function mount(api: FastifyInstance, container: Container, controllers: C
       const handler = controller[r.handler]!.bind(controller)
       const status = r.status
       const url = `${declaration.prefix}${r.path}`.replace(/\/+$/, '') || '/'
-      if (opts.requireScopes && r.method !== 'GET' && r.scope === undefined) throw new Error(`${r.method} ${url} must declare a scope (or scope: false)`)
+      if (opts.requireScopes && r.method !== 'GET' && r.scope === undefined && r.reads !== true)
+        throw new Error(`${r.method} ${url} must declare a scope, scope: false (a change anyone allowed in may make) or reads: true (it only asks)`)
       api.route({
         method: r.method,
         url,
-        config: { scope: r.scope },
+        config: { scope: r.scope, reads: r.reads },
         ...(r.bodyLimit ? { bodyLimit: r.bodyLimit } : {}),
         handler: status
           ? async (req: FastifyRequest, reply: FastifyReply) => {

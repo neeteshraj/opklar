@@ -25,6 +25,9 @@ test('routes match by severity and service, in order, until one does not continu
   ]
   const matched = matchingRoutes(routes, rule, firing('2026-12-21T10:00:00Z'))
   assert.deepEqual(matched.map((r) => r.id), ['a', 'c'])
+  // A rule on profiles names one service, not a list of them.
+  const cpu = { ...rule, query: { source: 'profiles', service: 'search' } } as unknown as typeof rule
+  assert.deepEqual(matchingRoutes(routes, cpu, firing('2026-12-21T10:00:00Z', { breaches: [] })).map((r) => r.id), ['a', 'b'])
   // The rule's own Slack and route c's are the same: sent once. The schedule adds whoever is on call.
   const to = targets(rule, matched, new Map([['s', weekly]]), Date.parse('2026-12-21T10:00:00Z'))
   assert.deepEqual(to, [{ type: 'slack', url: 'https://hooks.example/a' }, { type: 'email', to: ['cy@x.io'] }])

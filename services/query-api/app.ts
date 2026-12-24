@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { sep } from 'node:path'
 import { log } from '../shared/runtime.ts'
 import { chTime, type Db } from './lib/clickhouse.ts'
-import { fail } from './lib/http.ts'
+import { fail, isDryRun } from './lib/http.ts'
 import { Auditor, audited } from './lib/audit.ts'
 import { security } from './lib/security.ts'
 import { DB, REDIS } from './lib/core.ts'
@@ -216,9 +216,14 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
   app.addHook('onResponse', async (req, reply) => {
     // Requests for no route at all (scanners, typos) are noise, not actions.
     const route = req.routeOptions.url
-    if (!route || !audited(req.method, route)) return
-    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : {}
+    if (!route) return
     const status = reply.statusCode
+    const outcome = status < 400 ? 'ok' : status === 401 || status === 403 ? 'denied' : 'failed'
+    const { reads } = req.routeOptions.config
+    const dryRun = reads === 'dry_run' && isDryRun(req)
+    // A refused question is a refusal like any other.
+    if (!audited(req.method, route, (reads === true || dryRun) && outcome !== 'denied')) return
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : {}
     const params = (req.params ?? {}) as Record<string, string>
     auditor.record({
       // Server settings cover every project: they belong to the server-wide trail, like sign-ins.
@@ -228,12 +233,13 @@ export async function createApp({ clickhouse, redis, authenticate, config }: App
       actor_id: req.user || req.keyId || '',
       // Who tried, for sign-in and sign-up: the address they gave (never the password).
       actor_email: req.userEmail || (typeof body.email === 'string' ? body.email.slice(0, 254) : ''),
-      action: `${req.method} ${route}`,
+      // A dry run says so: without it, the entry would read like the change itself.
+      action: `${req.method} ${route}${dryRun ? '?dry_run=true' : ''}`,
       // A person's id is personal data: the trail keeps a hash, enough to show a request was carried out.
       target: !Object.keys(params).length ? '' : route.startsWith('/v1/people/') ? JSON.stringify({ person: `sha256:${createHash('sha256').update(params.id ?? '').digest('hex')}` }) : JSON.stringify(params),
       fields: Object.keys(body).slice(0, 30),
       status,
-      outcome: status < 400 ? 'ok' : status === 401 || status === 403 ? 'denied' : 'failed',
+      outcome,
       ip: req.ip,
       user_agent: (req.headers['user-agent'] ?? '').slice(0, 300),
     })

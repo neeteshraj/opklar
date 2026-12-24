@@ -1,4 +1,4 @@
-// People: who used the product (from events), and one person's events, requests, logs and exceptions.
+// People: who used the product (from events and replays), and one person's events, requests, logs and exceptions.
 import type { Db } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB } from '../../lib/core.ts'
 import { ENTRY } from '../traces/repository.ts'
@@ -12,7 +12,13 @@ const APPS = (name: string) => `${name} NOT IN ('$identify', '$web_vital')`
 // An event's person: its user_id, else the user its anonymous_id was last linked to, else the anonymous_id.
 const LINKED = `ids AS (SELECT anonymous_id, argMax(user_id, seen_at) AS linked FROM identities WHERE project_id = {project:String} GROUP BY anonymous_id)`
 
-export type PersonRow = { person: string; events: number; first_seen: string; last_seen: string; devices: number; last_event: string }
+// Events and replays of theirs: signed in as them, or nobody signed in on a device of theirs. A device can have had someone else before or since.
+const theirs = (user = 'user_id', device = 'anonymous_id') => `(${user} IN {ids:Array(String)} OR (${user} = '' AND ${device} IN {ids:Array(String)}))`
+// A chunk holds a few seconds: an hour either side finds everything in the window.
+const RECORDED = `project_id = {project:String} AND ${theirs()}
+           AND started_at >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND started_at < toDateTime64({to:Float64} + 3600, 3, 'UTC')`
+
+export type PersonRow = { person: string; events: number; replays: number; first_seen: string; last_seen: string; devices: number; last_event: string }
 export type Item = { kind: 'event' | 'request' | 'log' | 'exception' | 'click' | 'page_error'; at: string; title: string; detail: string; service: string; trace_id: string; span_id: string; level: string; status: number; duration_ms: number; fingerprint: string; failed: number; session_id?: string }
 
 @Repository(DB)
@@ -21,16 +27,27 @@ export class PeopleRepository extends BaseRepository {
     super(db, { max_execution_time: 20, prefer_column_name_to_alias: 1, output_format_json_quote_64bit_integers: 0 })
   }
 
-  /** People seen in events in the window, most recent first, optionally whose id holds `q`. */
+  /**
+   * People seen in the window, most recent first, optionally whose id or device holds `q`: whoever sent an event, was
+   * recorded or has a name. A visitor whose browser only measured how fast the page was did nothing to look at.
+   */
   list(project: string, w: Window, q: string) {
+    const did = `e.event_name != '' AND ${APPS('e.event_name')}`
     return this.rows<PersonRow>(
       `WITH ${LINKED}
        SELECT if(e.user_id != '', e.user_id, if(ids.linked != '', ids.linked, e.anonymous_id)) AS person,
-              countIf(${APPS('e.event_name')}) AS events, ${ISO('min(e.timestamp)')} AS first_seen, ${ISO('max(e.timestamp)')} AS last_seen,
-              uniqExact(e.anonymous_id) AS devices, argMaxIf(e.event_name, e.timestamp, ${APPS('e.event_name')}) AS last_event
-       FROM raw_events AS e LEFT JOIN ids ON e.anonymous_id = ids.anonymous_id
-       WHERE e.project_id = {project:String} AND ${BETWEEN('e.timestamp')} AND (e.user_id != '' OR e.anonymous_id != '')
-       GROUP BY person HAVING {q:String} = '' OR positionCaseInsensitive(person, {q:String}) > 0
+              countIf(${did}) AS events, uniqExactIf(e.session_id, e.event_name = '') AS replays,
+              ${ISO('min(e.timestamp)')} AS first_seen, ${ISO('max(e.timestamp)')} AS last_seen,
+              uniqExactIf(e.anonymous_id, e.anonymous_id != '') AS devices, argMaxIf(e.event_name, e.timestamp, ${did}) AS last_event
+       FROM (
+         SELECT user_id, anonymous_id, event_name, timestamp, '' AS session_id FROM raw_events
+         WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND (user_id != '' OR anonymous_id != '')
+         UNION ALL
+         SELECT user_id, anonymous_id, '' AS event_name, started_at AS timestamp, session_id FROM replay_chunks
+         WHERE project_id = {project:String} AND ${BETWEEN('started_at')} AND (user_id != '' OR anonymous_id != '')
+       ) AS e LEFT JOIN ids ON e.anonymous_id = ids.anonymous_id
+       GROUP BY person
+       HAVING countIf(e.event_name != '$web_vital' OR e.user_id != '' OR ids.linked != '') > 0 AND ({q:String} = '' OR positionCaseInsensitive(person, {q:String}) > 0 OR countIf(positionCaseInsensitive(e.anonymous_id, {q:String}) > 0) > 0)
        ORDER BY max(e.timestamp) DESC LIMIT 200`,
       { project, q, from: w.from / 1000, to: w.to / 1000 },
     )
@@ -50,18 +67,19 @@ export class PeopleRepository extends BaseRepository {
     return { user, ids: [...new Set([user, id, ...devices.map((d) => d.anonymous_id)])] }
   }
 
+  /** Whether a replay of theirs is kept: a quiet visit leaves nothing else. */
+  async recorded(project: string, ids: string[], w: Window) {
+    return (await this.rows(`SELECT 1 FROM replay_chunks WHERE ${RECORDED} LIMIT 1`, { project, ids, from: w.from / 1000, to: w.to / 1000 })).length > 0
+  }
+
   /** The person's items of each kind in the window, newest first, at most `limit` of each. */
   timeline(project: string, ids: string[], w: Window, limit: number) {
     const params = { project, ids, limit, from: w.from / 1000, to: w.to / 1000 }
     const empty = `'' AS service, '' AS trace_id, '' AS span_id, '' AS level, toUInt16(0) AS status, toFloat64(0) AS duration_ms, '' AS fingerprint, toUInt8(0) AS failed`
-    // Theirs: signed in as them, or nobody signed in on a device of theirs. A device can have had someone else since.
-    // A chunk holds a few seconds: an hour either side finds everything in the window.
-    const recorded = `project_id = {project:String} AND (user_id IN {ids:Array(String)} OR (user_id = '' AND anonymous_id IN {ids:Array(String)}))
-           AND started_at >= toDateTime64({from:Float64} - 3600, 3, 'UTC') AND started_at < toDateTime64({to:Float64} + 3600, 3, 'UTC')`
     return Promise.all([
       this.rows<Item>(
         `SELECT 'event' AS kind, ${ISO('timestamp')} AS at, event_name AS title, properties AS detail, ${empty}
-         FROM raw_events WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND (user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}) AND event_name != '$web_vital'
+         FROM raw_events WHERE project_id = {project:String} AND ${BETWEEN('timestamp')} AND ${theirs()} AND event_name != '$web_vital'
          ORDER BY timestamp DESC LIMIT {limit:UInt32}`,
         params,
       ),
@@ -93,13 +111,13 @@ export class PeopleRepository extends BaseRepository {
         `SELECT 'click' AS kind, ${ISO('f_at')} AS at, concat(if(f_kind = 'rage', 'Rage clicks on ', 'Dead click on '), if(f_text != '', concat('“', f_text, '”'), f_target)) AS title,
                 if(path(f_url) = '', '/', path(f_url)) AS detail, ${empty}, session_id
          FROM replay_chunks FINAL ARRAY JOIN frust_kind AS f_kind, frust_target AS f_target, frust_text AS f_text, frust_url AS f_url, frust_at AS f_at
-         WHERE ${recorded} AND ${BETWEEN('f_at')} ORDER BY f_at DESC LIMIT {limit:UInt32}`,
+         WHERE ${RECORDED} AND ${BETWEEN('f_at')} ORDER BY f_at DESC LIMIT {limit:UInt32}`,
         params,
       ),
       this.rows<Item>(
         `SELECT 'page_error' AS kind, ${ISO('e_at')} AS at, e_message AS title, if(path(url) = '', '/', path(url)) AS detail, ${empty.replace('toUInt8(0) AS failed', 'toUInt8(1) AS failed')}, session_id
          FROM replay_chunks FINAL ARRAY JOIN error_message AS e_message, error_at AS e_at
-         WHERE ${recorded} AND ${BETWEEN('e_at')} ORDER BY e_at DESC LIMIT {limit:UInt32}`,
+         WHERE ${RECORDED} AND ${BETWEEN('e_at')} ORDER BY e_at DESC LIMIT {limit:UInt32}`,
         params,
       ),
     ])
@@ -112,10 +130,10 @@ export class PeopleRepository extends BaseRepository {
   impact(project: string, w: Window, services: string[], fingerprint: string | null, limit: number) {
     const params = { project, services, fingerprint: fingerprint ?? '', limit, from: w.from / 1000, to: w.to / 1000 }
     const hit = fingerprint
-      ? `(SELECT coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) AS person, timestamp, concat(service, ' · ', operation) AS what FROM exceptions
+      ? `(SELECT coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) AS person, timestamp, concat(service, ', ', operation) AS what FROM exceptions
           WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND fingerprint = {fingerprint:String}
             AND coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) != '')`
-      : `(SELECT enduser_id AS person, timestamp, concat(service, ' · ', name) AS what FROM spans
+      : `(SELECT enduser_id AS person, timestamp, concat(service, ', ', name) AS what FROM spans
           WHERE project_id = {project:String} AND ${BETWEEN('timestamp', 9)} AND ${ENTRY} AND status_code = 2 AND enduser_id != ''
             ${services.length ? 'AND service IN {services:Array(String)}' : ''})`
     const people = `affected AS (SELECT person, count() AS failures, min(timestamp) AS first_at, max(timestamp) AS last_at, groupUniqArray(3)(what) AS ops FROM ${hit} GROUP BY person)`
@@ -151,14 +169,14 @@ export class PeopleRepository extends BaseRepository {
 
   // ---------- erasure ----------
 
-  /** Where a person's data lives, and how each table names them. Rollups and metrics hold no one's identity. */
+  /** Where a person's data lives, and how each table names them. Rollups and metrics hold no one's identity. What someone else did signed in on the same device stays. */
   private static readonly ERASE: { table: string; who: string }[] = [
-    { table: 'raw_events', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
+    { table: 'raw_events', who: theirs() },
     { table: 'identities', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
     { table: 'spans', who: 'enduser_id IN {ids:Array(String)}' },
     { table: 'logs', who: 'enduser_id IN {ids:Array(String)}' },
-    { table: 'exceptions', who: "coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id']) IN {ids:Array(String)} OR attributes['anonymous.id'] IN {ids:Array(String)}" },
-    { table: 'replay_chunks', who: 'user_id IN {ids:Array(String)} OR anonymous_id IN {ids:Array(String)}' },
+    { table: 'exceptions', who: theirs("coalesce(nullIf(attributes['enduser.id'], ''), attributes['user.id'])", "attributes['anonymous.id']") },
+    { table: 'replay_chunks', who: theirs() },
   ]
 
   /** How many rows of each table are the person's. */

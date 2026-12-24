@@ -1,12 +1,12 @@
 import { Service } from '../../../shared/di.ts'
 import { TOPICS } from '../../../shared/event.ts'
-import { type ExportLogsRequest, type LogRow, toLogRows } from '../../../shared/log.ts'
+import { type ExportLogsRequest, type LogRow, logSchema, toLogRows } from '../../../shared/log.ts'
 import { meter } from '../../../shared/runtime.ts'
 import { INGEST_CONFIG, type IngestConfig } from '../../lib/config.ts'
 import type { Transport } from '../../lib/gatekeeper.ts'
-import { SignalPublisher } from '../../lib/signals.ts'
+import { partialSuccess, SignalPublisher, warning } from '../../lib/signals.ts'
 import { EventIngestService } from '../events/service.ts'
-import { exportLogs, type ExportLogsRequest as EventLogsRequest } from './otlp.ts'
+import { exportEvents, type ExportLogsRequest as EventLogsRequest } from './otlp.ts'
 
 const logsTotal = meter.createCounter('oriel.ingest.logs', { description: 'Log records received' })
 
@@ -26,9 +26,9 @@ export class LogIngestService {
   async ingest(project: string, request: unknown, transport: Transport) {
     const rows = toLogRows(project, request as ExportLogsRequest)
     // Keyed by trace, so a trace's logs stay together; a log outside any trace by its own id.
-    await this.signals.publish<LogRow>(project, rows, { topic: TOPICS.logs, limit: this.config.limits.logs, unit: 'logs', key: (r) => r.trace_id || r.id })
+    const refused = await this.signals.publish<LogRow>(project, rows, { topic: TOPICS.logs, limit: this.config.limits.logs, unit: 'logs', key: (r) => r.trace_id || r.id, schema: logSchema, what: (r) => `log record of ${r.service}` })
     logsTotal.add(rows.length, { transport })
-    await exportLogs(request as EventLogsRequest, (body) => this.events.ingest(project, body, transport))
-    return {}
+    const [notAnEvent] = await exportEvents(request as EventLogsRequest, (body) => this.events.ingest(project, body, transport))
+    return refused.length ? partialSuccess('rejectedLogRecords', refused) : warning('rejectedLogRecords', notAnEvent && `stored as a log, but not as an event: ${notAnEvent}`)
   }
 }

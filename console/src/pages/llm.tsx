@@ -1,269 +1,46 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { TimeSeries } from '@/components/chart'
-import { Bot, Search } from '@/components/icons'
-import { DataTable, Empty, ErrorBox, Loading, Panel, Segmented, ServiceName, Stat, StatStrip, seriesColor } from '@/components/kit'
+import { SearchField } from '@/components/filters'
+import { Bot } from '@/components/icons'
+import { ChartSkeleton, type Column, DataTable, Delta, Empty, ErrorBox, errorTone, Lamp, Loading, Meter, Panel, Segmented, seriesColor, Stat, StatStrip, State, type Tone } from '@/components/kit'
+import { byKind, byModel, type Call, type LlmCalls, type Model, standouts, tokensOf } from '@/components/llm-figures'
+import { useDeployMarkers } from '@/components/metric-chart'
 import { CodeBlock } from '@/components/setup'
 import { PageBar } from '@/components/shell'
 import { TimeRangePicker, useTimeRange } from '@/components/time-range'
-import { Input } from '@/components/ui/input'
 import { useApi } from '@/lib/api'
-import { ago, compact, duration, percent } from '@/lib/format'
-import { iso } from '@/lib/time'
+import { ago, clock, compact, duration, percent } from '@/lib/format'
+import { iso, stepsOf } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
-type Model = { model: string; provider: string; calls: number; errors: number; p50_ms: number; p95_ms: number; input_tokens: number; output_tokens: number; cost: number | null }
-type Call = { time: string; trace_id: string; span_id: string; service: string; name: string; model: string; provider: string; operation: string; duration_ms: number; input_tokens: number; output_tokens: number; cost: number | null; failed: boolean }
-type Bucket = { t: number; calls: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; avg_ms: number; p95_ms: number }
-type Overview = {
-  step: number
-  totals: { calls: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; avg_ms: number; cost: number | null }
-  previous: { calls: number; errors: number; input_tokens: number; output_tokens: number; avg_ms: number; cost: number | null }
-  models: Model[]
-  series: { t: number; model: string; calls: number; tokens: number }[]
-  buckets: Bucket[]
-  errors: { type: string; errors: number; model: string }[]
-  services: { service: string; calls: number; tokens: number; cost: number | null }[]
-  recent: Call[]
-}
-
-const money = (v: number | null) => (v === null ? '–' : v < 0.01 && v > 0 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`)
-const KINDS = [
-  { key: 'input_tokens', label: 'input' },
-  { key: 'output_tokens', label: 'output' },
-  { key: 'cache_read_tokens', label: 'cache read' },
-  { key: 'cache_write_tokens', label: 'cache write' },
-] as const
-
-/**
- * How a figure moved against the window before: the text, and a colour only when the direction is good or bad.
- * `better` says which way is good; leave it out for counts that are neither.
- */
-function change(now: number, before: number, better?: 'up' | 'down') {
-  if (!before) return null
-  const d = (now - before) / before
-  if (Math.abs(d) < 0.005) return { text: 'no change vs previous', tone: '' }
-  const good = better === undefined ? null : (d > 0) === (better === 'up')
-  return { text: `${d > 0 ? '+' : ''}${(d * 100).toFixed(1)}% vs previous`, tone: good === null ? '' : good ? 'text-ok' : 'text-error' }
-}
-const Delta = ({ c, fallback }: { c: ReturnType<typeof change>; fallback?: string }) => (c ? <span className={c.tone}>{c.text}</span> : <>{fallback}</>)
-/** A figure inside a sentence, set apart so the eye finds it. */
-const Figure = ({ children }: { children: React.ReactNode }) => <span className="num rounded-[3px] bg-primary/10 px-1 py-px text-[12px] text-primary">{children}</span>
-
-/** Language-model calls from GenAI spans: which models, how many tokens, how slow, what failed, what it cost. */
+/** Calls to language models, read from GenAI spans: the tokens they take and what they cost, what fails and what is slow. */
 export function LlmPage() {
   const range = useTimeRange('24h', '7d')
-  const navigate = useNavigate()
-  const { data, error, isLoading } = useApi<Overview>('/v1/llm', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
-  const [split, setSplit] = useState<'model' | 'kind'>('model')
-  const [query, setQuery] = useState('')
+  const { data, error, isLoading } = useApi<LlmCalls>('/v1/llm', { from: iso(range.from), to: iso(range.to) }, { refetchInterval: 30_000 })
   const t = data?.totals
   const p = data?.previous
-
-  // Every bucket in the range, so a quiet hour shows as a gap rather than squeezing the axis.
-  const times = useMemo(() => {
-    if (!data) return []
-    const out: number[] = []
-    for (let x = Math.floor(range.from / 1000 / data.step) * data.step; x < range.to / 1000; x += data.step) out.push(x)
-    return out
-  }, [data, range.from, range.to])
-  const at = useMemo(() => new Map(times.map((x, i) => [x, i])), [times])
-  const byBucket = useMemo(() => new Map((data?.buckets ?? []).map((b) => [b.t, b])), [data])
-
-  const tokenSeries = useMemo(() => {
-    if (!data) return []
-    if (split === 'kind') return KINDS.map((k, i) => ({ label: k.label, color: seriesColor(i), values: times.map((x) => byBucket.get(x)?.[k.key] ?? 0) })).filter((s) => s.values.some((v) => v > 0))
-    // Busiest first, as in Calls by model, so a model keeps one colour across the page.
-    const seen = new Set(data.series.map((s) => s.model))
-    const models = data.models.map((m) => m.model).filter((m) => seen.has(m))
-    return models.map((m, i) => {
-      const values: (number | null)[] = times.map(() => 0)
-      for (const s of data.series) if (s.model === m && at.has(s.t)) values[at.get(s.t)!] = s.tokens
-      return { label: m, color: seriesColor(i), values }
-    })
-  }, [data, split, times, at, byBucket])
-
-  const errorRate = t && t.calls ? t.errors / t.calls : 0
-  const prevErrorRate = p && p.calls ? p.errors / p.calls : 0
-  const pts = p?.calls ? (prevErrorRate - errorRate) * 100 : null
-  const maxCalls = Math.max(1, ...(data?.models ?? []).map((m) => m.calls))
-  const maxErrors = Math.max(1, ...(data?.errors ?? []).map((e) => e.errors))
-  const slowest = Math.max(1, ...(data?.recent ?? []).map((c) => c.duration_ms))
-  const q = query.trim().toLowerCase()
-  const calls = (data?.recent ?? []).filter((c) => !q || `${c.service} ${c.model} ${c.operation} ${c.name} ${c.provider}`.toLowerCase().includes(q))
-  const tokens = (t?.input_tokens ?? 0) + (t?.output_tokens ?? 0)
+  const failed = t?.calls ? t.errors / t.calls : 0
 
   return (
     <>
-      <PageBar title="LLM">
+      <PageBar title="LLM calls" state={!!t?.calls && <State tone={toneOf(failed)}>{t.errors ? `${compact(t.errors)} of ${calls(t.calls)} failed` : `${calls(t.calls)}, none failed`}</State>}>
         <TimeRangePicker fallback="24h" max="7d" />
       </PageBar>
-      <div className="grid gap-3 p-4">
+      <div className="page @container">
         <ErrorBox error={error} />
-        {!isLoading && t && t.calls === 0 ? (
+        {t && !t.calls ? (
           <Instrument />
-        ) : (
+        ) : (data || isLoading) && (
           <>
             <StatStrip loading={isLoading}>
-              <Stat label="Calls" value={compact(t?.calls)} hint={<Delta c={change(t?.calls ?? 0, p?.calls ?? 0)} fallback="nothing before to compare" />} />
-              <Stat
-                label="Success rate"
-                value={percent(1 - errorRate)}
-                tone={errorRate >= 0.05 ? 'error' : errorRate >= 0.01 ? 'warn' : 'ok'}
-                hint={pts === null ? `${compact(t?.errors)} failed` : <span className={Math.abs(pts) < 0.05 ? '' : pts > 0 ? 'text-ok' : 'text-error'}>{pts >= 0 ? '+' : ''}{pts.toFixed(1)} pts vs previous</span>}
-              />
-              <Stat label="Tokens" value={compact(tokens)} hint={<Delta c={change(tokens, (p?.input_tokens ?? 0) + (p?.output_tokens ?? 0))} fallback={`${compact(t?.input_tokens)} in, ${compact(t?.output_tokens)} out`} />} />
-              <Stat label="Average latency" value={duration(t?.avg_ms)} hint={<Delta c={change(t?.avg_ms ?? 0, p?.avg_ms ?? 0, 'down')} />} />
-              <Stat label="Cost" value={money(t?.cost ?? null)} hint={t?.cost === null ? 'not reported by the instrumentation' : <Delta c={change(t?.cost ?? 0, p?.cost ?? 0)} fallback="as reported" />} />
+              <Stat label="Tokens" value={tokens(t && tokensOf(t))} hint={t && p && (tokensOf(t) ? <Delta now={tokensOf(t)} before={tokensOf(p)} /> : 'the calls do not report them')} />
+              <Stat label="Cost" value={money(t?.cost)} hint={t?.cost === null ? <span title="gen_ai.usage.cost">the calls do not report it</span> : <Delta now={t?.cost ?? null} before={p?.cost ?? null} better="down" />} />
+              <Stat label="Calls" value={compact(t?.calls)} hint={t && p && <Delta now={t.calls} before={p.calls} />} />
+              <Stat label="Failed" value={percent(failed)} tone={failed >= 0.05 ? 'error' : failed >= 0.01 ? 'warn' : undefined} hint={p?.calls ? `${percent(p.errors / p.calls)} before` : calls(t?.errors)} />
+              <Stat label="Average time" value={duration(t?.avg_ms)} hint={t && p && <Delta now={t.avg_ms} before={p.avg_ms} better="down" words={['slower', 'faster']} />} />
             </StatStrip>
-
-            <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <Panel
-                title="Tokens over time"
-                actions={<Segmented label="Split by" value={split} onChange={setSplit} options={[{ value: 'model', label: 'Model' }, { value: 'kind', label: 'Kind' }]} />}
-                bodyClassName="p-3"
-              >
-                {data ? <TimeSeries times={times} series={tokenSeries} bars height={230} format={(v) => compact(v)} /> : <Loading rows={6} />}
-              </Panel>
-              <Panel title="Insights" bodyClassName="grid content-start gap-3 p-4 text-[13px] leading-relaxed">
-                {data ? <Insights data={data} /> : <Loading rows={4} />}
-              </Panel>
-            </div>
-
-            <div className="grid gap-3 lg:grid-cols-3">
-              <Panel title="Calls by model" bodyClassName="grid content-start gap-3 p-3">
-                {(data?.models ?? []).slice(0, 6).map((m, i) => (
-                  <div key={m.model} className="grid gap-1.5">
-                    <div className="flex items-baseline gap-2 text-[12px]">
-                      <span className="num min-w-0 flex-1 truncate" title={m.model}>{m.model}</span>
-                      <span className="text-[11px] text-faint">{percent(m.calls / Math.max(1, t?.calls ?? 1))}</span>
-                      <span className="num w-14 text-right font-medium">{compact(m.calls)}</span>
-                    </div>
-                    <div className="relative h-1.5 rounded-full bg-secondary">
-                      <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(m.calls / maxCalls) * 100}%`, background: seriesColor(i) }} />
-                    </div>
-                  </div>
-                ))}
-                {isLoading && <Loading rows={4} />}
-              </Panel>
-              <Panel title="Latency" bodyClassName="p-3">
-                {data ? (
-                  <TimeSeries
-                    times={times}
-                    height={170}
-                    format={(v) => duration(v)}
-                    series={[
-                      { label: 'average', color: 'var(--s2)', values: times.map((x) => byBucket.get(x)?.avg_ms ?? null) },
-                      { label: 'p95', color: 'var(--s1)', values: times.map((x) => byBucket.get(x)?.p95_ms ?? null) },
-                    ]}
-                  />
-                ) : (
-                  <Loading rows={4} />
-                )}
-              </Panel>
-              <Panel title="Failures by type" bodyClassName="grid content-start gap-3 p-3">
-                {data && data.errors.length === 0 && <p className="py-8 text-center text-[12.5px] text-muted-foreground">No failed calls in this range.</p>}
-                {(data?.errors ?? []).map((e) => (
-                  <div key={e.type} className="grid gap-1.5">
-                    <div className="flex items-baseline gap-2 text-[12px]">
-                      <span className="num min-w-0 flex-1 truncate" title={e.type}>{e.type}</span>
-                      <span className="num truncate text-[11px] text-faint">{e.model}</span>
-                      <span className="num w-10 text-right font-medium text-error">{compact(e.errors)}</span>
-                    </div>
-                    <div className="relative h-1.5 rounded-full bg-secondary">
-                      <div className="absolute inset-y-0 left-0 rounded-full bg-error" style={{ width: `${(e.errors / maxErrors) * 100}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </Panel>
-            </div>
-
-            <Panel title="Models" bodyClassName="p-1">
-              {isLoading ? (
-                <Loading rows={4} />
-              ) : (
-                <DataTable
-                  rows={data?.models ?? []}
-                  rowKey={(m) => m.model}
-                  initialSort={{ key: 'calls', desc: true }}
-                  columns={[
-                    { key: 'model', header: 'Model', cell: (m) => <span className="num">{m.model}</span>, sort: (m) => m.model },
-                    { key: 'provider', header: 'Provider', cell: (m) => <span className="text-muted-foreground">{m.provider || '–'}</span>, sort: (m) => m.provider },
-                    { key: 'calls', header: 'Calls', align: 'right', cell: (m) => compact(m.calls), sort: (m) => m.calls },
-                    { key: 'errors', header: 'Errors', align: 'right', cell: (m) => <span className={m.errors / m.calls >= 0.05 ? 'text-error' : m.errors ? 'text-warn' : ''}>{percent(m.errors / m.calls)}</span>, sort: (m) => m.errors / m.calls },
-                    { key: 'p50', header: 'p50', align: 'right', cell: (m) => duration(m.p50_ms), sort: (m) => m.p50_ms },
-                    { key: 'p95', header: 'p95', align: 'right', cell: (m) => duration(m.p95_ms), sort: (m) => m.p95_ms },
-                    { key: 'in', header: 'Input tokens', align: 'right', cell: (m) => compact(m.input_tokens), sort: (m) => m.input_tokens },
-                    { key: 'out', header: 'Output tokens', align: 'right', cell: (m) => compact(m.output_tokens), sort: (m) => m.output_tokens },
-                    { key: 'cost', header: 'Cost', align: 'right', cell: (m) => money(m.cost), sort: (m) => m.cost ?? -1 },
-                  ]}
-                />
-              )}
-            </Panel>
-
-            <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)]">
-              <Panel title="By service" bodyClassName="p-1">
-                <DataTable
-                  rows={data?.services ?? []}
-                  rowKey={(s) => s.service}
-                  initialSort={{ key: 'tokens', desc: true }}
-                  columns={[
-                    { key: 'service', header: 'Service', cell: (s) => <ServiceName name={s.service} />, sort: (s) => s.service },
-                    { key: 'calls', header: 'Calls', align: 'right', cell: (s) => compact(s.calls), sort: (s) => s.calls },
-                    { key: 'tokens', header: 'Tokens', align: 'right', cell: (s) => compact(s.tokens), sort: (s) => s.tokens },
-                    { key: 'cost', header: 'Cost', align: 'right', cell: (s) => money(s.cost), sort: (s) => s.cost ?? -1 },
-                  ]}
-                />
-              </Panel>
-              <Panel
-                title={<>Latest calls <span className="num ml-1 text-faint">{calls.length}</span></>}
-                actions={
-                  <label className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />
-                    <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Model, service or operation" aria-label="Find calls" className="h-7 w-56 pl-7 text-[12px]" />
-                  </label>
-                }
-                bodyClassName="max-h-[560px] overflow-auto p-1"
-              >
-                <DataTable
-                  rows={calls}
-                  rowKey={(c) => c.span_id}
-                  onRowClick={(c) => navigate({ to: '/traces/$traceId', params: { traceId: c.trace_id }, search: { span: c.span_id } })}
-                  empty={<p className="py-8 text-center text-[12.5px] text-muted-foreground">No calls match.</p>}
-                  columns={[
-                    {
-                      key: 'status',
-                      header: 'Status',
-                      cell: (c) => (
-                        <span className="flex items-center gap-2 whitespace-nowrap">
-                          <span className={cn('size-1.5 rounded-full', c.failed ? 'bg-error' : 'bg-ok')} />
-                          {c.failed ? 'Failed' : 'OK'}
-                        </span>
-                      ),
-                      sort: (c) => Number(c.failed),
-                    },
-                    { key: 'model', header: 'Model', cell: (c) => <span className="num block max-w-[22ch] truncate" title={c.model}>{c.model}</span>, sort: (c) => c.model },
-                    { key: 'service', header: 'Service', cell: (c) => <span className="block max-w-[18ch] truncate text-muted-foreground">{c.service}</span>, sort: (c) => c.service },
-                    {
-                      key: 'latency',
-                      header: 'Latency',
-                      cell: (c) => (
-                        <span className="flex items-center gap-2">
-                          <span className="relative h-1 w-16 rounded-full bg-secondary">
-                            <span className={cn('absolute inset-y-0 left-0 rounded-full', c.failed ? 'bg-error' : 'bg-primary')} style={{ width: `${Math.max(4, (c.duration_ms / slowest) * 100)}%` }} />
-                          </span>
-                          <span className="num w-14 text-right">{duration(c.duration_ms)}</span>
-                        </span>
-                      ),
-                      sort: (c) => c.duration_ms,
-                    },
-                    { key: 'tokens', header: 'Tokens', align: 'right', cell: (c) => <span className="num" title={`${c.input_tokens} in, ${c.output_tokens} out`}>{compact(c.input_tokens + c.output_tokens)}</span>, sort: (c) => c.input_tokens + c.output_tokens },
-                    { key: 'cost', header: 'Cost', align: 'right', cell: (c) => money(c.cost), sort: (c) => c.cost ?? -1 },
-                    { key: 'time', header: 'Started', align: 'right', cell: (c) => <span className="whitespace-nowrap text-muted-foreground" title={c.time}>{ago(c.time)}</span>, sort: (c) => c.time },
-                  ]}
-                />
-              </Panel>
-            </div>
+            {data ? <Parts d={data} range={range} /> : <><ChartSkeleton height={240} /><Loading /></>}
           </>
         )}
       </div>
@@ -271,49 +48,223 @@ export function LlmPage() {
   )
 }
 
-/** What changed and what stands out, in a few sentences built from the figures above. */
-function Insights({ data }: { data: Overview }) {
-  const { totals: t, previous: p, models, errors } = data
-  const lines: React.ReactNode[] = []
-  const tokens = t.input_tokens + t.output_tokens
-  const before = p.input_tokens + p.output_tokens
-  if (before) {
-    const d = (tokens - before) / before
-    lines.push(<>Token use {d >= 0 ? 'rose' : 'fell'} by <Figure>{Math.abs(d * 100).toFixed(1)}%</Figure> against the previous period.</>)
-  }
-  if (models[0] && t.calls) lines.push(<><span className="num">{models[0].model}</span> made <Figure>{percent(models[0].calls / t.calls)}</Figure> of calls.</>)
-  if (p.avg_ms && t.avg_ms) {
-    const d = (t.avg_ms - p.avg_ms) / p.avg_ms
-    if (Math.abs(d) >= 0.01) lines.push(<>Average latency {d < 0 ? 'improved' : 'worsened'} by <Figure>{Math.abs(d * 100).toFixed(1)}%</Figure>, to {duration(t.avg_ms)}.</>)
-  }
-  const slow = [...models].sort((a, b) => b.p95_ms - a.p95_ms)[0]
-  if (slow && models.length > 1) lines.push(<>The slowest model is <span className="num">{slow.model}</span>, at <Figure>{duration(slow.p95_ms)}</Figure> p95.</>)
-  if (errors[0] && t.errors) lines.push(<><span className="num">{errors[0].type}</span> caused <Figure>{percent(errors[0].errors / t.errors)}</Figure> of failures, most often on <span className="num">{errors[0].model}</span>.</>)
-  if (t.cache_read_tokens && t.input_tokens) lines.push(<>Prompt caching served <Figure>{percent(t.cache_read_tokens / t.input_tokens)}</Figure> of input tokens.</>)
-  if (t.calls && t.input_tokens) lines.push(<>Each call averaged <Figure>{compact(Math.round(t.input_tokens / t.calls))}</Figure> tokens in and <Figure>{compact(Math.round(t.output_tokens / t.calls))}</Figure> out.</>)
-  if (!lines.length) return <p className="text-muted-foreground">More calls will tell more. Insights compare this range with the one before it.</p>
+const toneOf = (failed: number): Tone => (failed >= 0.05 ? 'red' : failed >= 0.01 ? 'amber' : 'green')
+const calls = (n?: number) => `${compact(n)} ${n === 1 ? 'call' : 'calls'}`
+/** No call takes none: a zero is one that does not say. */
+const tokens = (n?: number) => compact(n || null)
+const dollars = (digits: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits })
+const [cents, finer] = [dollars(2), dollars(4)]
+const money = (v: number | null | undefined) => (v == null ? '–' : (v > 0 && v < 0.01 ? finer : cents).format(v))
+
+/** A share of the whole: the bar, for which a phone has no room, then the number. */
+const Share = ({ of: whole, part, red = false }: { of: number; part: number; red?: boolean }) => (
+  <span className="flex items-center justify-end gap-3">
+    <Meter value={whole && part / whole} tone={red ? 'red' : undefined} className="w-20 max-sm:hidden @4xl:w-28" />
+    <span className="num w-12 text-right">{percent(whole ? part / whole : null)}</span>
+  </span>
+)
+
+function Parts({ d, range }: { d: LlmCalls; range: { from: number; to: number } }) {
+  const navigate = useNavigate()
+  const [by, setBy] = useState<'model' | 'kind'>('model')
+  // Every bucket in the range, so that a quiet hour is an empty one and not a shorter day.
+  const times = useMemo(() => stepsOf(range, d.step), [d.step, range.from, range.to])
+  const rows = useMemo(() => (by === 'model' ? byModel(d.series, times) : byKind(d.buckets, times)), [d, by, times])
+  const at = useMemo(() => new Map(d.buckets.map((b) => [b.t, b])), [d.buckets])
+  // A new version is often why a call takes more than it did.
+  const deploys = useDeployMarkers(range, d.services.map((s) => s.service))
+  const said = standouts(d)
+  const latest = (e: LlmCalls['errors'][number]) => ({ to: '/traces/$traceId', params: { traceId: e.trace_id! } }) as const
+  // Only the commonest kinds of error are listed.
+  const unlisted = d.totals.errors - d.errors.reduce((n, e) => n + e.errors, 0)
+
   return (
     <>
-      {lines.slice(0, 5).map((l, i) => (
-        // Rebuilt from the figures on every load, never reordered in place: the index is a stable key.
-        <p key={i} className="text-muted-foreground [&_.num]:text-foreground">{l}</p>
-      ))}
+      <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-9', said.length > 0 && '@4xl:grid-cols-[minmax(0,1fr)_19rem]')}>
+        <Panel title="Tokens over time" actions={rows.length > 0 && <Segmented label="Tokens by" value={by} onChange={setBy} options={[{ value: 'model', label: 'By model' }, { value: 'kind', label: 'By kind' }]} />}>
+          {rows.length ? (
+            <TimeSeries bars sums times={times} range={range} height={230} markers={deploys} format={(v) => compact(v)} series={rows.map((r, i) => ({ label: r.name, color: i ? seriesColor(i - 1) : 'var(--bar)', values: r.values }))} />
+          ) : (
+            <Empty slim title="No tokens are reported">The calls carry no <code>gen_ai.usage.input_tokens</code> or <code>gen_ai.usage.output_tokens</code>.</Empty>
+          )}
+        </Panel>
+        {said.length > 0 && (
+          <Panel title="What stands out" bodyClassName="grid gap-3.5">
+            {said.map(([figure, words]) => (
+              <p key={words} className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 text-pretty text-muted-foreground">
+                <span className="num font-semibold text-foreground">{figure}</span>
+                <span className="[overflow-wrap:anywhere]">{words}</span>
+              </p>
+            ))}
+          </Panel>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-11 @4xl:grid-cols-2">
+        <Panel title="What fails">
+          <DataTable
+            rows={d.errors}
+            rowKey={(e) => e.type}
+            onRowClick={d.errors.every((e) => e.trace_id) ? (e) => navigate(latest(e)) : undefined}
+            empty={<Empty slim title="Nothing failed">Errors stand here by their kind, each with the model it hits most often.</Empty>}
+            columns={[
+              {
+                key: 'type',
+                header: 'Error',
+                cell: (e) => (
+                  <span className="grid max-w-[24rem] min-w-44 grid-cols-[minmax(0,1fr)] py-1 leading-tight">
+                    <span className="truncate font-semibold" title={e.type}>{e.trace_id ? <Link {...latest(e)} tabIndex={-1} onClick={(x) => x.stopPropagation()}>{e.type}</Link> : e.type}</span>
+                    <span className="truncate text-xs font-normal text-muted-foreground">most often on {e.model}</span>
+                  </span>
+                ),
+              },
+              { key: 'share', header: 'Of the failures', cell: (e) => <Share part={e.errors} of={d.totals.errors} red />, align: 'right' },
+              { key: 'errors', header: 'Times', cell: (e) => <span className="font-semibold text-error">{compact(e.errors)}</span>, align: 'right' },
+            ]}
+          />
+          {unlisted > 0 && <p className="pt-2 text-sm text-muted-foreground">{calls(unlisted)} failed in other ways.</p>}
+        </Panel>
+        <Panel title="How long they take">
+          <TimeSeries
+            times={times}
+            range={range}
+            height={190}
+            markers={deploys}
+            format={(v) => duration(v)}
+            series={[
+              { label: 'average', color: 'var(--spark)', values: times.map((x) => at.get(x)?.avg_ms ?? null) },
+              { label: 'p95', color: 'var(--s1)', values: times.map((x) => at.get(x)?.p95_ms ?? null) },
+            ]}
+          />
+        </Panel>
+      </div>
+
+      <Panel title="Models">
+        <DataTable rows={d.models} rowKey={(m) => m.model} initialSort={{ key: 'calls', desc: true }} columns={modelColumns(d)} />
+      </Panel>
+      <Services d={d} />
+      <Latest d={d} />
     </>
   )
 }
 
-/** No model calls yet: how to make them show, in the language most LLM apps are written in. */
+/** A column that is only there where somebody reports what the calls cost. */
+const costColumn = <T extends { cost: number | null }>(d: LlmCalls, print = money): Column<T>[] => (d.totals.cost === null ? [] : [{ key: 'cost', header: 'Cost', align: 'right', cell: (r) => print(r.cost), sort: (r) => r.cost ?? -1 }])
+
+const modelColumns = (d: LlmCalls): Column<Model>[] => [
+  {
+    key: 'model',
+    header: 'Model',
+    cell: (m) => (
+      <span className="grid max-w-[22rem] min-w-40 grid-cols-[9px_minmax(0,1fr)] items-center gap-x-3 py-1 leading-tight">
+        <Lamp tone={toneOf(m.errors / m.calls)} />
+        <span className="truncate font-semibold" title={m.model}>{m.model}</span>
+        {m.provider && <span className="col-start-2 truncate text-xs font-normal text-muted-foreground">{m.provider}</span>}
+      </span>
+    ),
+    // Those of one provider stand together.
+    sort: (m) => `${m.provider} ${m.model}`,
+  },
+  { key: 'calls', header: 'Calls', align: 'right', cell: (m) => compact(m.calls), sort: (m) => m.calls },
+  { key: 'share', header: 'Of all calls', align: 'right', cell: (m) => <Share part={m.calls} of={d.totals.calls} /> },
+  { key: 'failed', header: 'Failed', align: 'right', cell: (m) => <span className={errorTone(m.errors / m.calls)}>{percent(m.errors / m.calls)}</span>, sort: (m) => m.errors / m.calls },
+  { key: 'p50', header: 'p50', align: 'right', cell: (m) => duration(m.p50_ms), sort: (m) => m.p50_ms },
+  { key: 'p95', header: 'p95', align: 'right', cell: (m) => duration(m.p95_ms), sort: (m) => m.p95_ms },
+  { key: 'sent', header: 'Tokens sent', align: 'right', cell: (m) => tokens(m.input_tokens), sort: (m) => m.input_tokens },
+  { key: 'received', header: 'Tokens received', align: 'right', cell: (m) => tokens(m.output_tokens), sort: (m) => m.output_tokens },
+  ...costColumn<Model>(d),
+]
+
+function Services({ d }: { d: LlmCalls }) {
+  const keep = useSearch({ from: '/llm' })
+  const navigate = useNavigate()
+  const to = (service: string) => ({ to: '/services/$service', params: { service }, search: keep }) as const
+  return (
+    <Panel title="Services">
+      <DataTable
+        rows={d.services}
+        rowKey={(s) => s.service}
+        onRowClick={(s) => navigate(to(s.service))}
+        initialSort={{ key: 'tokens', desc: true }}
+        columns={[
+          { key: 'service', header: 'Service', cell: (s) => <Link {...to(s.service)} tabIndex={-1} onClick={(e) => e.stopPropagation()} className="font-semibold">{s.service}</Link>, sort: (s) => s.service },
+          { key: 'calls', header: 'Calls', align: 'right', cell: (s) => compact(s.calls), sort: (s) => s.calls },
+          { key: 'tokens', header: 'Tokens', align: 'right', cell: (s) => tokens(s.tokens), sort: (s) => s.tokens },
+          { key: 'share', header: 'Of all tokens', align: 'right', cell: (s) => <Share part={s.tokens} of={tokensOf(d.totals)} /> },
+          ...costColumn<LlmCalls['services'][number]>(d),
+        ]}
+      />
+    </Panel>
+  )
+}
+
+/** The calls themselves, the newest first; each opens in its trace. */
+function Latest({ d }: { d: LlmCalls }) {
+  const navigate = useNavigate()
+  const [find, setFind] = useState('')
+  const needle = find.trim().toLowerCase()
+  const found = d.recent.filter((c) => `${c.service} ${c.model} ${c.operation} ${c.name} ${c.provider} ${c.failed ? 'failed' : ''}`.toLowerCase().includes(needle))
+  const slowest = Math.max(1, ...d.recent.map((c) => c.duration_ms))
+  const to = (c: Call) => ({ to: '/traces/$traceId', params: { traceId: c.trace_id }, search: { span: c.span_id } }) as const
+  return (
+    <Panel
+      title={needle ? `${found.length} of the latest ${calls(d.recent.length)}` : d.recent.length < d.totals.calls ? `The latest ${calls(d.recent.length)}` : 'All calls'}
+      actions={<SearchField value={find} onChange={setFind} placeholder="Model, service or operation" label="Find calls" className="w-64" />}
+    >
+      <DataTable
+        rows={found}
+        rowKey={(c) => c.span_id}
+        onRowClick={(c) => navigate(to(c))}
+        empty={<Empty slim title="No call matches">Try a part of its model, its service or what it does.</Empty>}
+        columns={[
+          {
+            key: 'model',
+            header: 'Call',
+            cell: (c) => (
+              <span className="flex max-w-[20rem] items-center gap-2.5" title={c.name}>
+                <Lamp tone={c.failed ? 'red' : 'grey'} says={c.failed ? 'failed' : undefined} />
+                <Link {...to(c)} tabIndex={-1} onClick={(e) => e.stopPropagation()} className="truncate font-semibold">{c.model}</Link>
+                {c.operation && <span className="text-sm font-normal text-muted-foreground">{c.operation}</span>}
+              </span>
+            ),
+            sort: (c) => c.model,
+          },
+          { key: 'service', header: 'Service', cell: (c) => <span className="block max-w-[18ch] truncate">{c.service}</span>, sort: (c) => c.service },
+          {
+            key: 'duration',
+            header: 'Time taken',
+            align: 'right',
+            cell: (c) => (
+              <span className="flex items-center justify-end gap-3">
+                <span className="block h-2 w-28 max-sm:hidden @4xl:w-32"><span className={cn('block h-full min-w-[3px] rounded-[3px]', c.failed ? 'bg-red' : 'bg-bar')} style={{ width: `${(c.duration_ms / slowest) * 100}%` }} /></span>
+                <span className="w-16 text-foreground">{duration(c.duration_ms)}</span>
+              </span>
+            ),
+            sort: (c) => c.duration_ms,
+          },
+          { key: 'sent', header: 'Tokens sent', align: 'right', cell: (c) => tokens(c.input_tokens), sort: (c) => c.input_tokens },
+          // What failed comes first when one sorts by the answer.
+          { key: 'received', header: 'Tokens received', align: 'right', cell: (c) => (c.failed ? <span className="font-medium text-error">failed{c.output_tokens > 0 && ` after ${compact(c.output_tokens)}`}</span> : tokens(c.output_tokens)), sort: (c) => (c.failed ? Number.POSITIVE_INFINITY : c.output_tokens) },
+          // To the hundredth of a cent, all of them: one call costs next to nothing.
+          ...costColumn<Call>(d, (v) => (v == null ? '–' : finer.format(v))),
+          { key: 'time', header: 'When', align: 'right', cell: (c) => <span title={clock(c.time)}>{ago(c.time)}</span>, sort: (c) => c.time },
+        ]}
+      />
+    </Panel>
+  )
+}
+
+/** No calls yet: how to make them show, in the language most such services are written in. */
 function Instrument() {
   return (
-    <Panel bodyClassName="grid gap-4 p-6">
-      <Empty icon={<Bot className="size-5" />} title="No language-model calls in this range">
-        Opklar reads the OpenTelemetry GenAI conventions from spans: the model, the tokens in and out, how long it took and whether it failed. Any instrumentation that follows them shows up here, with the trace each call belongs to.
-      </Empty>
-      <div className="mx-auto grid w-full max-w-2xl gap-3">
-        <p className="text-[12.5px] text-muted-foreground">Python, with OpenAI: the official instrumentation, then the same exporter variables as any service (Settings, Connect data).</p>
-        <CodeBlock code={'pip install opentelemetry-instrumentation-openai-v2\nopentelemetry-instrument python app.py'} />
-        <p className="text-[12.5px] text-muted-foreground">OpenLIT and OpenLLMetry instrument Anthropic, OpenAI, Bedrock, LangChain, LlamaIndex and vector databases the same way, and report cost (gen_ai.usage.cost), which Opklar shows as reported.</p>
-      </div>
-    </Panel>
+    <div className="mx-auto grid w-full max-w-[46rem] gap-5">
+      <Empty icon={<Bot />} title="No calls to a language model in this time range">Widen it, or let your services report them: which model, how many tokens, how long it took and whether it failed.</Empty>
+      <p>
+        Any instrumentation that follows OpenTelemetry&apos;s GenAI conventions will do. For OpenAI in Python this is the official one, beside what every service sets under{' '}
+        <Link to="/settings" search={{ section: 'connect' }} className="underline decoration-faint underline-offset-3 hover:decoration-current">Connect data</Link>:
+      </p>
+      <CodeBlock code={'pip install opentelemetry-instrumentation-openai-v2\nopentelemetry-instrument python app.py'} />
+      <p className="text-muted-foreground">OpenLIT and OpenLLMetry do the same for Anthropic, OpenAI, Bedrock, LangChain, LlamaIndex and vector databases. They also report the cost (<code>gen_ai.usage.cost</code>), and Opklar shows it as they report it.</p>
+    </div>
   )
 }

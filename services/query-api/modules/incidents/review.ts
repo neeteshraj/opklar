@@ -16,11 +16,13 @@ export type Facts = {
   suspects: { at: string; text: string; before_ms: number }[]
 }
 
+/** "49 seconds", "13 minutes", "2 hours 5 minutes". */
 const span = (ms: number) => {
+  const of = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
   const s = Math.round(ms / 1000)
-  if (s < 90) return `${s}s`
+  if (s < 90) return of(s, 'second')
   const m = Math.round(s / 60)
-  return m < 90 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`
+  return m < 90 ? of(m, 'minute') : `${of(Math.floor(m / 60), 'hour')}${m % 60 ? ` ${of(m % 60, 'minute')}` : ''}`
 }
 
 export function facts(ep: Pick<Episode, 'started' | 'ended'>, timeline: TimelineItem[]): Facts {
@@ -38,11 +40,12 @@ export function facts(ep: Pick<Episode, 'started' | 'ended'>, timeline: Timeline
 }
 
 /** A first draft from the facts and the notes: people correct it and write the rest. */
-export function draft(name: string, severity: string, f: Facts, timeline: TimelineItem[]): Review {
+export function draft(name: string, severity: string, kind: 'alert' | 'uptime', f: Facts, timeline: TimelineItem[]): Review {
+  const [began, over, still] = kind === 'uptime' ? ['went down', 'was back', 'down'] : ['fired', 'resolved', 'firing']
   const lines = [
-    `${name} (${severity}) fired at ${f.started.slice(0, 16).replace('T', ' ')} UTC${f.to_resolve !== null ? ` and resolved ${span(f.to_resolve)} later` : ' and is still firing'}.`,
-    f.to_ack !== null ? `It was acknowledged ${span(f.to_ack)} after it fired.` : 'Nobody acknowledged it.',
-    ...f.suspects.map((s) => `${s.text}, ${span(s.before_ms)} before it fired.`),
+    `${name} (${severity}) ${began} at ${f.started.slice(0, 16).replace('T', ' ')} UTC and ${f.to_resolve !== null ? `${over} ${span(f.to_resolve)} later` : `is still ${still}`}.`,
+    f.to_ack !== null ? `It was acknowledged after ${span(f.to_ack)}.` : 'Nobody acknowledged it.',
+    ...f.suspects.map((s) => `${s.text}, ${span(s.before_ms)} before.`),
   ]
   const notes = timeline.filter((t) => t.kind === 'note').map((t) => `- ${t.actor ? `${t.actor}: ` : ''}${t.text}`)
   return {
@@ -54,6 +57,9 @@ export function draft(name: string, severity: string, f: Facts, timeline: Timeli
   }
 }
 
+/** What a line of the timeline begins with, where its text does not say what it is. */
+const SAYS: Partial<Record<TimelineItem['kind'], string>> = { fired: 'Fired: ', grew: 'Grew: ', resolved: 'Resolved: ', nodata: 'No data: ' }
+
 /** The review as Markdown, to paste where the team writes these up. */
 export function markdown(name: string, severity: string, f: Facts, r: Review, timeline: TimelineItem[]) {
   const t = (iso: string) => iso.slice(0, 19).replace('T', ' ')
@@ -63,7 +69,7 @@ export function markdown(name: string, severity: string, f: Facts, r: Review, ti
     '',
     `- Severity: ${severity}`,
     `- Began: ${t(f.started)} UTC`,
-    `- ${f.to_resolve !== null ? `Lasted: ${span(f.to_resolve)}` : 'Still firing'}`,
+    `- ${f.to_resolve !== null ? `Lasted: ${span(f.to_resolve)}` : 'Not over yet'}`,
     `- Time to acknowledge: ${f.to_ack !== null ? span(f.to_ack) : 'not acknowledged'}`,
     '',
     ...section('Summary', r.summary),
@@ -73,7 +79,7 @@ export function markdown(name: string, severity: string, f: Facts, r: Review, ti
     ...(r.actions.length ? ['## Action items', '', ...r.actions.map((a) => `- [${a.done ? 'x' : ' '}] ${a.text}${a.owner ? ` (${a.owner})` : ''}`), ''] : []),
     '## Timeline (UTC)',
     '',
-    ...timeline.map((e) => `- ${t(e.at)} ${e.kind}: ${e.actor ? `${e.actor} ` : ''}${e.text.replace(/\n/g, ' ')}`),
+    ...timeline.map((e) => `- ${t(e.at)} ${SAYS[e.kind] ?? ''}${e.actor ? `${e.actor}${e.kind === 'note' ? ':' : ''} ` : ''}${e.text.replace(/\n/g, ' ')}`),
     '',
   ].join('\n')
 }

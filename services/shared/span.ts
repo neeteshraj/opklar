@@ -3,9 +3,9 @@ import { z } from 'zod'
 /** One span as stored. Produced by the ingestion API from OTLP, checked again by the worker. */
 export const spanSchema = z.object({
   project_id: z.string().min(1).max(128),
-  trace_id: z.string().regex(/^[0-9a-f]{32}$/),
-  span_id: z.string().regex(/^[0-9a-f]{16}$/),
-  parent_span_id: z.string().regex(/^([0-9a-f]{16})?$/),
+  trace_id: z.string().regex(/^[0-9a-f]{32}$/, 'must be 16 bytes'),
+  span_id: z.string().regex(/^[0-9a-f]{16}$/, 'must be 8 bytes'),
+  parent_span_id: z.string().regex(/^([0-9a-f]{16})?$/, 'must be 8 bytes'),
   // Nanosecond precision, "2026-12-20 10:00:00.123456789", UTC.
   timestamp: z.string().regex(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9}$/),
   duration_ns: z.number().int().nonnegative(),

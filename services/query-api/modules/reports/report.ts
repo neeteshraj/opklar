@@ -1,5 +1,6 @@
 // The weekly reliability report: what went wrong in a project over a week, how fast people responded, and what is
 // still to do, as an email (text and HTML). Pure, so tested apart from the queries and the mailer.
+import { esc, letter, QUIET } from '../../lib/letter.ts'
 
 export type ReportIncident = { name: string; severity: string; started: string; ended: string | null; to_ack: number | null }
 export type ReportAction = { text: string; owner: string; incident: string }
@@ -28,7 +29,6 @@ export const span = (ms: number | null) => {
   const m = Math.round(s / 60)
   return m < 90 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
 export function stats(r: ReportInput) {
@@ -81,24 +81,31 @@ export function render(r: ReportInput) {
     // Links only from the configured public address: without one, the email has none.
     ...(r.console ? ['', `Incidents: ${link('/incidents')}`, `Action items: ${link('/incidents?view=actions')}`] : []),
   ]
-  const row = (k: string, v: string) => `<tr><td style="padding:6px 16px 6px 0;color:#6b6e78;vertical-align:top">${esc(k)}</td><td style="padding:6px 0">${v}</td></tr>`
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f6f3;font:14px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1b1c20">
-<div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #e4e4df;border-radius:8px;padding:24px">
-<p style="margin:0 0 4px;color:#6b6e78;font-size:12px">Weekly reliability report, ${esc(day(r.from))} to ${esc(day(r.to))}</p>
-<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${esc(r.project)}</h1>
-<table style="border-collapse:collapse;width:100%">
-${row('Incidents', s.incidents ? `<b>${s.incidents}</b> (${esc(sev)})${s.firing ? `, <b style="color:#d0304b">${s.firing} still firing</b>` : ''}` : 'None')}
-${s.incidents ? row('Time to acknowledge', `median ${esc(span(s.median_ack))}${s.unacknowledged ? `; <b style="color:#d0304b">${s.unacknowledged} never acknowledged</b>` : ''}`) : ''}
-${s.incidents ? row('Time to resolve', esc(resolveText(s))) : ''}
+  const row = (k: string, v: string) => `<tr><td style="padding:6px 24px 6px 0;vertical-align:top;${QUIET}">${k}</td><td style="padding:6px 0">${v}</td></tr>`
+  const bad = (text: string) => `<b style="color:#c5281c">${text}</b>`
+  const html = letter({
+    title: subject,
+    light: s.firing ? 'red' : s.incidents ? undefined : 'green',
+    body: [
+      `<span style="${QUIET}">${esc(day(r.from))} to ${esc(day(r.to))}</span>`,
+      `<table style="border-collapse:collapse">
+${row('Incidents', s.incidents ? `<b>${s.incidents}</b> (${esc(sev)})${s.firing ? `, ${bad(`${s.firing} still firing`)}` : ''}` : 'None')}
+${s.incidents ? row('Time to acknowledge', `median ${span(s.median_ack)}${s.unacknowledged ? `; ${bad(`${s.unacknowledged} never acknowledged`)}` : ''}`) : ''}
+${s.incidents ? row('Time to resolve', resolveText(s)) : ''}
 ${s.incidents ? row('Most often', s.noisiest.map(([n, c]) => `${esc(n)} (${c})`).join('<br>')) : ''}
 ${row('Deploys that made things worse', r.worse_deploys.length ? r.worse_deploys.map((d) => `${esc(d.service)} ${esc(d.version)}`).join('<br>') : 'None')}
-</table>
-<h2 style="margin:20px 0 8px;font-size:15px;font-weight:600">Open action items${r.open_actions.length ? ` (${r.open_actions.length})` : ''}</h2>
-${r.open_actions.length ? `<ul style="margin:0;padding-left:18px">${r.open_actions.slice(0, 15).map((a) => `<li style="margin:4px 0">${esc(a.text)}${a.owner ? ` <span style="color:#6b6e78">(${esc(a.owner)})</span>` : ''}<br><span style="color:#6b6e78;font-size:12px">from ${esc(a.incident)}</span></li>`).join('')}${r.open_actions.length > 15 ? `<li>and ${r.open_actions.length - 15} more</li>` : ''}</ul>` : '<p style="margin:0;color:#6b6e78">None: nothing left to do.</p>'}
-${r.console ? `<p style="margin:20px 0 0"><a href="${esc(link('/incidents'))}" style="color:#5b4bd5">Incidents</a> &nbsp;·&nbsp; <a href="${esc(link('/incidents?view=actions'))}" style="color:#5b4bd5">Action items</a></p>` : ''}
-</div>
-<p style="max-width:620px;margin:12px auto 0;color:#6b6e78;font-size:12px">Sent by Opklar. Change who gets it under Settings, Weekly report.</p>
-</body></html>`
+</table>`,
+      ...(r.open_actions.length
+        ? [
+            `<h2 style="margin:28px 0 8px;font-size:18px;line-height:1.35;font-weight:600">Still to do</h2>
+${r.open_actions.slice(0, 15).map((a) => `<p style="margin:0 0 10px">${esc(a.text)}${a.owner ? `, ${esc(a.owner)}` : ''}<br><span style="font-size:14px;${QUIET}">From ${esc(a.incident)}</span></p>`).join('')}
+${r.open_actions.length > 15 ? `<p style="margin:0;${QUIET}">And ${r.open_actions.length - 15} more.</p>` : ''}${r.console ? `<p style="margin:0"><a href="${esc(link('/incidents?view=actions'))}" style="color:#0c0e12">All action items</a></p>` : ''}`,
+          ]
+        : []),
+    ],
+    button: r.console ? { label: 'See the incidents', to: link('/incidents') } : undefined,
+    foot: 'Sent by Opklar every week. Who gets it is set under Settings, Weekly report.',
+  })
   return { subject, text: lines.join('\n'), html }
 }
 

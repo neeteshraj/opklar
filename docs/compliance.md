@@ -190,7 +190,9 @@ What is recorded:
 - Every change through the API, including changes that were refused or failed.
 - Every sign-in, failed sign-in, sign-up and sign-out.
 - With **Record reads of data too** on, every read of data as well. Requests that are part of using the
-  console, such as loading the signed-in account, are not counted as reads.
+  console, such as loading the signed-in account, are not counted as reads. Trying something without saving
+  it is a read: the preview of an alert rule or a log pipeline, a rule's replay over past days, a stack trace
+  mapped to source, and a dry run of a setup import. If it was refused, it is always recorded.
 
 Each entry holds:
 

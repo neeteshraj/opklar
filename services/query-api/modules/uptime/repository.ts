@@ -2,7 +2,7 @@
 // lock in Redis.
 import { randomBytes } from 'node:crypto'
 import type { Redis } from 'ioredis'
-import { chTime, type Db } from '../../lib/clickhouse.ts'
+import { chTime, type Db, stepOf } from '../../lib/clickhouse.ts'
 import { BaseRepository, DB, REDIS } from '../../lib/core.ts'
 import type { ProbeResult } from '../../lib/probe.ts'
 import { Repository } from '../../../shared/di.ts'
@@ -168,19 +168,19 @@ export class UptimeRepository extends BaseRepository {
    * Results as a series, per bucket: a statistic of how long they took (passing probes only), the share that
    * failed, or a browser check's vitals. Probes from each place, outside planned maintenance.
    */
-  series(project: string, ids: string[] | null, q: UptimeQuery, w: { from: number; to: number }, step: number) {
+  series(project: string, ids: string[] | null, q: UptimeQuery, w: { from: number; to: number }, step: number, origin: number) {
     const column = q.measure === 'duration_ms' ? 'duration_ms' : q.measure
     const keep = q.measure === 'duration_ms' ? 'ok AND duration_ms > 0' : `${column} IS NOT NULL`
     const stat = { avg: `avgIf(${column}, ${keep})`, p50: `quantileIf(0.5)(${column}, ${keep})`, p95: `quantileIf(0.95)(${column}, ${keep})`, max: `maxIf(${column}, ${keep})` }[q.stat]
     const value = q.measure === 'failed_share' ? 'countIf(NOT ok) / count()' : stat
     const label = q.group_by === 'check' ? 'check_id' : q.group_by === 'location' ? 'location' : `''`
     return this.rows<{ bucket: number; label: string; v: number | null; n: number }>(
-      `SELECT toUnixTimestamp(toStartOfInterval(at, toIntervalSecond({step:UInt32}))) AS bucket, ${label} AS label, ${value} AS v, count() AS n
+      `SELECT ${stepOf('toUnixTimestamp64Milli(at)')} AS bucket, ${label} AS label, ${value} AS v, count() AS n
        FROM uptime_results
        WHERE project_id = {project:String} AND at >= fromUnixTimestamp64Milli({from:Int64}) AND at < fromUnixTimestamp64Milli({to:Int64})
          AND ${PROBES} AND NOT maintenance ${ids ? 'AND check_id IN {ids:Array(String)}' : ''}
        GROUP BY bucket, label ORDER BY bucket`,
-      { project, from: w.from, to: w.to, step, ids: ids ?? [] },
+      { project, from: w.from, to: w.to, step, origin, ids: ids ?? [] },
     )
   }
 

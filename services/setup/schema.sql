@@ -139,6 +139,40 @@ SELECT project_id, service, kind, toStartOfMinute(timestamp) AS minute,
 FROM oriel.spans
 GROUP BY project_id, service, kind, minute;
 
+-- When each version of a service was first and last seen in each environment, apart for entry spans, which are what a
+-- deploy is found from: a range of an hour cannot tell since when a version has been running.
+CREATE TABLE IF NOT EXISTS oriel.service_versions
+(
+    project_id  LowCardinality(String),
+    service     LowCardinality(String),
+    environment LowCardinality(String),
+    version     String,
+    entry       Bool,
+    first_seen  SimpleAggregateFunction(min, DateTime64(9, 'UTC')),
+    last_seen   SimpleAggregateFunction(max, DateTime64(9, 'UTC'))
+)
+ENGINE = AggregatingMergeTree
+ORDER BY (project_id, service, environment, version, entry)
+TTL toDateTime(last_seen) + INTERVAL 400 DAY;
+
+-- Once, while the table is empty and before the view fills it: the spans still kept.
+INSERT INTO oriel.service_versions
+SELECT project_id, service, coalesce(nullIf(resource['deployment.environment.name'], ''), resource['deployment.environment']) AS environment,
+       resource['service.version'] AS version, kind IN ('server', 'consumer') AS entry, min(timestamp), max(timestamp)
+FROM oriel.spans
+WHERE (SELECT count() FROM oriel.service_versions) = 0 AND timestamp > now() - INTERVAL 400 DAY
+GROUP BY project_id, service, environment, version, entry;
+
+-- A span that is over a day old when it arrives comes from a clock that is behind, or was held up: it says nothing of
+-- when its version went out.
+CREATE MATERIALIZED VIEW IF NOT EXISTS oriel.service_versions_mv TO oriel.service_versions AS
+SELECT project_id, service, coalesce(nullIf(resource['deployment.environment.name'], ''), resource['deployment.environment']) AS environment,
+       resource['service.version'] AS version, kind IN ('server', 'consumer') AS entry,
+       min(timestamp) AS first_seen, max(timestamp) AS last_seen
+FROM oriel.spans
+WHERE timestamp > now() - INTERVAL 1 DAY
+GROUP BY project_id, service, environment, version, entry;
+
 -- ---------- Logs ----------
 
 CREATE TABLE IF NOT EXISTS oriel.logs

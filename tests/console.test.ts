@@ -193,7 +193,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`[...document.querySelectorAll('pre')].some((p) => p.textContent.includes('provideAppInitializer')) && document.body.textContent.includes("key: '${keys.ingest}'")`, 'the Angular files')
     if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/frameworks.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
     await press('Skip setup')
-    await until(`!!document.querySelector('nav[aria-label=Areas]')`, 'the console after the guide')
+    await until(`!!document.querySelector('nav[aria-label=Main]')`, 'the console after the guide')
     keys.query = await evaluate(`(async () => {
       const { projects } = await (await fetch('/v1/auth/me')).json()
       const res = await fetch('/v1/projects/' + projects[0].id + '/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Console test', scope: 'query' }) })
@@ -210,7 +210,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     await until(`!!document.querySelector('#auth-error')`, 'the rejected sign-in')
     await type('#password', password)
     await evaluate(`document.querySelector('form').requestSubmit()`)
-    await until(`!!document.querySelector('nav[aria-label=Areas]') && document.body.textContent.includes("Console Test's project")`, 'the signed-in shell')
+    await until(`!!document.querySelector('nav[aria-label=Main]') && document.body.textContent.includes("Console Test's project")`, 'the signed-in shell')
     // Real data for this account: sent with its own ingest key.
     await seed(run)
     const traceId = await sendTrace(run)
@@ -263,7 +263,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
       [`/services/api_${run}?tab=versions`, 'table tbody tr'],
       [`/services/api_${run}?tab=logs`, '.uplot'],
       [`/services/api_${run}?tab=exceptions`, 'table tbody tr'],
-      [`/logs?view=patterns&range=1h&service=${list(`api_${run}`)}`, '[aria-label="Log patterns"] [role=listitem]'],
+      [`/logs?view=patterns&range=1h&service=${list(`api_${run}`)}`, '[aria-label="Log patterns"] tbody tr'],
       [`/services/api_${run}`, '.uplot'],
       [`/services/api_${run}?tab=dependencies`, 'section'],
       [`/traces?service=${list(`api_${run}`)}&status=error`, `a[href*="${traceId}"]`],
@@ -307,10 +307,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
     for (const [path, selector] of pages) {
       await send('Page.navigate', { url: `${BASE}${path}` })
       await until(`!!document.querySelector(${JSON.stringify(selector)})`, path)
-      // The only alert allowed is the sample ratio warning the split asks for.
-      const alerts = await evaluate(`[...document.querySelectorAll('[role=alert]')].map((e) => e.textContent)`)
-      if (path.includes('split=')) assert.match(alerts.join(), /Sample ratio mismatch/)
-      else assert.deepEqual(alerts, [], path)
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=alert]')].map((e) => e.textContent)`), [], path)
       // SHOTS=dir saves a screenshot of each page, for looking at the console without a browser.
       if (process.env.SHOTS) {
         await sleep(400)
@@ -379,7 +376,7 @@ test('console pages render without errors', { skip: !CHROME && 'no Chrome found 
 
     // A dashboard shows all three views, and a panel added in the editor is saved.
     await send('Page.navigate', { url: `${BASE}/dashboards/${dashboardId}` })
-    await until(`document.querySelectorAll('section[style*="--w"]').length === 5 && document.querySelectorAll('section[style*="--w"] .uplot').length >= 2 && document.body.textContent.includes('200 MB')`, 'the dashboard panels')
+    await until(`document.querySelectorAll('section[style*="--w"]').length === 5 && document.querySelectorAll('section[style*="--w"] .uplot').length >= 2 && /200\\sMB/.test(document.body.textContent)`, 'the dashboard panels')
     await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
     await until(`!!document.querySelector('[role=dialog] .uplot, [role=dialog] table')`, 'the panel editor preview')
     await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Add panel').click()`)
